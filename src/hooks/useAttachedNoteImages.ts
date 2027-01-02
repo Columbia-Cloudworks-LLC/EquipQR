@@ -1,20 +1,22 @@
 import { useCallback, useState } from 'react';
 
 export function useAttachedNoteImages(options?: {
+  /** Only enable for new notes whose save path persists the image files. */
+  allowOffline?: boolean;
   onAddWhileOffline?: () => void;
 }) {
   const [attachedImages, setAttachedImages] = useState<File[]>([]);
-  const onAddWhileOffline = options?.onAddWhileOffline;
+  const { allowOffline = false, onAddWhileOffline } = options ?? {};
 
   const handleImagesAdd = useCallback(
     (files: File[]) => {
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      if (!allowOffline && typeof navigator !== 'undefined' && !navigator.onLine) {
         onAddWhileOffline?.();
         return;
       }
       setAttachedImages((prev) => [...prev, ...files]);
     },
-    [onAddWhileOffline],
+    [allowOffline, onAddWhileOffline],
   );
 
   const handleImageRemove = useCallback((index: number) => {

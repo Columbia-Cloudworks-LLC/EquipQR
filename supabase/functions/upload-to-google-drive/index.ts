@@ -1,3 +1,4 @@
+import { googleCreate } from "../_shared/google-create.ts";
 /**
  * Upload to Google Drive Edge Function
  *
@@ -138,13 +139,14 @@ Deno.serve(async (req) => {
 
     let driveFile;
     try {
-      driveFile = await uploadToDrive(
+      driveFile = await googleCreate(createAdminSupabaseClient(), organizationId, userId,
+        ["drive",uploadParentId,sanitizedFilename,contentBase64], () => uploadToDrive(
         accessToken,
         sanitizedFilename,
         fileBytes,
         mimeType,
         uploadParentId,
-      );
+      ), file => file.id);
     } catch (uploadError) {
       if (uploadError instanceof GoogleWorkspaceTokenError) {
         return tokenErrorResponse(uploadError, corsHeaders);

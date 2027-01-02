@@ -38,18 +38,24 @@ export function InlineEditWorkOrderAssignee({
   const displayName = workOrder.assigneeName?.trim() || 'Unassigned';
 
   const handleSave = async () => {
-    if (!selectedValue || selectedValue === currentAssigneeId) {
+    if (!selectedValue || selectedValue === (currentAssigneeId || 'unassign')) {
       setIsEditing(false);
       return;
     }
 
     const assigneeId = selectedValue === 'unassign' ? null : selectedValue;
-    await assignmentMutation.mutateAsync({
-      workOrderId: workOrder.id,
-      assigneeId,
-      organizationId,
-      currentStatus: workOrder.status,
-    });
+    try {
+      await assignmentMutation.mutateAsync({
+        workOrderId: workOrder.id,
+        assigneeId,
+        organizationId,
+        currentStatus: workOrder.status,
+        serverUpdatedAt: workOrder.updated_at,
+      });
+    } catch {
+      // Keep the selection open after the mutation reports an error.
+      return;
+    }
     setIsEditing(false);
     setSelectedValue('');
   };
@@ -71,9 +77,15 @@ export function InlineEditWorkOrderAssignee({
           disabled={isLoading || assignmentMutation.isPending}
         >
           <SelectTrigger id={`assignee-${workOrder.id}`} className="min-h-11 w-full touch-manipulation">
-            <SelectValue placeholder={isLoading ? 'Loading assignees...' : 'Select assignee'} />
+            <SelectValue>
+              {selectedValue === 'unassign' ? 'Unassigned'
+                : assignmentOptions.find(option => option.id === selectedValue)?.name || displayName}
+            </SelectValue>
           </SelectTrigger>
           <SelectContent>
+            {currentAssigneeId && !assignmentOptions.some(option => option.id === currentAssigneeId) && (
+              <SelectItem value={currentAssigneeId}>{displayName} (current)</SelectItem>
+            )}
             <SelectItem value="unassign">
               <span className="inline-flex items-center gap-2">
                 <UserMinus className="h-4 w-4" aria-hidden />
@@ -96,7 +108,7 @@ export function InlineEditWorkOrderAssignee({
             size="sm"
             className="min-h-11 flex-1 touch-manipulation"
             onClick={() => void handleSave()}
-            disabled={!selectedValue || assignmentMutation.isPending}
+            disabled={!selectedValue || selectedValue === (currentAssigneeId || 'unassign') || assignmentMutation.isPending}
           >
             <Check className="h-4 w-4 mr-1" aria-hidden />
             {assignmentMutation.isPending ? 'Saving...' : 'Save'}
@@ -130,7 +142,10 @@ export function InlineEditWorkOrderAssignee({
           variant="ghost"
           size="icon"
           className={inlineEditIconClassName}
-          onClick={() => setIsEditing(true)}
+          onClick={() => {
+            setSelectedValue(currentAssigneeId || 'unassign');
+            setIsEditing(true);
+          }}
           aria-label="Edit assignee"
         >
           <Edit2 className="h-4 w-4" aria-hidden />

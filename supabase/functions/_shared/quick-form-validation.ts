@@ -85,10 +85,7 @@ export function validateQuickFormValues(
 ): QuickFormValidationResult {
   // Deno mirror of src/features/quick-forms/types/quickForm.ts (the browser bundle cannot import edge modules); public-form-mirrors.vitest.test.ts fails on drift.
   // fallow-ignore-next-line code-duplication
-  const requiredFields = fields
-    .filter((field) => field.required !== false)
-    .map((field) => ({ id: field.id, label: field.label, inputType: field.inputType }));
-  return validateRequiredInputFields(requiredFields, values);
+  return validateRequiredInputFields(fields, values);
 }
 
 /** Normalize raw submitted values to the persisted field_values array shape. */

@@ -38,7 +38,7 @@ export const WorkOrderDesktopCard: React.FC<WorkOrderCardProps> = memo(({
 
   const dueDateValue = workOrder.due_date;
   const isTerminal = isTerminalStatus(workOrder.status);
-  const isWorkOrderOverdue = isOverdue(dueDateValue, workOrder.status);
+  const isWorkOrderOverdue = isOverdue(dueDateValue, workOrder.status, workOrder.due_date_has_time);
   const statusBorderClass = getWorkOrderStatusBorderWithOverdue(workOrder.status, isWorkOrderOverdue);
   const statusTintClass = getStatusBackgroundTint(workOrder.status, isWorkOrderOverdue);
   const navigationProps = getWorkOrderCardNavigationProps(workOrder.id, onNavigate);
@@ -49,7 +49,6 @@ export const WorkOrderDesktopCard: React.FC<WorkOrderCardProps> = memo(({
         'transition-all duration-normal',
         statusBorderClass,
         statusTintClass,
-        isTerminal && 'opacity-70',
         onNavigate && WORK_ORDER_CARD_NAVIGABLE_CLASS,
       )}
       {...navigationProps}
@@ -80,7 +79,7 @@ export const WorkOrderDesktopCard: React.FC<WorkOrderCardProps> = memo(({
 
         {(canDelete && onDeleteClick) || !isTerminal ? (
           <div
-            className="flex items-center justify-end gap-2 mt-3 pt-3 border-t"
+            className="flex flex-wrap items-center justify-end gap-2 mt-3 pt-3 border-t"
             role="group"
             aria-label="Work order actions"
           >
@@ -104,6 +103,9 @@ export const WorkOrderDesktopCard: React.FC<WorkOrderCardProps> = memo(({
               <WorkOrderPrimaryActionButton
                 workOrder={{
                   id: workOrder.id,
+                  title: workOrder.title,
+                  description: workOrder.description,
+                  equipment_id: workOrder.equipment_id,
                   status: workOrder.status,
                   has_pm: workOrder.has_pm,
                   assignee_id: resolveWorkOrderAssignment(workOrder).id,

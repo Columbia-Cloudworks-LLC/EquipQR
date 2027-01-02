@@ -52,7 +52,7 @@ import HeroAnimation from './HeroAnimation';
 import { ALL_STATE_CODES, STATE_VECTORS, STATES_RELATIVE } from './stateVectors';
 import type { StateCode } from './stateVectors';
 import { computeDotPositionsInState, chosenDotIndex } from './dotPositions';
-import { ALL_PM_ITEMS, EXPORT_TARGETS } from './pmChecklistData';
+import { EXPORT_TARGETS } from './pmChecklistData';
 import { HERO_VERTICAL_LINE } from './heroGeometry';
 
 function renderHero() {

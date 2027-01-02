@@ -22,7 +22,7 @@ describe('TermsOfService', () => {
     expect(screen.getByText('Last Updated: 10/24/2025')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^back$/i })).toBeInTheDocument();
     expect(screen.getAllByRole('heading').length).toBeGreaterThan(1);
-    expect(container.querySelector('div.container.mx-auto.px-4.py-8.max-w-4xl')).toBeInTheDocument();
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'main-content');
     expect(container.querySelector('div.space-y-8')).toBeInTheDocument();
 
     expect(screen.getByText('Who We Are & How These Terms Work.')).toBeInTheDocument();

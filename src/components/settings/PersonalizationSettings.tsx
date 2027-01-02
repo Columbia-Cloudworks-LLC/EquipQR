@@ -1,26 +1,34 @@
+import { isPreferenceStorageAllowed } from '@/lib/cookieConsent';
+import SidebarSwatches from './SidebarSwatches';
 
 import React from 'react';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useSettings } from '@/contexts/useSettings';
-import { timezoneOptions } from '@/types/settings';
+import { timezoneOptionsFor } from '@/types/settings';
 
 const PersonalizationSettings = () => {
   const { settings, updateSetting } = useSettings();
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+      <SidebarSwatches />
+      {!isPreferenceStorageAllowed() && (
+        <p className="text-sm text-muted-foreground sm:col-span-2">
+          Your date and time choices apply in this tab. Allow preference storage to keep them after a reload.
+        </p>
+      )}
       <div className="space-y-2">
         <Label htmlFor="timezone" className="text-sm font-medium">Timezone</Label>
         <Select
           value={settings.timezone}
           onValueChange={(value: string) => updateSetting('timezone', value)}
         >
-          <SelectTrigger>
+          <SelectTrigger id="timezone">
             <SelectValue placeholder="Select timezone" />
           </SelectTrigger>
           <SelectContent>
-            {timezoneOptions.map((option) => (
+            {timezoneOptionsFor(settings.timezone).map((option) => (
               <SelectItem key={option.value} value={option.value}>
                 {option.label}
               </SelectItem>
@@ -37,7 +45,7 @@ const PersonalizationSettings = () => {
             updateSetting('dateFormat', value)
           }
         >
-          <SelectTrigger>
+          <SelectTrigger id="dateFormat">
             <SelectValue placeholder="Select date format" />
           </SelectTrigger>
           <SelectContent>

@@ -1,13 +1,16 @@
 import type { AlternatePartResult } from '@/features/inventory/types/inventory';
 
 export function groupAlternatePartsByGroupId(
-  alternates: AlternatePartResult[],
+  alternates: AlternatePartResult[]
 ): Array<[string, AlternatePartResult[]]> {
   const groups = new Map<string, AlternatePartResult[]>();
   for (const alt of alternates) {
-    const existing = groups.get(alt.group_id) ?? [];
+    const key = alt.group_id || (alt.is_matching_input ? 'direct' : 'partial');
+    const existing = groups.get(key) ?? [];
     existing.push(alt);
-    groups.set(alt.group_id, existing);
+    groups.set(key, existing);
   }
-  return Array.from(groups.entries());
+  const rank = ([key, parts]: [string, AlternatePartResult[]]) =>
+    key === 'direct' ? 0 : parts.some((p) => p.is_matching_input) ? 1 : 2;
+  return Array.from(groups.entries()).sort((a, b) => rank(a) - rank(b));
 }

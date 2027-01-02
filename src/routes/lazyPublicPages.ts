@@ -1,6 +1,8 @@
 import { lazy } from 'react';
 import { isAnimationDebugHost } from '@/lib/animationDebugHost';
 
+export const ShopGuide = lazy(() => import('@/pages/ShopGuide'));
+export const PasswordRecovery = lazy(() => import('@/pages/PasswordRecovery'));
 export const Auth = lazy(() => import('@/pages/Auth'));
 export const AnimationTest = typeof __ANIMATION_DEBUG__ !== 'undefined' && __ANIMATION_DEBUG__ && isAnimationDebugHost(location.hostname)
   ? lazy(() => import('@/features/animation-debug/AnimationTestPage')) : null;
@@ -19,7 +21,8 @@ export const FleetVisualizationFeature = lazy(() => import('@/pages/features/Fle
 export const CustomerCRMFeature = lazy(() => import('@/pages/features/CustomerCRM'));
 export const MobileFirstDesignFeature = lazy(() => import('@/pages/features/MobileFirstDesign'));
 
-export const EquipmentQRScan = lazy(() => import('@/features/equipment/pages/EquipmentQRScan'));
+export const ReviewEstimate = lazy(() => import('@/features/work-orders/commercial/ReviewEstimate'));
+export const EquipmentQRScan = lazy(() => import('@/features/equipment/passport/EquipmentTagPage'));
 export const InventoryQRRedirect = lazy(() => import('@/pages/InventoryQRRedirect'));
 export const WorkOrderQRRedirect = lazy(() => import('@/pages/WorkOrderQRRedirect'));
 export const Support = lazy(() => import('@/pages/Support'));

@@ -1,3 +1,4 @@
+import { formatInTimeZone } from 'date-fns-tz';
 import {
   generateEquipmentName,
   type EquipmentFormData,
@@ -11,6 +12,7 @@ import { mapEquipmentFormSharedFields } from '@/features/equipment/utils/equipme
 /** React Hook Form default values for create vs edit equipment flows. */
 export function buildEquipmentFormDefaultValues(
   initialData?: EquipmentRecord,
+  timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone,
 ): EquipmentFormData {
   if (initialData) {
     return {
@@ -19,6 +21,9 @@ export function buildEquipmentFormDefaultValues(
       model: initialData.model,
       serial_number: initialData.serial_number,
       status: initialData.status,
+      ownership_type: initialData.ownership_type ?? null,
+      asset_classification: initialData.asset_classification ?? null,
+      equipment_kind: initialData.equipment_kind ?? null,
       location: initialData.location,
       installation_date: initialData.installation_date,
       warranty_expiration: initialData.warranty_expiration || '',
@@ -44,8 +49,11 @@ export function buildEquipmentFormDefaultValues(
     model: '',
     serial_number: '',
     status: 'active',
+    ownership_type: null,
+    asset_classification: null,
+    equipment_kind: null,
     location: '',
-    installation_date: new Date().toISOString().split('T')[0],
+    installation_date: formatInTimeZone(new Date(), timeZone, 'yyyy-MM-dd'),
     warranty_expiration: '',
     last_maintenance: '',
     notes: '',
@@ -71,13 +79,14 @@ export function buildEquipmentFormDefaultValues(
  */
 export function buildEquipmentCloneDefaultValues(
   source: EquipmentRecord,
-  options: { canUseSourceTeam?: boolean } = {},
+  options: { canUseSourceTeam?: boolean; timeZone?: string } = {},
 ): EquipmentFormData {
   const canUseSourceTeam = options.canUseSourceTeam ?? true;
   return {
-    ...buildEquipmentFormDefaultValues(),
+    ...buildEquipmentFormDefaultValues(undefined, options.timeZone),
     name: generateEquipmentName(source.manufacturer, source.model),
     manufacturer: source.manufacturer,
+    equipment_kind: source.equipment_kind ?? null,
     model: source.model,
     location: source.location,
     team_id: canUseSourceTeam ? source.team_id || '' : '',

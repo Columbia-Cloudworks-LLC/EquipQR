@@ -26,6 +26,10 @@ vi.mock('@/contexts/OfflineQueueContext', () => ({
   },
 }));
 
+vi.mock('@/features/teams/hooks/useTeamMembership', () => ({
+  useTeamMembership: () => ({ isLoading: false, getUserTeamIds: () => ['team-warehouse'] }),
+}));
+
 vi.mock('@/contexts/OrganizationContext', () => ({
   useOrganization: () => ({
     currentOrganization: { id: 'org-1', name: 'Test Org' },

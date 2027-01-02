@@ -88,9 +88,11 @@ describe('OfflineQueueService', () => {
       userId: USER_ID,
     });
 
-    expect(svc.updateSyncedEquipmentId(queued.id, 'eq-server-99')).toBe(true);
+    expect(svc.updateSyncedEquipmentId(queued.id, 'eq-server-99', 'v1')).toBe(true);
     const stored = svc.getById(queued.id);
     expect(stored?.syncedEquipmentId).toBe('eq-server-99');
+    expect(stored?.syncedEquipmentRevision).toBe('v1');
+    expect(stored?.payloadSizeBytes).toBe(queued.payloadSizeBytes);
     expect(stored?.payload).not.toHaveProperty('syncedEquipmentId');
   });
 
@@ -201,6 +203,23 @@ describe('OfflineQueueService', () => {
     svc.remove(item.id);
     expect(svc.getCount()).toBe(1);
     expect(svc.getAll().find(i => i.id === item.id)).toBeUndefined();
+  });
+
+  it('keeps an assignment until its dependent status is resolved and preserves quarantined work', () => {
+    const queue = new OfflineQueueService(USER_ID, ORG_ID);
+    const base = { type: 'work_order_status' as const, userId: USER_ID, organizationId: ORG_ID };
+    const job = { workOrderId: 'wo-1', serverUpdatedAt: 'v1' };
+    const assign = queue.enqueue({ ...base, payload: { ...job, newStatus: 'assigned', assigneeId: USER_ID } });
+    const start = queue.enqueue({ ...base, payload: { ...job, newStatus: 'in_progress' } });
+    const invalid = { incomplete: 'keep for recovery' };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([assign, start, invalid]));
+    queue.updateStatus(assign.id, 'failed');
+    queue.discardFailedStatus(assign.id);
+    expect(queue.getCount()).toBe(2);
+    queue.updateStatus(start.id, 'failed');
+    queue.discardFailedStatus(start.id);
+    expect(queue.getAll()).toMatchObject([{ id: assign.id, status: 'failed' }]);
+    expect(queue.recoveryRequired).toBe(true);
   });
 
   it('clears all items', () => {

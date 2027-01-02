@@ -16,11 +16,11 @@ test.describe('Reopen work order refreshes work order details @pr-evidence', () 
       page.getByRole('heading', { name: new RegExp(workOrder.title, 'i') }).first(),
     ).toBeVisible({ timeout: 60_000 });
 
-    const lockWarning = page.getByText(/this work order is completed/i);
+    const lockWarning = page.getByText(/this work order is completed\. notes, images, and costs/i);
     await expect(lockWarning).toBeVisible({ timeout: 30_000 });
 
     await expect(
-      page.getByText(/need to edit the work order without changing the pm checklist\?/i),
+      page.getByText(/reopen this work order to make changes/i),
     ).toBeVisible({ timeout: 30_000 });
     const revertButton = page.getByRole('button', { name: /reopen work order/i });
     await expect(revertButton).toBeVisible({ timeout: 30_000 });
@@ -32,9 +32,8 @@ test.describe('Reopen work order refreshes work order details @pr-evidence', () 
     await revertButton.click();
     const confirmDialog = page.getByRole('alertdialog');
     await expect(confirmDialog).toBeVisible({ timeout: 30_000 });
-    await expect(confirmDialog.getByText(/the pm checklist stays completed\./i)).toBeVisible({
-      timeout: 30_000,
-    });
+    await expect(confirmDialog).toContainText(/status will change from completed to accepted/i);
+    await expect(confirmDialog).not.toContainText(/PM checklist/i);
     await evidenceScreenshot(page, '02-reopen-work-order-confirm-dialog', {
       target: confirmDialog,
     });

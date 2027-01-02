@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { CheckCircle, AlertTriangle, XCircle, Download, Loader2 } from 'lucide-react';
+import { AlertTriangle, XCircle, Download, Loader2 } from 'lucide-react';
 
 import type { ImportDryRunResult } from '@/types/csvImport';
 
@@ -61,56 +61,19 @@ export const CSVPreviewStep: React.FC<CSVPreviewStepProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Summary Stats */}
-      <div className="grid grid-cols-4 gap-4">
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-center gap-2">
-              <CheckCircle className="w-5 h-5 text-success" />
-              <div>
-                <p className="text-sm font-medium">Will Create</p>
-                <p className="text-2xl font-bold">{dryRunResult.willCreate}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="w-5 h-5 text-info" />
-              <div>
-                <p className="text-sm font-medium">Will Merge</p>
-                <p className="text-2xl font-bold">{dryRunResult.willMerge}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-center gap-2">
-              <XCircle className="w-5 h-5 text-destructive" />
-              <div>
-                <p className="text-sm font-medium">Errors</p>
-                <p className="text-2xl font-bold">{dryRunResult.errorCount}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-center gap-2">
-              <CheckCircle className="w-5 h-5 text-primary" />
-              <div>
-                <p className="text-sm font-medium">Valid Rows</p>
-                <p className="text-2xl font-bold">{dryRunResult.validCount}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+      <dl className="flex flex-wrap gap-x-8 gap-y-3 border-b pb-4 text-sm">
+        {[
+          { label: 'Valid Rows', value: dryRunResult.validCount },
+          { label: 'Will Create', value: dryRunResult.willCreate },
+          { label: 'Will Merge', value: dryRunResult.willMerge },
+          { label: 'Errors', value: dryRunResult.errorCount, warning: dryRunResult.errorCount > 0 },
+        ].map(({ label, value, warning }) => (
+          <div key={label} className="flex items-baseline gap-2">
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className={warning ? 'font-bold text-destructive' : 'font-semibold'}>{value}</dd>
+          </div>
+        ))}
+      </dl>
 
       {/* Warnings */}
       {dryRunResult.warnings.length > 0 && (
@@ -168,45 +131,43 @@ export const CSVPreviewStep: React.FC<CSVPreviewStepProps> = ({
           <CardTitle className="text-lg">Preview (First 20 rows)</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="border rounded-lg">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Action</TableHead>
-                  <TableHead>Manufacturer</TableHead>
-                  <TableHead>Model</TableHead>
-                  <TableHead>Serial</TableHead>
-                  <TableHead>Last Maintenance</TableHead>
-                  <TableHead>Custom Attributes</TableHead>
-                  <TableHead>Notes</TableHead>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Action</TableHead>
+                <TableHead>Manufacturer</TableHead>
+                <TableHead>Model</TableHead>
+                <TableHead>Serial</TableHead>
+                <TableHead>Last Maintenance</TableHead>
+                <TableHead>Custom Attributes</TableHead>
+                <TableHead>Notes</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {dryRunResult.sample.slice(0, 20).map((row, index) => (
+                <TableRow key={index}>
+                  <TableCell>{getActionBadge(row.action)}</TableCell>
+                  <TableCell>{row.manufacturer || '-'}</TableCell>
+                  <TableCell>{row.model || '-'}</TableCell>
+                  <TableCell>{row.serial || '-'}</TableCell>
+                  <TableCell>{row.last_maintenance || '-'}</TableCell>
+                  <TableCell>
+                    <div className="text-xs text-muted-foreground">
+                      {Object.keys(row.customAttributes).length} attributes
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    {row.error && (
+                      <div className="text-xs text-destructive">{row.error}</div>
+                    )}
+                    {row.warning && (
+                      <div className="text-xs text-warning">{row.warning}</div>
+                    )}
+                  </TableCell>
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {dryRunResult.sample.slice(0, 20).map((row, index) => (
-                  <TableRow key={index}>
-                    <TableCell>{getActionBadge(row.action)}</TableCell>
-                    <TableCell>{row.manufacturer || '-'}</TableCell>
-                    <TableCell>{row.model || '-'}</TableCell>
-                    <TableCell>{row.serial || '-'}</TableCell>
-                    <TableCell>{row.last_maintenance || '-'}</TableCell>
-                    <TableCell>
-                      <div className="text-xs text-muted-foreground">
-                        {Object.keys(row.customAttributes).length} attributes
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      {row.error && (
-                        <div className="text-xs text-destructive">{row.error}</div>
-                      )}
-                      {row.warning && (
-                        <div className="text-xs text-warning">{row.warning}</div>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+              ))}
+            </TableBody>
+          </Table>
         </CardContent>
       </Card>
 

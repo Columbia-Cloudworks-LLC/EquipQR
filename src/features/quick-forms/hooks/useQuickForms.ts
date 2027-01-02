@@ -34,14 +34,13 @@ export function useUpdateQuickForm(organizationId: string | undefined) {
   return useMutation({
     mutationFn: (input: {
       formId: string;
+      expectedUpdatedAt: string;
       name?: string;
       description?: string | null;
       formData?: QuickFormData;
       isActive?: boolean;
     }) => updateQuickForm({ organizationId: requireOrganizationId(organizationId), ...input }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: quickFormKeys.list(organizationId) });
-    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: quickFormKeys.list(organizationId) }),
   });
 }
 

@@ -1,4 +1,11 @@
+import { useLocation } from 'react-router-dom';
+import { BulkSaveErrors } from '@/components/bulk-edit/BulkSaveErrors';
+import { useUnsavedChanges } from '@/components/settings/useSettingsDraft';
 import React from 'react';
+import { toast } from 'sonner';
+import { LoadError } from '@/components/common/LoadError';
+import EquipmentPaginationFooter from '@/features/equipment/components/EquipmentPaginationFooter';
+import { useSelectedTeam } from '@/hooks/useSelectedTeam';
 import {
   Navigate,
   BulkEditOfflinePanel,
@@ -17,20 +24,30 @@ import EquipmentLoadingState from '@/features/equipment/components/EquipmentLoad
 import { BulkEquipmentGrid } from '../components/BulkEquipmentGrid';
 
 const BulkEquipment: React.FC = () => {
+  const { organizationId } = useOrganization();
+  const { selectedTeamId } = useSelectedTeam();
+  return <EquipmentEditor key={JSON.stringify([organizationId, selectedTeamId])} team={selectedTeamId ?? 'all'} />;
+};
+
+function EquipmentEditor({ team }: { team: string }) {
   const { currentOrganization } = useOrganization();
+  const { state } = useLocation();
+  const listState = state?.organizationId === currentOrganization?.id && state?.filters?.team === team
+    ? state : undefined;
   const { canCreateEquipment, canCreateEquipmentForAnyTeam } = usePermissions();
   const isOnline = useBrowserOnline();
   const isMobile = useIsMobile();
 
   const {
-    filteredAndSortedEquipment,
-    isLoading,
-  } = useEquipmentFiltering(currentOrganization?.id);
+    sortConfig, updateSort, filteredAndSortedEquipment, isLoading, listError, retryList, currentPage,
+    pageSize, pageSizeOptions, totalFilteredCount, setCurrentPage, setPageSize, isPlaceholderData,
+  } = useEquipmentFiltering(currentOrganization?.id, 'table', team, listState);
 
   const {
     dirtyRows,
     selectedRowIds,
     dirtyCount,
+    failures,
     selectedCount,
     isPending,
     setCellValue,
@@ -50,7 +67,8 @@ const BulkEquipment: React.FC = () => {
   // `Equipment.tsx`, which is the wrong intent for someone who landed on the
   // bulk-edit URL). Placed below the hook calls so React sees a stable hook
   // order on every render.
-  if (isMobile) {
+  useUnsavedChanges(dirtyCount > 0 || isPending);
+  if (isMobile && !dirtyCount && !isPending) {
     return <Navigate to="/dashboard/equipment" replace />;
   }
 
@@ -100,7 +118,16 @@ const BulkEquipment: React.FC = () => {
     );
   }
 
-  if (isLoading) {
+  if (listError) {
+    return (
+      <Page maxWidth="full">
+        <PageHeader title="Bulk Edit Equipment" className="mb-4" actions={<BulkEditBackButton to="/dashboard/equipment" />} />
+        <LoadError label="equipment" retry={retryList} />
+      </Page>
+    );
+  }
+
+  if (isLoading || isPlaceholderData) {
     return (
       <Page maxWidth="full" padding="responsive">
         <EquipmentLoadingState />
@@ -113,12 +140,22 @@ const BulkEquipment: React.FC = () => {
       <div className="space-y-4 pb-4">
         <PageHeader
           title="Bulk Edit Equipment"
-          description={`Edit equipment for ${currentOrganization.name}. Single-click to select, double-click to edit.`}
+          description={`Edit equipment for ${currentOrganization.name}. ${listState ? 'Equipment list filters applied. ' : ''}Click to select, double-click to edit.`}
           hideDescriptionOnMobile
           actions={<BulkEditBackButton to="/dashboard/equipment" />}
         />
 
+        <BulkSaveErrors failures={failures} rows={filteredAndSortedEquipment} />
         <BulkEquipmentGrid
+          sort={sortConfig}
+          onSort={(field, direction) => {
+            if (dirtyCount || isPending) {
+              toast.info('Save or discard your edits before sorting.');
+              return;
+            }
+            clearSelection();
+            updateSort(field, direction);
+          }}
           rows={filteredAndSortedEquipment}
           dirtyRows={dirtyRows}
           selectedRowIds={selectedRowIds}
@@ -129,6 +166,19 @@ const BulkEquipment: React.FC = () => {
           onClearSelection={clearSelection}
         />
 
+        {totalFilteredCount > pageSize && (dirtyCount || isPending ? (
+          <p role="status" className="text-sm text-muted-foreground">Save or discard your edits before changing pages.</p>
+        ) : (
+          <EquipmentPaginationFooter
+            totalItems={totalFilteredCount}
+            page={currentPage}
+            pageSize={pageSize}
+            pageSizeOptions={pageSizeOptions}
+            itemLabel="machine"
+            onPageChange={page => { clearSelection(); setCurrentPage(page); }}
+            onPageSizeChange={size => { clearSelection(); setPageSize(size); setCurrentPage(1); }}
+          />
+        ))}
         <BulkCommitToolbar
           dirtyCount={dirtyCount}
           selectedCount={selectedCount}
@@ -141,6 +191,6 @@ const BulkEquipment: React.FC = () => {
       </div>
     </Page>
   );
-};
+}
 
 export default BulkEquipment;

@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Edit2, Check, X } from 'lucide-react';
-import { responsiveHoverEditIconClassName } from './inlineEditStyles';
 import CustomAttributesSection from './CustomAttributesSection';
 import { CustomAttributesReadOnlyGrid } from '@/features/equipment/components/CustomAttributesReadOnlyGrid';
 import type { CustomAttribute } from '@/hooks/useCustomAttributes';
@@ -70,16 +69,16 @@ const InlineEditCustomAttributes: React.FC<InlineEditCustomAttributesProps> = ({
   if (!isEditing) {
     return (
       <div>
-        <div className="group flex items-center justify-between mb-4">
-          <h4 className="text-sm font-medium">Custom Attributes</h4>
+        <div className="mb-4">
           <Button
             variant="ghost"
             size="sm"
-            className={responsiveHoverEditIconClassName}
+            className="min-h-11 max-w-full gap-2 text-muted-foreground hover:text-foreground"
             onClick={handleStartEdit}
             aria-label="Edit custom attributes"
           >
-            <Edit2 className="h-3.5 w-3.5" />
+            <Edit2 className="h-4 w-4" aria-hidden />
+            Edit attributes
           </Button>
         </div>
         {Object.keys(attributesData).length > 0 ? (
@@ -93,8 +92,7 @@ const InlineEditCustomAttributes: React.FC<InlineEditCustomAttributesProps> = ({
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-4">
-        <h4 className="text-sm font-medium">Edit Custom Attributes</h4>
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
         <div className="flex gap-2">
           <Button
             variant="ghost"
@@ -117,6 +115,7 @@ const InlineEditCustomAttributes: React.FC<InlineEditCustomAttributesProps> = ({
         </div>
       </div>
       <CustomAttributesSection
+        embedded
         initialAttributes={editAttributes}
         onChange={setEditAttributes}
       />

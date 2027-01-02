@@ -1,4 +1,6 @@
 import { useCallback, useMemo } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { workOrders } from '@/lib/queryKeys/workOrders';
 import { useOfflineQueueOptional } from '@/contexts/OfflineQueueContext';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useAuth } from '@/hooks/useAuth';
@@ -52,6 +54,7 @@ export function useAssigneeNameLookup(): AssigneeNameLookup {
  * returned function keeps a work order's identity when nothing is queued for it.
  */
 export function useApplyQueuedWorkOrderChanges(): <T extends WorkOrder>(workOrder: T) => T {
+  const client = useQueryClient();
   const offlineCtx = useOfflineQueueOptional();
   const assigneeNameFor = useAssigneeNameLookup();
   const queuedItems = offlineCtx?.queuedItems ?? NO_ITEMS;
@@ -60,7 +63,17 @@ export function useApplyQueuedWorkOrderChanges(): <T extends WorkOrder>(workOrde
     <T extends WorkOrder>(workOrder: T): T =>
       queuedItems.length === 0
         ? workOrder
-        : applyQueuedWorkOrderChanges(workOrder, queuedItems, assigneeNameFor),
-    [queuedItems, assigneeNameFor],
+        : applyQueuedWorkOrderChanges(workOrder, queuedItems, (userId) => {
+          const saved = assigneeNameFor(userId);
+          if (saved) return saved;
+          // The picker can load before the offline team directory. Only use
+          // choices already fetched for this shop, work order and machine.
+          const key = workOrders.assignmentOptions(
+            workOrder.organization_id, workOrder.id, workOrder.equipment_id ?? undefined,
+          );
+          const options = client.getQueryData<{ assignees: AssignmentOption[] }>(key);
+          return options?.assignees.find(option => option.id === userId)?.name;
+        }),
+    [queuedItems, assigneeNameFor, client],
   );
 }

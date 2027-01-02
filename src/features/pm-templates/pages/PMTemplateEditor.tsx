@@ -1,3 +1,5 @@
+import { useAuth } from '@/hooks/useAuth';
+import { LoadError } from '@/components/common/LoadError';
 import React, { useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Page from '@/components/layout/Page';
@@ -20,9 +22,10 @@ const PMTemplateEditor: React.FC = () => {
   const editorRef = useRef<ChecklistTemplateEditorHandle>(null);
 
   const { currentOrganization } = useOrganization();
+  const { user } = useAuth();
   const { hasRole } = usePermissions();
   const { restrictions } = useSimplifiedOrganizationRestrictions();
-  const { data: template, isLoading } = usePMTemplate(isNew ? '' : templateId);
+  const { data: template, isLoading, isError, refetch } = usePMTemplate(isNew ? '' : templateId);
 
   const isAdmin = hasRole(['owner', 'admin']);
   const canCreateCustomTemplates = restrictions.canCreateCustomPMTemplates;
@@ -59,7 +62,7 @@ const PMTemplateEditor: React.FC = () => {
     return (
       <Page maxWidth="7xl" padding="responsive">
         <p className="text-muted-foreground">
-          You need administrator permissions and user licenses to edit PM templates.
+          Only owners and administrators can edit custom PM templates.
         </p>
       </Page>
     );
@@ -76,10 +79,14 @@ const PMTemplateEditor: React.FC = () => {
     );
   }
 
-  if (!isNew && !template) {
+  if (!isNew && isError) {
+    return <Page maxWidth="7xl"><LoadError label="this template" retry={refetch} /></Page>;
+  }
+
+  if (!isNew && (!template || template.is_protected || template.organization_id !== currentOrganization.id)) {
     return (
       <Page maxWidth="7xl" padding="responsive">
-        <p className="text-muted-foreground">Template not found.</p>
+        <p className="text-muted-foreground">{template ? 'Clone this template to edit your own copy.' : 'Template not found.'}</p>
         <Button variant="outline" className="mt-4" onClick={() => navigate('/dashboard/pm-templates')}>
           Back to Templates
         </Button>
@@ -120,6 +127,7 @@ const PMTemplateEditor: React.FC = () => {
         />
 
         <ChecklistTemplateEditor
+          key={`${user?.id}:${currentOrganization.id}:${templateId ?? 'new'}`}
           ref={editorRef}
           layoutMode="page"
           template={isNew ? undefined : template}

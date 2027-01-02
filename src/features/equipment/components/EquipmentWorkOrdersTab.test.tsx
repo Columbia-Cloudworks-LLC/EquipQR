@@ -5,6 +5,14 @@ import EquipmentWorkOrdersTab from './EquipmentWorkOrdersTab';
 import * as useEquipmentModule from '@/features/equipment/hooks/useEquipment';
 import type { EquipmentWorkOrder } from '@/features/equipment/services/EquipmentService';
 
+const canCreateForTeam = vi.hoisted(() => vi.fn(() => true));
+vi.mock('@/hooks/useUnifiedPermissions', () => ({
+  useUnifiedPermissions: () => ({
+    workOrders: { canCreateForTeam },
+    equipment: { getPermissions: () => ({ canEdit: false }) },
+  }),
+}));
+
 // Mock hooks and components
 vi.mock('@/features/equipment/hooks/useEquipment', () => ({
   useEquipmentWorkOrders: vi.fn()
@@ -61,6 +69,8 @@ const createWorkOrder = (overrides: Partial<EquipmentWorkOrder>): EquipmentWorkO
   historical_start_date: null,
   invoice_balance_cents: null,
   invoice_due_date: null,
+  invoice_last_attempt_at: null,
+  invoice_last_checked_at: null,
   invoice_last_synced_at: null,
   invoice_paid_at: null,
   invoice_sent_at: null,
@@ -71,6 +81,8 @@ const createWorkOrder = (overrides: Partial<EquipmentWorkOrder>): EquipmentWorkO
   quickbooks_invoice_id: null,
   quickbooks_invoice_number: null,
   quickbooks_realm_id: null,
+  quickbooks_modified_at: null,
+  quickbooks_sync_token: null,
   quickbooks_sync_excluded: false,
   updated_at: '2024-01-15T00:00:00Z',
   ...overrides,
@@ -157,11 +169,30 @@ describe('EquipmentWorkOrdersTab', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    canCreateForTeam.mockReturnValue(true);
     
     vi.mocked(useEquipmentModule.useEquipmentWorkOrders).mockReturnValue(createSuccessQuery(mockWorkOrders));
   });
 
   describe('Core Rendering', () => {
+    it('does not offer creation to viewers in either a populated or empty list', () => {
+      canCreateForTeam.mockReturnValue(false);
+      const { rerender } = render(<EquipmentWorkOrdersTab equipmentId="eq-1" organizationId="org-1" />);
+      expect(screen.queryByRole('button', { name: /create.*work order/i })).toBeNull();
+      vi.mocked(useEquipmentModule.useEquipmentWorkOrders).mockReturnValue(createSuccessQuery([]));
+      rerender(<EquipmentWorkOrdersTab equipmentId="eq-1" organizationId="org-1" />);
+      expect(screen.queryByRole('button', { name: /create.*work order/i })).toBeNull();
+    });
+
+    it('distinguishes a failed history request from an empty machine', () => {
+      const retry = vi.fn();
+      vi.mocked(useEquipmentModule.useEquipmentWorkOrders, { partial: true })
+        .mockReturnValue({ isError: true, refetch: retry });
+      render(<EquipmentWorkOrdersTab equipmentId="eq-1" organizationId="org-1" />);
+      expect(screen.getByRole('alert')).toHaveTextContent('work order history');
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    });
+
     it('renders work orders header', () => {
       render(
         <EquipmentWorkOrdersTab 

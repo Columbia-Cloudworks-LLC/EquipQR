@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { DashboardStatsGrid } from './DashboardStatsGrid';
 import { MemoryRouter } from 'react-router-dom';
@@ -83,7 +83,7 @@ describe('DashboardStatsGrid', () => {
 
       expect(screen.getByText('35 active')).toBeInTheDocument();
       expect(screen.getByText('15 active')).toBeInTheDocument();
-      expect(screen.getByText('Past due — open list to reprioritize')).toBeInTheDocument();
+      expect(screen.getByText('Past the due date')).toBeInTheDocument();
       expect(screen.getByText('Maintenance or inactive')).toBeInTheDocument();
     });
 
@@ -100,10 +100,10 @@ describe('DashboardStatsGrid', () => {
 
       const links = screen.getAllByRole('link');
       expect(links).toHaveLength(4);
-      expect(links[0]).toHaveAttribute('href', '/dashboard/equipment');
-      expect(links[1]).toHaveAttribute('href', '/dashboard/work-orders?date=overdue');
-      expect(links[2]).toHaveAttribute('href', '/dashboard/work-orders');
-      expect(links[3]).toHaveAttribute('href', '/dashboard/equipment?status=out_of_service');
+      expect(screen.getByText('Total Equipment').closest('a')).toHaveAttribute('href', '/dashboard/equipment');
+      expect(screen.getByText('Overdue Work').closest('a')).toHaveAttribute('href', '/dashboard/work-orders?date=overdue');
+      expect(screen.getByText('Total Work Orders').closest('a')).toHaveAttribute('href', '/dashboard/work-orders');
+      expect(screen.getByText('Needs attention').closest('a')).toHaveAttribute('href', '/dashboard/equipment?status=out_of_service');
     });
   });
 
@@ -196,8 +196,8 @@ describe('DashboardStatsGrid', () => {
   });
 
   describe('grid layout', () => {
-    it('renders with correct grid classes', () => {
-      const { container } = render(
+    it('pairs each alert with its corresponding total', () => {
+      render(
         <MemoryRouter>
           <DashboardStatsGrid
             stats={mockStats}
@@ -207,11 +207,12 @@ describe('DashboardStatsGrid', () => {
         </MemoryRouter>
       );
 
-      const grid = container.firstChild;
-      expect(grid).toHaveClass('grid');
-      expect(grid).toHaveClass('gap-4');
-      expect(grid).toHaveClass('grid-cols-2');
-      expect(grid).toHaveClass('md:grid-cols-4');
+      const work = within(screen.getByRole('region', { name: 'Work order summary' }));
+      const fleet = within(screen.getByRole('region', { name: 'Equipment summary' }));
+      expect(work.getByText('Overdue Work')).toBeInTheDocument();
+      expect(work.getByText('Total Work Orders')).toBeInTheDocument();
+      expect(fleet.getByText('Needs attention')).toBeInTheDocument();
+      expect(fleet.getByText('Total Equipment')).toBeInTheDocument();
     });
   });
 
@@ -272,10 +273,9 @@ describe('DashboardStatsGrid', () => {
         </MemoryRouter>
       );
 
-      // Positive and negative deltas both render as "N% this week" (absolute value).
-      expect(screen.getByText('50% this week')).toBeInTheDocument();
-      expect(screen.getByText('60% this week')).toBeInTheDocument();
-      expect(screen.getByText('20% this week')).toBeInTheDocument();
+      expect(screen.getByText(/New records up 50% over 7 days vs prior 7/)).toBeInTheDocument();
+      expect(screen.getByText(/New records up 20% over 7 days vs prior 7/)).toBeInTheDocument();
+      expect(screen.queryByText(/60%|trend for Overdue Work|trend for Needs attention/)).not.toBeInTheDocument();
     });
 
     it('renders no trend chip for a card whose delta is null', () => {
@@ -285,14 +285,12 @@ describe('DashboardStatsGrid', () => {
             stats={mockStats}
             activeWorkOrdersCount={15}
             needsAttentionCount={7}
-            trends={trendsFixture}
+            trends={{ ...trendsFixture, totalEquipment: { ...trendsFixture.totalEquipment, delta: null } }}
           />
         </MemoryRouter>
       );
 
-      // needsAttention has delta=null, so only the other three cards get a chip.
-      expect(screen.getAllByText(/% this week$/)).toHaveLength(3);
-      expect(screen.queryByText('0% this week')).not.toBeInTheDocument();
+      expect(screen.getAllByText(/New records/)).toHaveLength(1);
     });
 
     it('renders without trends prop (backward compatibility)', () => {
@@ -308,7 +306,7 @@ describe('DashboardStatsGrid', () => {
 
       expect(screen.getByText('Total Equipment')).toBeInTheDocument();
       // No trend copy should exist when no trends are passed.
-      expect(screen.queryByText(/% this week$/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/New records/)).not.toBeInTheDocument();
     });
 
     it('suppresses sparkline when series has fewer than 2 points', () => {
@@ -327,8 +325,8 @@ describe('DashboardStatsGrid', () => {
       );
 
       // Each rendered sparkline carries a screen-reader description of its series.
-      expect(screen.queryByText(/trend for Total Equipment:/)).not.toBeInTheDocument();
-      expect(screen.getByText(/trend for Total Work Orders:/)).toBeInTheDocument();
+      expect(screen.queryByText(/trend for Total Equipment,/)).not.toBeInTheDocument();
+      expect(screen.getByText(/trend for Total Work Orders,/)).toBeInTheDocument();
     });
   });
 });

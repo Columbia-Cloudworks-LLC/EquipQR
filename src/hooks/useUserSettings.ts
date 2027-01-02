@@ -1,3 +1,5 @@
+import { useContext } from 'react';
+import { SettingsContext } from '@/contexts/settings-context';
 import { useCallback, useState, useEffect, useRef } from 'react';
 import { useWhenPreferenceStorageAllowed } from '@/contexts/CookieConsentContext';
 import { UserSettings, defaultUserSettings } from '@/types/settings';
@@ -6,6 +8,7 @@ import { getPreferenceLocalStorage, setPreferenceLocalStorage } from '@/lib/cook
 const SETTINGS_STORAGE_KEY = 'equipqr-user-settings';
 
 export const useUserSettings = () => {
+  const shared = useContext(SettingsContext);
   const [settings, setSettings] = useState<UserSettings>(defaultUserSettings);
   const [isLoading, setIsLoading] = useState(true);
   const settingsRef = useRef(settings);
@@ -27,11 +30,13 @@ export const useUserSettings = () => {
 
   // Load settings from localStorage on mount
   useEffect(() => {
+    if (shared) return;
     loadSavedSettings();
     setIsLoading(false);
-  }, [loadSavedSettings]);
+  }, [loadSavedSettings, shared]);
 
   useWhenPreferenceStorageAllowed(() => {
+    if (shared) return;
     const loaded = loadSavedSettings();
     // No legacy value: persist in-memory settings (e.g. edits made before Accept).
     // When legacy exists, the settings-change effect persists after rehydrate.
@@ -47,14 +52,14 @@ export const useUserSettings = () => {
   // Persist when settings change. Do not key off Accept — that raced defaults
   // over legacy storage before rehydrate could apply the stored value.
   useEffect(() => {
-    if (!isLoading) {
+    if (!shared && !isLoading) {
       try {
         setPreferenceLocalStorage(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
       } catch (error) {
         console.error('Error saving user settings:', error);
       }
     }
-  }, [settings, isLoading]);
+  }, [settings, isLoading, shared]);
 
   const updateSetting = <K extends keyof UserSettings>(
     key: K,
@@ -67,7 +72,7 @@ export const useUserSettings = () => {
     setSettings(defaultUserSettings);
   };
 
-  return {
+  return shared ?? {
     settings,
     updateSetting,
     resetSettings,

@@ -52,14 +52,16 @@ describe('DashboardRecentEquipmentCard', () => {
       expect(screen.getByText('Recent Equipment')).toBeInTheDocument();
     });
 
-    it('renders the card description', () => {
+    it('puts the empty state directly after the heading', () => {
       render(
         <MemoryRouter>
           <DashboardRecentEquipmentCard equipment={[]} isLoading={false} hasMore={false} />
         </MemoryRouter>
       );
 
-      expect(screen.getByText('Latest equipment in your fleet')).toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'Recent Equipment' })).toHaveTextContent(
+        /^Recent Equipment\s*No equipment found$/,
+      );
     });
 
     it('renders view all link when more items exist', () => {

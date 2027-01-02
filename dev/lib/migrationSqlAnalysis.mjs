@@ -3,6 +3,8 @@
  * Used by .github/scripts/validate-migrations.js and unit tests.
  */
 
+import { createHash } from 'node:crypto';
+
 export const dropColumnLeadRegex =
   /ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:(?:"[^"]+"|[a-zA-Z_]\w*)\s*\.\s*)?(?:"[^"]+"|[a-zA-Z_]\w*)\s+DROP\s+COLUMN\s+(?:IF\s+EXISTS\s+(?:"([^"]+)"|(\w+))|(?:"([^"]+)"|(\w+)))/gi;
 
@@ -323,6 +325,7 @@ export function hasBulkLockdownGrantMarker(content) {
  *   analysisContent: string;
  *   rpcAnonAllowlist: string[];
  *   rpcAuthenticatedAllowlist: string[];
+ *   appliedAuthenticatedGrants?: Record<string, {sha256: string, signatures: string[]}>;
  * }} options
  */
 export function collectRpcGrantSecurityErrors({
@@ -331,6 +334,7 @@ export function collectRpcGrantSecurityErrors({
   analysisContent,
   rpcAnonAllowlist,
   rpcAuthenticatedAllowlist,
+  appliedAuthenticatedGrants = {},
 }) {
   /** @type {string[]} */
   const errors = [];
@@ -378,7 +382,22 @@ export function collectRpcGrantSecurityErrors({
   const authenticatedMarkers = parseRpcGrantMarkerNames(content, 'authenticated');
   const bulkLockdown = hasBulkLockdownGrantMarker(content);
 
-  if (authenticatedGrants.length > 0) {
+  // Applied files cannot acquire inline review markers. Their separate records
+  // bind the entire original file and every schema-qualified EXECUTE signature.
+  // Never add a shared name such as "manage" to the global function allowlist.
+  if (Object.hasOwn(appliedAuthenticatedGrants, fileName)) {
+    const review = appliedAuthenticatedGrants[fileName];
+    const digest = createHash('sha256').update(content.replaceAll('\r\n', '\n')).digest('hex');
+    const actual = authenticatedGrants.map(({ statement }) =>
+      statement.replace(/\s*,\s*/g, ',').trim(),
+    );
+    if (review?.sha256 !== digest || !Array.isArray(review.signatures) ||
+        !actual.length || actual.length !== review.signatures.length ||
+        actual.some((sql, index) =>
+          sql !== 'grant execute on function ' + review.signatures[index] + ' to authenticated')) {
+      errors.push('[RPC SECURITY] "' + fileName + '" does not match its applied grant review.');
+    }
+  } else if (authenticatedGrants.length > 0) {
     if (authenticatedMarkers.length === 0 && !bulkLockdown) {
       errors.push(
         `[RPC SECURITY] "${fileName}" grants EXECUTE on a function to role authenticated.\n` +

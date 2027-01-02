@@ -8,6 +8,12 @@ export const Equipment = lazyWithRetry(() => import('@/features/equipment/pages/
 export const BulkEquipment = lazyWithRetry(() => import('@/features/equipment/pages/BulkEquipment'), 'BulkEquipment');
 export const EquipmentDetails = lazyWithRetry(() => import('@/features/equipment/pages/EquipmentDetails'), 'EquipmentDetails');
 export const EquipmentScanner = lazyWithRetry(() => import('@/features/equipment/pages/EquipmentScanner'), 'EquipmentScanner');
+export const Acquisitions = lazyWithRetry(() => import('@/features/equipment-trades/Acquisitions'), 'Acquisitions');
+export const Rentals = lazyWithRetry(() => import('@/features/rentals/Rentals'), 'Rentals');
+export const Transport = lazyWithRetry(() => import('@/features/transport/Transport'), 'Transport');
+export const Financing = lazyWithRetry(() => import('@/features/financing/Financing'), 'Financing');
+export const PrivateEvidence = lazyWithRetry(() => import('@/features/private-evidence/PrivateEvidence'), 'PrivateEvidence');
+export const FinishedPaperwork = lazyWithRetry(() => import('@/features/finished-paperwork/FinishedPaperwork'), 'FinishedPaperwork');
 export const WorkOrders = lazyWithRetry(() => import('@/features/work-orders/pages/WorkOrders'), 'WorkOrders');
 export const WorkOrderDetails = lazyWithRetry(() => import('@/features/work-orders/pages/WorkOrderDetails'), 'WorkOrderDetails');
 export const Teams = lazyWithRetry(() => import('@/features/teams/pages/Teams'), 'Teams');
@@ -32,6 +38,7 @@ export const GettingStartedOnboarding = lazyWithRetry(
   'GettingStartedOnboarding',
 );
 export const InventoryList = lazyWithRetry(() => import('@/features/inventory/pages/InventoryList'), 'InventoryList');
+export const Receiving = lazyWithRetry(() => import('@/features/inventory/receiving/Receiving'), 'Receiving');
 export const BulkInventory = lazyWithRetry(() => import('@/features/inventory/pages/BulkInventory'), 'BulkInventory');
 export const InventoryItemDetail = lazyWithRetry(() => import('@/features/inventory/pages/InventoryItemDetail'), 'InventoryItemDetail');
 export const PartLookup = lazyWithRetry(() => import('@/features/inventory/pages/PartLookup'), 'PartLookup');

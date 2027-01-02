@@ -35,7 +35,9 @@ describe('workOrderFormSchema', () => {
 
   it('requires a title of at most 100 characters', () => {
     expect(messages({ ...minimal, title: '' })).toEqual(['title: Title is required']);
-    expect(messages({ ...minimal, title: 'x'.repeat(101) })).toEqual(['title: Title must be less than 100 characters']);
+    expect(messages({ ...minimal, title: 'x'.repeat(101) })).toEqual(['title: Use at most 100 characters for the title.']);
+    expect(messages({ ...minimal, title: '🚜'.repeat(100) })).toEqual([]);
+    expect(messages({ ...minimal, title: '🚜'.repeat(101) })).toHaveLength(1);
     expect(messages({ ...minimal, title: 'x'.repeat(100) })).toEqual([]);
   });
 

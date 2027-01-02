@@ -1,4 +1,5 @@
 import { supabase } from '@/integrations/supabase/client';
+import { ACCEPTANCE_VERSION } from '@/lib/legalPolicyVersions';
 import { logger } from '@/utils/logger';
 
 export const PENDING_SIGNUP_ORGANIZATION_STORAGE_KEY = 'pendingSignupOrganizationName';
@@ -8,6 +9,7 @@ export const PENDING_SIGNUP_ORGANIZATION_MAX_AGE_MS = 15 * 60 * 1000;
 export type PendingSignupApplyUser = {
   id: string;
   created_at?: string | null;
+  last_sign_in_at?: string | null;
   app_metadata?: {
     provider?: string;
     providers?: string[];
@@ -17,6 +19,7 @@ export type PendingSignupApplyUser = {
 type PendingSignupOrganizationRecord = {
   name: string;
   startedAt: number;
+  acceptedVersion?: string;
 };
 
 function isGoogleAuthUser(user: PendingSignupApplyUser): boolean {
@@ -39,7 +42,7 @@ function readPendingRecord(now = Date.now()): PendingSignupOrganizationRecord | 
     }
 
     try {
-      const parsed = JSON.parse(raw) as { name?: unknown; startedAt?: unknown };
+      const parsed = JSON.parse(raw) as { name?: unknown; startedAt?: unknown; acceptedVersion?: unknown };
       if (typeof parsed.name === 'string' && typeof parsed.startedAt === 'number') {
         const name = parsed.name.trim();
         if (!name) {
@@ -49,7 +52,11 @@ function readPendingRecord(now = Date.now()): PendingSignupOrganizationRecord | 
           sessionStorage.removeItem(PENDING_SIGNUP_ORGANIZATION_STORAGE_KEY);
           return null;
         }
-        return { name, startedAt: parsed.startedAt };
+        return {
+          name,
+          startedAt: parsed.startedAt,
+          ...(parsed.acceptedVersion === ACCEPTANCE_VERSION && { acceptedVersion: ACCEPTANCE_VERSION }),
+        };
       }
       sessionStorage.removeItem(PENDING_SIGNUP_ORGANIZATION_STORAGE_KEY);
       return null;
@@ -63,21 +70,43 @@ function readPendingRecord(now = Date.now()): PendingSignupOrganizationRecord | 
   }
 }
 
-export function setPendingSignupOrganizationName(organizationName: string): void {
+export function setPendingSignupOrganizationName(organizationName: string, termsAccepted = false): boolean {
   const trimmed = organizationName.trim();
   try {
     if (trimmed) {
       const record: PendingSignupOrganizationRecord = {
         name: trimmed,
         startedAt: Date.now(),
+        ...(termsAccepted && { acceptedVersion: ACCEPTANCE_VERSION }),
       };
       sessionStorage.setItem(PENDING_SIGNUP_ORGANIZATION_STORAGE_KEY, JSON.stringify(record));
-      return;
+      return true;
     }
     sessionStorage.removeItem(PENDING_SIGNUP_ORGANIZATION_STORAGE_KEY);
   } catch {
-    return;
+    return false;
   }
+  return false;
+}
+
+// Both timestamps come from the auth service. A phone clock can be ahead.
+export function isFirstGoogleSignIn(user: PendingSignupApplyUser): boolean {
+  const created = Date.parse(user.created_at ?? '');
+  const signedIn = Date.parse(user.last_sign_in_at ?? '');
+  return user.app_metadata?.provider === 'google' && Math.abs(signedIn - created) < 60_000;
+}
+
+/** Bind an explicit checkbox choice to the new Google user in this tab, once. */
+export function takeGoogleSignupAcceptance(user: PendingSignupApplyUser): boolean {
+  const pending = readPendingRecord();
+  if (!pending?.acceptedVersion || !isFirstGoogleSignIn(user)) return false;
+  const { name, startedAt } = pending;
+  try {
+    sessionStorage.setItem(PENDING_SIGNUP_ORGANIZATION_STORAGE_KEY, JSON.stringify({ name, startedAt }));
+  } catch {
+    return false;
+  }
+  return true;
 }
 
 export function clearPendingSignupOrganizationName(): void {

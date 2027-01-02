@@ -52,6 +52,16 @@ describe('cookieConsent', () => {
     vi.restoreAllMocks();
   });
 
+  it('clears scoped and legacy audit layouts on rejection', () => {
+    applyCookieConsentDecision('accepted');
+    const keys = ['audit-dashboard-grid-v1', 'audit-explorer-split'].flatMap(
+      base => [base, base + ':user:shop', base + ':other:shop'],
+    );
+    for (const key of keys) expect(setPreferenceLocalStorage(key, 'layout')).toBe(true);
+    applyCookieConsentDecision('rejected');
+    for (const key of keys) expect(localStorage.getItem(key)).toBeNull();
+  });
+
   it('refuses preference writes for keys outside the optional allowlist', () => {
     applyCookieConsentDecision('accepted');
     expect(setPreferenceLocalStorage('unknown-preference-key', 'x')).toBe(false);

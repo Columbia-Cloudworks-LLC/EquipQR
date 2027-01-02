@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import type { LucideIcon } from 'lucide-react';
 import { PageSEO } from '@/components/seo/PageSEO';
 import { FeaturePageLayout } from '@/components/landing/features/FeaturePageLayout';
 import { FeatureHero } from '@/components/landing/features/FeatureHero';
@@ -20,13 +19,26 @@ import type {
 
 const DEFAULT_PRIMARY_CTA = 'Create Free Account';
 
+const featureVideos = new Map([
+  ['/features/pm-templates', 'equipment/create-pm-template'],
+  ['/features/inventory', 'inventory/find-parts-to-reorder'],
+  ['/features/part-lookup-alternates', 'inventory/set-up-alternate-part-groups'],
+  ['/features/qr-code-integration', 'field-work/scan-equipment-qr'],
+  ['/features/google-workspace', 'integrations/connect-google-workspace'],
+  ['/features/quickbooks', 'integrations/export-work-order-to-quickbooks'],
+  ['/features/work-order-management', 'work-orders/assign-work-order'],
+  ['/features/team-collaboration', 'teams/add-team-member'],
+  ['/features/fleet-visualization', 'equipment/use-fleet-map'],
+  ['/features/customer-crm', 'teams/use-team-views'],
+  ['/features/mobile-first-design', 'field-work/use-mobile-quick-actions'],
+]);
+
 export interface StandardFeaturePageProps {
   seoPath: string;
   content: FeaturePageContent;
   benefits: Benefit[];
   steps: Step[];
   showcases: ShowcaseItem[];
-  heroIcon: LucideIcon;
   capabilities?: Capability[];
   afterBenefits?: ReactNode;
   afterSteps?: ReactNode;
@@ -38,7 +50,6 @@ export const StandardFeaturePage = ({
   benefits,
   steps,
   showcases,
-  heroIcon,
   capabilities,
   afterBenefits,
   afterSteps,
@@ -48,29 +59,41 @@ export const StandardFeaturePage = ({
     throw new Error(`Missing feature SEO config for path: ${seoPath}`);
   }
 
-  const primaryCta = content.ctaPrimaryText ?? DEFAULT_PRIMARY_CTA;
+  const article = featureVideos.get(seoPath);
+  const preview = showcases.find(item => item.kind === 'image' || item.kind === 'image-grid');
+  const remaining = showcases.filter(item => item !== preview);
+  const examples = (
+    <FeatureSection
+      title={content.showcaseTitle}
+      description={content.showcaseDescription}
+      className={content.showcaseClassName}
+    >
+      <FeatureShowcaseList items={remaining} />
+    </FeatureSection>
+  );
 
   return (
     <>
       <PageSEO title={seo.pageTitle} description={seo.description} path={seo.path} />
       <FeaturePageLayout howToSteps={steps}>
         <FeatureHero
-          icon={heroIcon}
           title={seo.heroTitle}
           description={seo.heroDescription}
-          ctaText={primaryCta}
+          ctaText={DEFAULT_PRIMARY_CTA}
+          preview={preview}
+          videoArticle={article}
         />
 
         <FeatureSection
           title={content.benefitsTitle}
           description={content.benefitsDescription}
-          className="bg-muted/30"
+          split
         >
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3 max-w-6xl mx-auto">
+          <ul aria-label={content.benefitsTitle} className="divide-y border-y">
             {benefits.map((benefit) => (
               <BenefitCard key={benefit.title} {...benefit} />
             ))}
-          </div>
+          </ul>
         </FeatureSection>
 
         {afterBenefits}
@@ -88,24 +111,19 @@ export const StandardFeaturePage = ({
           title={content.stepsTitle}
           description={content.stepsDescription}
           className={content.stepsClassName}
+          split
         >
           <StepList steps={steps} />
         </FeatureSection>
 
         {afterSteps}
 
-        <FeatureSection
-          title={content.showcaseTitle}
-          description={content.showcaseDescription}
-          className={content.showcaseClassName}
-        >
-          <FeatureShowcaseList items={showcases} />
-        </FeatureSection>
+        {remaining.length > 0 && examples}
 
         <FeatureCTA
           title={content.ctaTitle}
           description={content.ctaDescription}
-          primaryCtaText={primaryCta}
+          primaryCtaText={DEFAULT_PRIMARY_CTA}
           className={content.ctaClassName}
         />
       </FeaturePageLayout>

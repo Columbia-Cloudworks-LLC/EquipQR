@@ -1,10 +1,12 @@
-
+import { parseCostDecimal } from '@/features/work-orders/utils/workOrderCostFormatters';
 import { useState, useCallback } from 'react';
 import { WorkOrderCost } from '@/features/work-orders/services/workOrderCostsService';
 
 export interface WorkOrderCostItem extends Omit<WorkOrderCost, 'id' | 'created_at' | 'updated_at' | 'created_by' | 'created_by_name'> {
   id: string;
   isNew?: boolean;
+  quantityDraft?: string;
+  priceDraft?: string;
   isDeleted?: boolean;
   /** Source inventory item ID (null if manually entered) */
   inventory_item_id?: string | null;
@@ -101,8 +103,14 @@ export const useWorkOrderCostsState = (initialCosts: WorkOrderCost[] = []) => {
       if (cost.id === id) {
         const updatedCost: WorkOrderCostItem = { ...cost, [field]: value };
         
+        // Preserve partial edits (including an empty value) until save or cancel.
+        if (field === 'quantityDraft' || field === 'priceDraft') {
+          const amount = parseCostDecimal(String(value)) ?? 0;
+          if (field === 'quantityDraft') updatedCost.quantity = amount;
+          else updatedCost.unit_price_cents = Math.round(amount * 100);
+        }
         // Recalculate total when quantity or unit price changes
-        if (field === 'quantity' || field === 'unit_price_cents') {
+        if (field === 'quantity' || field === 'unit_price_cents' || field === 'quantityDraft' || field === 'priceDraft') {
           updatedCost.total_price_cents = updatedCost.quantity * updatedCost.unit_price_cents;
         }
         
@@ -143,7 +151,8 @@ export const useWorkOrderCostsState = (initialCosts: WorkOrderCost[] = []) => {
   const validateCosts = useCallback(() => {
     return costs.every(cost => 
       cost.isDeleted || 
-      (cost.description.trim() !== '' && cost.quantity > 0 && cost.unit_price_cents >= 0)
+      (cost.description.trim() !== '' && cost.quantity > 0 && cost.unit_price_cents >= 0
+        && (cost.priceDraft === undefined || parseCostDecimal(cost.priceDraft) !== null))
     );
   }, [costs]);
 

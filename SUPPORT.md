@@ -8,7 +8,7 @@ EquipQR helps organizations track equipment, manage work orders, and coordinate 
 
 ---
 
-## Getting Help
+## Getting help
 
 ### 1. Check the documentation first
 
@@ -16,11 +16,11 @@ Many questions are answered in the project docs:
 
 | Need | Resource |
 | ---- | -------- |
-| **Setup & configuration** | [Setup Guide](docs/technical/setup.md) |
-| **Something’s broken** | [Troubleshooting Guide](docs/getting-started/troubleshooting.md) |
-| **Developer onboarding** | [Developer Onboarding](docs/getting-started/developer-onboarding.md) |
-| **Architecture & API** | [Architecture](docs/technical/architecture.md), [API Reference](docs/technical/api-reference.md) |
-| **Deployment & ops** | [Deployment](docs/ops/deployment.md), [Migrations](docs/ops/migrations.md), [CI/CD](docs/ops/ci-cd-pipeline.md) |
+| **Setup & configuration** | [Setup Guide](./docs/engineering/how-to/set-up-developer-environment.md) |
+| **Something’s broken** | [Troubleshooting Guide](./docs/engineering/how-to/troubleshoot-local-development.md) |
+| **Developer onboarding** | [Developer Onboarding](./docs/engineering/tutorials/developer-onboarding.md) |
+| **Architecture & API** | [Architecture](./docs/engineering/concepts/architecture.md), [API Reference](./docs/engineering/reference/api-reference.md) |
+| **Deployment & ops** | [Deployment](./docs/operations/how-to/deploy-equipqr.md), [Migrations](./docs/engineering/how-to/write-database-migrations.md), [CI/CD](./docs/operations/reference/ci-cd-pipeline.md) |
 | **Full doc index** | [Documentation README](docs/README.md) |
 
 ### 2. Run quick diagnostics
@@ -34,15 +34,17 @@ npm run test
 npm run build
 ```
 
-See the [Troubleshooting Guide](docs/getting-started/troubleshooting.md) for environment checks, Supabase connection issues, and common errors.
+See the [Troubleshooting Guide](./docs/engineering/how-to/troubleshoot-local-development.md) for environment checks, Supabase connection issues, and common errors.
 
 ---
 
-## Reporting Issues
+## Reporting issues
 
-We use **GitHub Issues** for bugs, feature requests, and general questions.
+The project uses **GitHub Issues** for bugs, feature requests, and general questions.
 
 ### Before you report
+
+Before you report an issue, complete the following checks:
 
 1. **Search existing issues** to avoid duplicates.
 2. **Use the latest version** (check the app footer or `package.json`).
@@ -50,17 +52,19 @@ We use **GitHub Issues** for bugs, feature requests, and general questions.
 
 ### How to report
 
+Report each kind of issue as follows:
+
 - **Bugs**: [Open an issue](https://github.com/Columbia-Cloudworks-LLC/EquipQR/issues/new) with a clear summary, steps to reproduce, expected vs actual behavior, and your environment (browser/OS, EquipQR version, role).
 - **Feature requests**: Same link; describe the use case, proposed solution, and who it helps.
 - **Questions**: Open an issue and add the `question` label, or use [GitHub Discussions](https://github.com/Columbia-Cloudworks-LLC/EquipQR/discussions) if you prefer.
 
-Detailed templates and labels (e.g. `bug`, `enhancement`, `documentation`) are in [CONTRIBUTING.md – Reporting Issues](CONTRIBUTING.md#reporting-issues).
+Detailed templates and labels (for example, `bug`, `enhancement`, `documentation`) are in [CONTRIBUTING.md – Reporting Issues](CONTRIBUTING.md#reporting-issues).
 
 ---
 
 ## Customer support
 
-If you’re an **EquipQR customer** (e.g. production or pilot) and need direct support:
+If you’re an **EquipQR customer** (for example, production or pilot) and need direct support:
 
 - **Email:** [nicholas.king@columbiacloudworks.com](mailto:nicholas.king@columbiacloudworks.com)
 
@@ -69,7 +73,7 @@ Please include:
 - Your organization name  
 - Short description of the issue or request  
 - Any error messages or screenshots  
-- Urgency (e.g. critical, high, normal, low)
+- Urgency (for example, critical, high, normal, low)
 
 ---
 
@@ -83,6 +87,8 @@ To contribute code or docs:
 ---
 
 ## External resources
+
+The following external pages document the main dependencies:
 
 - [Supabase Documentation](https://supabase.com/docs)
 - [React Documentation](https://react.dev)

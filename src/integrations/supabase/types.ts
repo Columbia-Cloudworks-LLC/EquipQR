@@ -426,6 +426,9 @@ export type Database = {
       }
       equipment: {
         Row: {
+          asset_classification:
+            | Database["public"]["Enums"]["equipment_use"]
+            | null
           assigned_location_city: string | null
           assigned_location_country: string | null
           assigned_location_lat: number | null
@@ -436,6 +439,7 @@ export type Database = {
           custom_attributes: Json | null
           customer_id: string | null
           default_pm_template_id: string | null
+          equipment_kind: Database["public"]["Enums"]["equipment_kind"] | null
           id: string
           image_url: string | null
           import_id: string | null
@@ -449,7 +453,11 @@ export type Database = {
           name: string
           notes: string | null
           organization_id: string
+          ownership_type:
+            | Database["public"]["Enums"]["equipment_ownership"]
+            | null
           serial_number: string
+          service_released_at: string | null
           status: Database["public"]["Enums"]["equipment_status"]
           team_id: string | null
           updated_at: string
@@ -458,6 +466,9 @@ export type Database = {
           working_hours: number | null
         }
         Insert: {
+          asset_classification?:
+            | Database["public"]["Enums"]["equipment_use"]
+            | null
           assigned_location_city?: string | null
           assigned_location_country?: string | null
           assigned_location_lat?: number | null
@@ -468,6 +479,7 @@ export type Database = {
           custom_attributes?: Json | null
           customer_id?: string | null
           default_pm_template_id?: string | null
+          equipment_kind?: Database["public"]["Enums"]["equipment_kind"] | null
           id?: string
           image_url?: string | null
           import_id?: string | null
@@ -481,7 +493,11 @@ export type Database = {
           name: string
           notes?: string | null
           organization_id: string
+          ownership_type?:
+            | Database["public"]["Enums"]["equipment_ownership"]
+            | null
           serial_number: string
+          service_released_at?: string | null
           status?: Database["public"]["Enums"]["equipment_status"]
           team_id?: string | null
           updated_at?: string
@@ -490,6 +506,9 @@ export type Database = {
           working_hours?: number | null
         }
         Update: {
+          asset_classification?:
+            | Database["public"]["Enums"]["equipment_use"]
+            | null
           assigned_location_city?: string | null
           assigned_location_country?: string | null
           assigned_location_lat?: number | null
@@ -500,6 +519,7 @@ export type Database = {
           custom_attributes?: Json | null
           customer_id?: string | null
           default_pm_template_id?: string | null
+          equipment_kind?: Database["public"]["Enums"]["equipment_kind"] | null
           id?: string
           image_url?: string | null
           import_id?: string | null
@@ -513,7 +533,11 @@ export type Database = {
           name?: string
           notes?: string | null
           organization_id?: string
+          ownership_type?:
+            | Database["public"]["Enums"]["equipment_ownership"]
+            | null
           serial_number?: string
+          service_released_at?: string | null
           status?: Database["public"]["Enums"]["equipment_status"]
           team_id?: string | null
           updated_at?: string
@@ -551,6 +575,20 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "equipment_last_maintenance_work_order_id_fkey"
+            columns: ["last_maintenance_work_order_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_follow_up"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "equipment_last_maintenance_work_order_id_fkey"
+            columns: ["last_maintenance_work_order_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_planning"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "equipment_organization_id_fkey"
             columns: ["organization_id"]
             isOneToOne: false
@@ -562,6 +600,66 @@ export type Database = {
             columns: ["team_id"]
             isOneToOne: false
             referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      equipment_classification_history: {
+        Row: {
+          asset_classification:
+            | Database["public"]["Enums"]["equipment_use"]
+            | null
+          changed_at: string
+          changed_by: string | null
+          equipment_id: string
+          equipment_kind: Database["public"]["Enums"]["equipment_kind"] | null
+          id: number
+          organization_id: string
+          ownership_type:
+            | Database["public"]["Enums"]["equipment_ownership"]
+            | null
+        }
+        Insert: {
+          asset_classification?:
+            | Database["public"]["Enums"]["equipment_use"]
+            | null
+          changed_at?: string
+          changed_by?: string | null
+          equipment_id: string
+          equipment_kind?: Database["public"]["Enums"]["equipment_kind"] | null
+          id?: never
+          organization_id: string
+          ownership_type?:
+            | Database["public"]["Enums"]["equipment_ownership"]
+            | null
+        }
+        Update: {
+          asset_classification?:
+            | Database["public"]["Enums"]["equipment_use"]
+            | null
+          changed_at?: string
+          changed_by?: string | null
+          equipment_id?: string
+          equipment_kind?: Database["public"]["Enums"]["equipment_kind"] | null
+          id?: never
+          organization_id?: string
+          ownership_type?:
+            | Database["public"]["Enums"]["equipment_ownership"]
+            | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "equipment_classification_history_equipment_id_fkey"
+            columns: ["equipment_id"]
+            isOneToOne: false
+            referencedRelation: "equipment"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "equipment_classification_history_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
             referencedColumns: ["id"]
           },
         ]
@@ -1020,6 +1118,32 @@ export type Database = {
         }
         Relationships: []
       }
+      evidence_notices: {
+        Row: {
+          organization_id: string
+          subject: string
+          subject_id: string
+        }
+        Insert: {
+          organization_id: string
+          subject: string
+          subject_id: string
+        }
+        Update: {
+          organization_id?: string
+          subject?: string
+          subject_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "evidence_notices_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       export_request_log: {
         Row: {
           completed_at: string | null
@@ -1194,6 +1318,7 @@ export type Database = {
       google_workspace_credentials: {
         Row: {
           access_token_expires_at: string
+          connected_at: string
           connected_email: string | null
           created_at: string
           customer_id: string | null
@@ -1206,6 +1331,7 @@ export type Database = {
         }
         Insert: {
           access_token_expires_at: string
+          connected_at?: string
           connected_email?: string | null
           created_at?: string
           customer_id?: string | null
@@ -1218,6 +1344,7 @@ export type Database = {
         }
         Update: {
           access_token_expires_at?: string
+          connected_at?: string
           connected_email?: string | null
           created_at?: string
           customer_id?: string | null
@@ -1495,6 +1622,7 @@ export type Database = {
           new_quantity: number
           notes: string | null
           organization_id: string
+          paper_source: string | null
           previous_quantity: number
           transaction_type: Database["public"]["Enums"]["inventory_transaction_type"]
           user_id: string | null
@@ -1509,6 +1637,7 @@ export type Database = {
           new_quantity: number
           notes?: string | null
           organization_id: string
+          paper_source?: string | null
           previous_quantity: number
           transaction_type: Database["public"]["Enums"]["inventory_transaction_type"]
           user_id?: string | null
@@ -1523,6 +1652,7 @@ export type Database = {
           new_quantity?: number
           notes?: string | null
           organization_id?: string
+          paper_source?: string | null
           previous_quantity?: number
           transaction_type?: Database["public"]["Enums"]["inventory_transaction_type"]
           user_id?: string | null
@@ -1549,6 +1679,20 @@ export type Database = {
             columns: ["work_order_id"]
             isOneToOne: false
             referencedRelation: "work_orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "inventory_transactions_work_order_id_fkey"
+            columns: ["work_order_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_follow_up"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "inventory_transactions_work_order_id_fkey"
+            columns: ["work_order_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_planning"
             referencedColumns: ["id"]
           },
         ]
@@ -1667,6 +1811,36 @@ export type Database = {
           removed_user_name?: string
           removed_user_role?: string
           teams_transferred?: number | null
+        }
+        Relationships: []
+      }
+      mutation_receipts: {
+        Row: {
+          actor_id: string
+          created_at: string
+          fingerprint: string
+          kind: string
+          request_key: string
+          result: Json
+          scope_id: string
+        }
+        Insert: {
+          actor_id: string
+          created_at?: string
+          fingerprint: string
+          kind: string
+          request_key: string
+          result?: Json
+          scope_id: string
+        }
+        Update: {
+          actor_id?: string
+          created_at?: string
+          fingerprint?: string
+          kind?: string
+          request_key?: string
+          result?: Json
+          scope_id?: string
         }
         Relationships: []
       }
@@ -2799,6 +2973,7 @@ export type Database = {
           name: string
           notes: string | null
           organization_id: string
+          replaces_primary: boolean
           status: Database["public"]["Enums"]["verification_status"]
           updated_at: string
           verified_at: string | null
@@ -2815,6 +2990,7 @@ export type Database = {
           name: string
           notes?: string | null
           organization_id: string
+          replaces_primary?: boolean
           status?: Database["public"]["Enums"]["verification_status"]
           updated_at?: string
           verified_at?: string | null
@@ -2831,6 +3007,7 @@ export type Database = {
           name?: string
           notes?: string | null
           organization_id?: string
+          replaces_primary?: boolean
           status?: Database["public"]["Enums"]["verification_status"]
           updated_at?: string
           verified_at?: string | null
@@ -3029,6 +3206,24 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      pending_file_removals: {
+        Row: {
+          bucket: string
+          path: string
+          queued_at: string
+        }
+        Insert: {
+          bucket: string
+          path: string
+          queued_at?: string
+        }
+        Update: {
+          bucket?: string
+          path?: string
+          queued_at?: string
+        }
+        Relationships: []
       }
       personal_organizations: {
         Row: {
@@ -3455,6 +3650,20 @@ export type Database = {
             referencedColumns: ["id", "organization_id"]
           },
           {
+            foreignKeyName: "fk_pm_work_order"
+            columns: ["work_order_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_follow_up"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "fk_pm_work_order"
+            columns: ["work_order_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_planning"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
             foreignKeyName: "preventative_maintenance_template_id_fkey"
             columns: ["template_id"]
             isOneToOne: false
@@ -3853,6 +4062,20 @@ export type Database = {
             referencedRelation: "work_orders"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "quickbooks_export_logs_work_order_id_fkey"
+            columns: ["work_order_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_follow_up"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "quickbooks_export_logs_work_order_id_fkey"
+            columns: ["work_order_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_planning"
+            referencedColumns: ["id"]
+          },
         ]
       }
       quickbooks_invoice_status_events: {
@@ -4073,6 +4296,18 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      retired_costs: {
+        Row: {
+          id: string
+        }
+        Insert: {
+          id: string
+        }
+        Update: {
+          id?: string
+        }
+        Relationships: []
       }
       scan_follow_up_events: {
         Row: {
@@ -4447,6 +4682,41 @@ export type Database = {
           },
         ]
       }
+      ticket_deliveries: {
+        Row: {
+          created_at: string
+          delivered_at: string | null
+          evidence: Json
+          request_id: string
+          ticket_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          delivered_at?: string | null
+          evidence?: Json
+          request_id: string
+          ticket_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          delivered_at?: string | null
+          evidence?: Json
+          request_id?: string
+          ticket_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ticket_deliveries_ticket_id_fkey"
+            columns: ["ticket_id"]
+            isOneToOne: true
+            referencedRelation: "tickets"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       tickets: {
         Row: {
           closed_at: string | null
@@ -4656,6 +4926,20 @@ export type Database = {
             referencedRelation: "work_orders"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "work_order_costs_work_order_id_fkey"
+            columns: ["work_order_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_follow_up"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "work_order_costs_work_order_id_fkey"
+            columns: ["work_order_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_planning"
+            referencedColumns: ["id"]
+          },
         ]
       }
       work_order_equipment: {
@@ -4693,6 +4977,20 @@ export type Database = {
             columns: ["work_order_id"]
             isOneToOne: false
             referencedRelation: "work_orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "work_order_equipment_work_order_id_fkey"
+            columns: ["work_order_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_follow_up"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "work_order_equipment_work_order_id_fkey"
+            columns: ["work_order_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_planning"
             referencedColumns: ["id"]
           },
         ]
@@ -4745,6 +5043,27 @@ export type Database = {
             referencedRelation: "work_order_notes"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "work_order_images_work_order_id_fkey"
+            columns: ["work_order_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "work_order_images_work_order_id_fkey"
+            columns: ["work_order_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_follow_up"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "work_order_images_work_order_id_fkey"
+            columns: ["work_order_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_planning"
+            referencedColumns: ["id"]
+          },
         ]
       }
       work_order_invoice_details: {
@@ -4787,6 +5106,69 @@ export type Database = {
             columns: ["work_order_id", "organization_id"]
             isOneToOne: false
             referencedRelation: "work_orders"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "work_order_invoice_details_work_order_fkey"
+            columns: ["work_order_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_follow_up"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "work_order_invoice_details_work_order_fkey"
+            columns: ["work_order_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_planning"
+            referencedColumns: ["id", "organization_id"]
+          },
+        ]
+      }
+      work_order_milestones: {
+        Row: {
+          created_at: string
+          id: string
+          milestone: string
+          organization_id: string
+          scheduled_for: string | null
+          work_order_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          milestone: string
+          organization_id: string
+          scheduled_for?: string | null
+          work_order_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          milestone?: string
+          organization_id?: string
+          scheduled_for?: string | null
+          work_order_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "work_order_milestones_work_order_id_organization_id_fkey"
+            columns: ["work_order_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "work_order_milestones_work_order_id_organization_id_fkey"
+            columns: ["work_order_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_follow_up"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "work_order_milestones_work_order_id_organization_id_fkey"
+            columns: ["work_order_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_planning"
             referencedColumns: ["id", "organization_id"]
           },
         ]
@@ -4863,6 +5245,27 @@ export type Database = {
             referencedRelation: "user_entitlements"
             referencedColumns: ["user_id"]
           },
+          {
+            foreignKeyName: "work_order_notes_work_order_id_fkey"
+            columns: ["work_order_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "work_order_notes_work_order_id_fkey"
+            columns: ["work_order_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_follow_up"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "work_order_notes_work_order_id_fkey"
+            columns: ["work_order_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_planning"
+            referencedColumns: ["id"]
+          },
         ]
       }
       work_order_status_history: {
@@ -4927,6 +5330,20 @@ export type Database = {
             referencedRelation: "work_orders"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "work_order_status_history_work_order_id_fkey"
+            columns: ["work_order_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_follow_up"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "work_order_status_history_work_order_id_fkey"
+            columns: ["work_order_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders_needing_planning"
+            referencedColumns: ["id"]
+          },
         ]
       }
       work_orders: {
@@ -4951,6 +5368,8 @@ export type Database = {
           id: string
           invoice_balance_cents: number | null
           invoice_due_date: string | null
+          invoice_last_attempt_at: string | null
+          invoice_last_checked_at: string | null
           invoice_last_synced_at: string | null
           invoice_paid_at: string | null
           invoice_sent_at: string | null
@@ -4964,8 +5383,10 @@ export type Database = {
           quickbooks_invoice_environment: string | null
           quickbooks_invoice_id: string | null
           quickbooks_invoice_number: string | null
+          quickbooks_modified_at: string | null
           quickbooks_realm_id: string | null
           quickbooks_sync_excluded: boolean
+          quickbooks_sync_token: number | null
           status: Database["public"]["Enums"]["work_order_status"]
           title: string
           updated_at: string
@@ -4991,6 +5412,8 @@ export type Database = {
           id?: string
           invoice_balance_cents?: number | null
           invoice_due_date?: string | null
+          invoice_last_attempt_at?: string | null
+          invoice_last_checked_at?: string | null
           invoice_last_synced_at?: string | null
           invoice_paid_at?: string | null
           invoice_sent_at?: string | null
@@ -5004,8 +5427,10 @@ export type Database = {
           quickbooks_invoice_environment?: string | null
           quickbooks_invoice_id?: string | null
           quickbooks_invoice_number?: string | null
+          quickbooks_modified_at?: string | null
           quickbooks_realm_id?: string | null
           quickbooks_sync_excluded?: boolean
+          quickbooks_sync_token?: number | null
           status?: Database["public"]["Enums"]["work_order_status"]
           title: string
           updated_at?: string
@@ -5031,6 +5456,8 @@ export type Database = {
           id?: string
           invoice_balance_cents?: number | null
           invoice_due_date?: string | null
+          invoice_last_attempt_at?: string | null
+          invoice_last_checked_at?: string | null
           invoice_last_synced_at?: string | null
           invoice_paid_at?: string | null
           invoice_sent_at?: string | null
@@ -5044,8 +5471,10 @@ export type Database = {
           quickbooks_invoice_environment?: string | null
           quickbooks_invoice_id?: string | null
           quickbooks_invoice_number?: string | null
+          quickbooks_modified_at?: string | null
           quickbooks_realm_id?: string | null
           quickbooks_sync_excluded?: boolean
+          quickbooks_sync_token?: number | null
           status?: Database["public"]["Enums"]["work_order_status"]
           title?: string
           updated_at?: string
@@ -5312,6 +5741,201 @@ export type Database = {
         }
         Relationships: []
       }
+      work_order_office_reviews: {
+        Row: {
+          completed_at: string | null
+          completion_estimated: boolean | null
+          decision: string | null
+          decision_at: string | null
+          decision_by_name: string | null
+          decision_note: string | null
+          delivery_confirmed: boolean | null
+          equipment_name: string | null
+          has_pm: boolean | null
+          id: string | null
+          invoice_linked: boolean | null
+          invoice_status: string | null
+          invoice_sync_failed: boolean | null
+          needs_attention: boolean | null
+          needs_delivery: boolean | null
+          needs_delivery_count: number | null
+          needs_review: boolean | null
+          needs_review_count: number | null
+          organization_id: string | null
+          paperwork_id: string | null
+          paperwork_state: string | null
+          quickbooks_invoice_environment: string | null
+          quickbooks_invoice_id: string | null
+          review_key: string | null
+          reviewed_at: string | null
+          reviewed_by_name: string | null
+          title: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "organization_members_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      work_order_payment_follow_ups: {
+        Row: {
+          can_retract: boolean | null
+          can_settle: boolean | null
+          check_by_name: string | null
+          check_count: number | null
+          check_note: string | null
+          check_recorded_at: string | null
+          delivery_at: string | null
+          delivery_count: number | null
+          delivery_estimated: boolean | null
+          delivery_number: number | null
+          delivery_reference: string | null
+          due_today: boolean | null
+          equipment_name: string | null
+          follow_up_id: string | null
+          has_pm: boolean | null
+          id: string | null
+          invoice_balance_cents: number | null
+          invoice_due_date: string | null
+          invoice_last_checked_at: string | null
+          invoice_status: string | null
+          invoice_sync_failed: boolean | null
+          manual_delivery: boolean | null
+          needs_attention: boolean | null
+          needs_check: boolean | null
+          next_check_at: string | null
+          organization_id: string | null
+          overdue: boolean | null
+          overdue_count: number | null
+          paperwork_id: string | null
+          payment_confirmed: boolean | null
+          payment_key: string | null
+          quickbooks_invoice_environment: string | null
+          quickbooks_invoice_id: string | null
+          retracted_at: string | null
+          retracted_by_name: string | null
+          retraction_reason: string | null
+          settled_at: string | null
+          settled_by_name: string | null
+          settlement_reference: string | null
+          sort_at: string | null
+          title: string | null
+          verify_count: number | null
+          verify_first: boolean | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "organization_members_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      work_orders_needing_follow_up: {
+        Row: {
+          assignee_id: string | null
+          due_count: number | null
+          equipment_name: string | null
+          follow_up_key: string | null
+          has_pm: boolean | null
+          id: string | null
+          needs_check: boolean | null
+          next_check_at: string | null
+          on_hold: boolean | null
+          organization_id: string | null
+          parts_state: string | null
+          progress_review: boolean | null
+          since_at: string | null
+          since_estimated: boolean | null
+          sort_at: string | null
+          team_id: string | null
+          title: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "equipment_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "work_orders_assignee_id_fkey"
+            columns: ["assignee_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "work_orders_assignee_id_fkey"
+            columns: ["assignee_id"]
+            isOneToOne: false
+            referencedRelation: "user_entitlements"
+            referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "work_orders_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      work_orders_needing_planning: {
+        Row: {
+          assignee_id: string | null
+          created_date: string | null
+          equipment_name: string | null
+          has_pm: boolean | null
+          id: string | null
+          in_shop: boolean | null
+          in_shop_since: string | null
+          organization_id: string | null
+          scheduled_for: string | null
+          start_check_at: string | null
+          start_check_count: number | null
+          team_id: string | null
+          title: string | null
+          visit_passed: boolean | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "equipment_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "work_orders_assignee_id_fkey"
+            columns: ["assignee_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "work_orders_assignee_id_fkey"
+            columns: ["assignee_id"]
+            isOneToOne: false
+            referencedRelation: "user_entitlements"
+            referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "work_orders_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Functions: {
       _invoke_quickbooks_token_refresh_internal: {
@@ -5330,6 +5954,10 @@ export type Database = {
           p_work_order_id?: string
         }
         Returns: number
+      }
+      adjust_stock_with_receipt: {
+        Args: { p_body: Json; p_key: string; p_org: string }
+        Returns: Json
       }
       adjust_inventory_quantity_once: {
         Args: {
@@ -5354,9 +5982,31 @@ export type Database = {
         Args: { p_user_id: string }
         Returns: Json
       }
+      apply_google_revocation: {
+        Args: { p_event: string; p_issued: number; p_org: string }
+        Returns: boolean
+      }
+      apply_import_chunk: {
+        Args: {
+          p_actor: string
+          p_bytes: number
+          p_cells: number
+          p_digest: string
+          p_import: string
+          p_index: number
+          p_org: string
+          p_rows: Json
+          p_team: string
+        }
+        Returns: Json
+      }
       apply_pending_admin_grants_for_user: {
         Args: { p_user_id: string }
         Returns: number
+      }
+      archive_expired_queue_message: {
+        Args: { p_msg_id: number; p_queue_name: string; p_read_ct: number }
+        Returns: string
       }
       assert_inventory_read_access: {
         Args: { p_organization_id: string }
@@ -5424,6 +6074,10 @@ export type Database = {
         Args: { p_organization_id: string; p_user_id?: string }
         Returns: boolean
       }
+      work_order_service_lines: {
+        Args: { p_job: string; p_org: string }
+        Returns: Json
+      }
       can_access_work_order_costs: {
         Args: { p_user_id?: string; p_work_order_id: string }
         Returns: boolean
@@ -5472,6 +6126,10 @@ export type Database = {
       }
       cancel_ownership_transfer: {
         Args: { p_transfer_id: string }
+        Returns: Json
+      }
+      change_order_status_once: {
+        Args: { p_body: Json; p_key: string; p_org: string }
         Returns: Json
       }
       check_admin_bypass_fixed: {
@@ -5550,6 +6208,15 @@ export type Database = {
           realm_id: string
         }[]
       }
+      claim_service_tag: {
+        Args: {
+          p_accepted: boolean
+          p_org: string
+          p_proof: string
+          p_tag: string
+        }
+        Returns: string
+      }
       cleanup_expired_export_results: {
         Args: { p_retention_days?: number }
         Returns: number
@@ -5569,6 +6236,10 @@ export type Database = {
       complete_product_onboarding: {
         Args: { p_organization_id: string }
         Returns: undefined
+      }
+      consume_file_removal_challenge: {
+        Args: { p_challenge: string }
+        Returns: boolean
       }
       consume_quickbooks_consent: {
         Args: { p_nonce: string; p_session_token: string }
@@ -5655,6 +6326,44 @@ export type Database = {
             }
             Returns: Json
           }
+      create_inventory_item_once: {
+        Args: {
+          p_equipment_ids: string[]
+          p_item: Json
+          p_item_id: string
+          p_organization_id: string
+          p_rules: Json
+        }
+        Returns: {
+          created_at: string
+          created_by: string | null
+          created_by_name: string | null
+          default_unit_cost: number | null
+          description: string | null
+          external_id: string | null
+          id: string
+          image_url: string | null
+          location: string | null
+          location_address: string | null
+          location_city: string | null
+          location_country: string | null
+          location_lat: number | null
+          location_lng: number | null
+          location_state: string | null
+          low_stock_threshold: number
+          name: string
+          organization_id: string
+          quantity_on_hand: number
+          sku: string | null
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "inventory_items"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       create_invitation_atomic: {
         Args: {
           p_email: string
@@ -5764,6 +6473,62 @@ export type Database = {
           session_token: string
         }[]
       }
+      create_team_with_customer: {
+        Args: { p_customer_name: string; p_team: Json }
+        Returns: {
+          created_at: string
+          customer_id: string | null
+          description: string | null
+          id: string
+          image_url: string | null
+          location_address: string | null
+          location_city: string | null
+          location_country: string | null
+          location_lat: number | null
+          location_lng: number | null
+          location_state: string | null
+          name: string
+          organization_id: string
+          override_equipment_location: boolean
+          preferred_view: string
+          team_lead_id: string | null
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "teams"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      create_team_with_manager: {
+        Args: { p_team: Json }
+        Returns: {
+          created_at: string
+          customer_id: string | null
+          description: string | null
+          id: string
+          image_url: string | null
+          location_address: string | null
+          location_city: string | null
+          location_country: string | null
+          location_lat: number | null
+          location_lng: number | null
+          location_state: string | null
+          name: string
+          organization_id: string
+          override_equipment_location: boolean
+          preferred_view: string
+          team_lead_id: string | null
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "teams"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       create_work_order_notifications: {
         Args: {
           changed_by_user_id: string
@@ -5772,12 +6537,17 @@ export type Database = {
         }
         Returns: undefined
       }
+      create_work_order_once: { Args: { p_order: Json }; Returns: string }
       create_workspace_organization_for_domain: {
         Args: { p_domain: string; p_organization_name: string }
         Returns: {
           domain: string
           organization_id: string
         }[]
+      }
+      delete_equipment_atomic: {
+        Args: { p_equipment: string; p_org: string }
+        Returns: undefined
       }
       delete_equipment_note: {
         Args: {
@@ -5846,6 +6616,57 @@ export type Database = {
           success: boolean
         }[]
       }
+      edit_equipment_once: {
+        Args: { p_body: Json; p_key: string; p_org: string }
+        Returns: {
+          equipment_row: Database["public"]["Tables"]["equipment"]["Row"]
+          saved_revision: string
+        }[]
+      }
+      edit_inventory_item: {
+        Args: { p_body: Json; p_key: string; p_org: string }
+        Returns: {
+          created_at: string
+          created_by: string | null
+          created_by_name: string | null
+          default_unit_cost: number | null
+          description: string | null
+          external_id: string | null
+          id: string
+          image_url: string | null
+          location: string | null
+          location_address: string | null
+          location_city: string | null
+          location_country: string | null
+          location_lat: number | null
+          location_lng: number | null
+          location_state: string | null
+          low_stock_threshold: number
+          name: string
+          organization_id: string
+          quantity_on_hand: number
+          sku: string | null
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "inventory_items"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      edit_order_inspection: {
+        Args: { p_body: Json; p_key: string; p_org: string }
+        Returns: Json
+      }
+      edit_order_pm: {
+        Args: { p_body: Json; p_key: string; p_org: string }
+        Returns: string
+      }
+      edit_work_order_once: {
+        Args: { p_body: Json; p_key: string; p_merge?: Json; p_org: string }
+        Returns: Json
+      }
       enqueue_export_job: {
         Args: {
           p_organization_id: string
@@ -5854,9 +6675,37 @@ export type Database = {
         }
         Returns: Json
       }
+      enqueue_support_ticket: {
+        Args: {
+          p_description: string
+          p_evidence: Json
+          p_exempt: boolean
+          p_metadata: Json
+          p_request_id: string
+          p_user_id: string
+        }
+        Returns: Json
+      }
       ensure_personal_organization: {
         Args: { p_user_id: string }
         Returns: string
+      }
+      equipment_delete_impact: { Args: { p_equipment: string }; Returns: Json }
+      equipment_financing: {
+        Args: { p_action: string; p_org: string; p_params?: Json }
+        Returns: Json
+      }
+      equipment_rental: {
+        Args: { p_action: string; p_org: string; p_params?: Json }
+        Returns: Json
+      }
+      equipment_trade: {
+        Args: { p_action: string; p_org: string; p_params?: Json }
+        Returns: Json
+      }
+      equipment_transport: {
+        Args: { p_action: string; p_org: string; p_params?: Json }
+        Returns: Json
       }
       export_equipment_csv_rows: {
         Args: {
@@ -5869,12 +6718,17 @@ export type Database = {
         }
         Returns: Json
       }
+      export_shop_page: {
+        Args: { p_after?: Json; p_org: string; p_section: string }
+        Returns: Json
+      }
       export_work_orders_csv_rows: {
         Args: {
           p_accessible_team_ids?: string[]
           p_columns?: string[]
           p_date_from?: string
           p_date_to?: string
+          p_export_job_id?: string
           p_limit?: number
           p_organization_id: string
           p_priority?: string
@@ -5891,6 +6745,14 @@ export type Database = {
           p_run: string
           p_users: Json
         }
+        Returns: Json
+      }
+      finish_invoice_mirror: {
+        Args: { p_job: string; p_key: string; p_org: string }
+        Returns: boolean
+      }
+      finished_paperwork: {
+        Args: { p_action: string; p_organization_id: string; p_params?: Json }
         Returns: Json
       }
       fulfill_dsr_deletion: {
@@ -6021,6 +6883,20 @@ export type Database = {
         }[]
       }
       get_current_user_id: { Args: never; Returns: string }
+      get_dashboard_pm_statuses: {
+        Args: { p_equipment_ids: string[]; p_organization_id: string }
+        Returns: {
+          days_overdue: number
+          equipment_id: string
+          hours_overdue: number
+          interval_type: string
+          interval_value: number
+          is_overdue: boolean
+          last_pm_completed_at: string
+          source: string
+          template_name: string
+        }[]
+      }
       get_dashboard_trends: {
         Args: {
           p_days?: number
@@ -6130,8 +7006,12 @@ export type Database = {
         }[]
       }
       get_invitations_atomic: {
-        Args: { org_id: string; user_uuid: string }
+        Args: { org_id: string | null; user_uuid: string }
         Returns: {
+          organization_id: string
+          organization_name: string
+          attempted_at: string | null
+          delivery_status: string | null
           accepted_at: string
           created_at: string
           declined_at: string
@@ -6310,6 +7190,14 @@ export type Database = {
       get_quickbooks_connection_status: {
         Args: { p_organization_id: string }
         Returns: {
+          company_name: string | null
+          environment: string | null
+          connection_id: string | null
+          review_state: string | null
+          can_confirm: boolean
+          review_deadline: string | null
+          mapping_count: number
+          switching: boolean
           access_token_expires_at: string
           connected_at: string
           is_access_token_valid: boolean
@@ -6454,12 +7342,29 @@ export type Database = {
         }
         Returns: Database["public"]["Enums"]["work_order_status"][]
       }
+      import_shop_rows: {
+        Args: { p_kind: string; p_org: string; p_rows: Json }
+        Returns: Json
+      }
       initiate_ownership_transfer: {
         Args: {
           p_organization_id: string
           p_to_user_id: string
           p_transfer_reason?: string
         }
+        Returns: Json
+      }
+      inventory_number: { Args: { value: string }; Returns: string }
+      receive_inventory: {
+        Args: { p_org: string; p_action: string; p_params: Json }
+        Returns: Json
+      }
+      inventory_window: {
+        Args: { p_filters: Json; p_org: string; p_skip: number; p_take: number }
+        Returns: Json
+      }
+      invoice_snapshot: {
+        Args: { p_job: string; p_org: string }
         Returns: Json
       }
       invoke_queue_worker: { Args: never; Returns: undefined }
@@ -6623,6 +7528,43 @@ export type Database = {
         Args: { p_hours: number; p_notes?: string; p_work_order_id: string }
         Returns: Json
       }
+      machine_open_work: {
+        Args: { p_equipment: string; p_exclude?: string; p_org: string }
+        Returns: Json
+      }
+      manage_pm_drafts: {
+        Args: {
+          p_action: string
+          p_equipment?: string
+          p_org: string
+          p_params?: Json
+        }
+        Returns: Json
+      }
+      manage_repairs: {
+        Args: {
+          p_action: string
+          p_org: string
+          p_params?: Json
+          p_ticket?: string
+        }
+        Returns: Json
+      }
+      manage_service_tag: {
+        Args: {
+          p_action?: string
+          p_approved?: boolean
+          p_badge?: boolean
+          p_customer_approved?: boolean
+          p_due?: string
+          p_equipment: string
+          p_expected_due?: string
+          p_inspection?: boolean
+          p_org: string
+          p_since?: string
+        }
+        Returns: Json
+      }
       migrate_personal_org_to_workspace_for_user: {
         Args: { p_user_id: string; p_workspace_org_id: string }
         Returns: Json
@@ -6636,6 +7578,14 @@ export type Database = {
         Returns: {
           checked_at: string
           ok: boolean
+        }[]
+      }
+      monitoring_queue_health: {
+        Args: never
+        Returns: {
+          archived_24h: number
+          oldest_visible_age_seconds: number
+          queue_name: string
         }[]
       }
       normalize_compatibility_pattern: {
@@ -6713,6 +7663,28 @@ export type Database = {
         Args: { p_organization_id: string }
         Returns: boolean
       }
+      paperwork_invoice: {
+        Args: {
+          p_action: string
+          p_actor: string
+          p_data: Json
+          p_id: string
+          p_org: string
+        }
+        Returns: Json
+      }
+      paperwork_monitor: {
+        Args: { p_action: string; p_data?: Json }
+        Returns: Json
+      }
+      part_activity: {
+        Args: { p_after?: string; p_org: string; p_since: string }
+        Returns: {
+          changed: string
+          item: string
+          memberships: number
+        }[]
+      }
       peek_google_workspace_oauth_session: {
         Args: { p_nonce: string; p_session_token: string }
         Returns: {
@@ -6733,6 +7705,22 @@ export type Database = {
         Returns: undefined
       }
       preview_account_deletion: { Args: { p_user_id: string }; Returns: Json }
+      equipment_manuals: {
+        Args: { p_action: string; p_org: string; p_params?: Json }
+        Returns: Json
+      }
+      manual_drive_worker: {
+        Args: { p_action: string; p_org: string; p_params: Json }
+        Returns: Json
+      }
+      private_drive_worker: {
+        Args: { p_action: string; p_org: string; p_params: Json }
+        Returns: Json
+      }
+      private_evidence: {
+        Args: { p_action: string; p_org: string; p_params?: Json }
+        Returns: Json
+      }
       process_all_pending_departures: { Args: never; Returns: Json }
       process_departure_batch: {
         Args: { p_batch_size?: number; p_queue_id: string }
@@ -6758,6 +7746,18 @@ export type Database = {
         Args: { p_operator_ids: string[] }
         Returns: number
       }
+      record_historical_once: {
+        Args: { p_body: Json; p_key: string; p_org: string }
+        Returns: Json
+      }
+      record_meter_once: {
+        Args: { p_body: Json; p_key: string; p_org: string }
+        Returns: Json
+      }
+      record_part_use_once: {
+        Args: { p_org: string; p_params: Json }
+        Returns: Json
+      }
       record_work_order_charge: {
         Args: {
           p_cost_id: string
@@ -6769,6 +7769,46 @@ export type Database = {
           p_work_order_id: string
         }
         Returns: string
+      }
+      record_work_order_milestone: {
+        Args: {
+          p_milestone: string
+          p_organization_id: string
+          p_scheduled_for?: string
+          p_work_order_id: string
+        }
+        Returns: boolean
+      }
+      record_work_order_office_review: {
+        Args: {
+          p_action: string
+          p_note?: string
+          p_organization_id: string
+          p_review_key: string
+          p_work_order_id: string
+        }
+        Returns: boolean
+      }
+      record_work_order_payment_follow_up: {
+        Args: {
+          p_action: string
+          p_next_check_at?: string
+          p_note?: string
+          p_organization_id: string
+          p_payment_key: string
+          p_work_order_id: string
+        }
+        Returns: boolean
+      }
+      reflect_invoice: {
+        Args: {
+          p_data: Json
+          p_invoice: string
+          p_order: string
+          p_org: string
+          p_realm: string
+        }
+        Returns: number
       }
       refresh_quickbooks_tokens_manual: {
         Args: never
@@ -6812,6 +7852,10 @@ export type Database = {
         }
         Returns: Json
       }
+      request_equipment_access: {
+        Args: { p_role: string; p_tag: string }
+        Returns: undefined
+      }
       request_workspace_personal_org_merge: {
         Args: {
           p_reason?: string
@@ -6854,6 +7898,10 @@ export type Database = {
         Args: { p_token_hash: string }
         Returns: Json
       }
+      resolve_service_tag: {
+        Args: { p_history?: boolean; p_suffix?: string; p_tag: string }
+        Returns: Json
+      }
       respond_to_ownership_transfer: {
         Args: {
           p_accept: boolean
@@ -6883,6 +7931,25 @@ export type Database = {
         Args: { p_reason?: string; p_work_order_id: string }
         Returns: Json
       }
+      review_equipment_access: {
+        Args: {
+          p_action?: string
+          p_equipment?: string
+          p_org: string
+          p_request?: string
+          p_team?: string
+        }
+        Returns: Json
+      }
+      review_estimate: {
+        Args: {
+          p_consent?: boolean
+          p_decision?: string
+          p_signer?: string
+          p_token: string
+        }
+        Returns: Json
+      }
       revoke_provisioned_member: {
         Args: { p_staged_member_id: string }
         Returns: undefined
@@ -6905,6 +7972,16 @@ export type Database = {
           token_hash: string
         }[]
       }
+      save_inventory_grid_row: {
+        Args: {
+          p_changes: Json
+          p_item_id: string
+          p_organization_id: string
+          p_request_id: string
+          p_version: string
+        }
+        Returns: number
+      }
       save_quickbooks_pair: {
         Args: {
           p_access: string
@@ -6918,6 +7995,7 @@ export type Database = {
         }
         Returns: boolean
       }
+      search_shop: { Args: { p_org: string; p_query: string }; Returns: Json }
       select_google_workspace_members: {
         Args: {
           p_admin_emails?: string[]
@@ -6926,8 +8004,30 @@ export type Database = {
         }
         Returns: Json
       }
+      service_file: {
+        Args: { p_equipment: string; p_org: string; p_ticket?: string }
+        Returns: Json
+      }
       set_bypass_triggers: { Args: { bypass?: boolean }; Returns: undefined }
       set_rls_context: { Args: { context_name: string }; Returns: undefined }
+      set_work_order_creation_image: {
+        Args: {
+          p_image: string
+          p_order: string
+          p_org: string
+          p_version: string
+        }
+        Returns: string
+      }
+      set_work_order_follow_up: {
+        Args: {
+          p_follow_up_key: string
+          p_next_check_at?: string
+          p_organization_id: string
+          p_work_order_id: string
+        }
+        Returns: boolean
+      }
       should_notify_user_for_work_order: {
         Args: {
           organization_uuid: string
@@ -6967,6 +8067,17 @@ export type Database = {
           p_required_item_count: number
           p_template_snapshot: Json
           p_token_hash: string
+        }
+        Returns: Json
+      }
+      submit_privacy_intake: {
+        Args: {
+          p_details: string
+          p_email: string
+          p_name: string
+          p_organization_id: string
+          p_type: string
+          p_user_id: string
         }
         Returns: Json
       }
@@ -7104,7 +8215,19 @@ export type Database = {
       }
     }
     Enums: {
+      equipment_kind:
+        | "off_road"
+        | "motor_vehicle"
+        | "trailer"
+        | "attachment"
+        | "other"
+      equipment_ownership: "customer" | "shop"
       equipment_status: "active" | "maintenance" | "inactive"
+      equipment_use:
+        | "resale_inventory"
+        | "rental_fleet"
+        | "rental_and_resale"
+        | "shop_use"
       inventory_transaction_type:
         | "usage"
         | "restock"
@@ -7269,7 +8392,21 @@ export const Constants = {
   },
   public: {
     Enums: {
+      equipment_kind: [
+        "off_road",
+        "motor_vehicle",
+        "trailer",
+        "attachment",
+        "other",
+      ],
+      equipment_ownership: ["customer", "shop"],
       equipment_status: ["active", "maintenance", "inactive"],
+      equipment_use: [
+        "resale_inventory",
+        "rental_fleet",
+        "rental_and_resale",
+        "shop_use",
+      ],
       inventory_transaction_type: [
         "usage",
         "restock",

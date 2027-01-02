@@ -1,12 +1,12 @@
-import { ClipboardList, UserCheck, Calendar, ListChecks } from 'lucide-react';
+import { UserCheck, Calendar, ListChecks } from 'lucide-react';
 import { landingImage } from '@/lib/landingImage';
 import type { Benefit, FeaturePageContent, ImageScreenshot, Step } from './featurePageTypes';
 
 export const content: FeaturePageContent = {
   benefitsTitle: 'Every job stays on the board',
   benefitsDescription:
-    'Statuses, assignees, and due dates sit on the work order. The shop floor can see what is open without a call to the office.',
-  stepsTitle: 'How it works',
+    'The board shows who has each job, its status, and when it is due.',
+  stepsTitle: 'Open, assign, and close a job',
   stepsDescription: 'Create the job, assign it, close it. PM checklists and parts stay on the same record.',
   showcaseTitle: 'Work order board',
   showcaseDescription: 'Filter by status, priority, or assignee. Open a job to finish the checklist.',
@@ -14,39 +14,26 @@ export const content: FeaturePageContent = {
   ctaTitle: 'Create the first work order',
   ctaDescription:
     'Open a job on a machine, assign it, and keep the history on that unit.',
-  ctaPrimaryText: 'Create the first work order',
 };
 
 export const benefits: Benefit[] = [
   {
     icon: UserCheck,
-    iconColor: 'success',
     title: 'Assign the job',
-    subtitle: 'A tech or a team, then they accept',
     description:
-      'Assign a work order to a technician or a team. They accept before starting. Reassign if the first person cannot take it.',
-    benefits: ['Team or individual', 'Accept before start'],
-    benefitColor: 'success',
+      'A team or technician accepts the work before starting. Reassign it if the first person is unavailable.',
   },
   {
     icon: ListChecks,
-    iconColor: 'info',
-    title: 'Status on the board',
-    subtitle: 'Draft, open, done, cancelled',
+    title: 'Check the board',
     description:
-      'Filter by status, priority, machine, or assignee. PM checklists, parts, and notes sit on the same work order.',
-    benefits: ['Status and priority filters', 'PM, parts, and notes'],
-    benefitColor: 'info',
+      'Filter by status, priority, machine, or assignee. Open a job for the PM checklist, parts, and notes.',
   },
   {
     icon: Calendar,
-    iconColor: 'warning',
-    title: 'Due dates and overdue',
-    subtitle: 'Urgent work at the top',
+    title: 'Review deadlines',
     description:
-      'Set a due date and a priority. Filters and the dashboard show what is overdue or coming up this week.',
-    benefits: ['Due dates and priority', 'Overdue on the dashboard'],
-    benefitColor: 'warning',
+      'Use the due date and priority to identify overdue work and jobs coming up this week.',
   },
 ];
 
@@ -61,19 +48,19 @@ export const steps: Step[] = [
     number: 2,
     title: 'Assign & Accept',
     description:
-      'Assignees receive notifications and can accept or decline. Once accepted, they see the full work order with PM checklist, parts, and equipment details.',
+      'Review the request, choose the technician and select Accept & Assign. Open the work order to check the equipment, parts and any attached checklist.',
   },
   {
     number: 3,
     title: 'Complete the Work',
     description:
-      'Work through the checklist, log parts used, add notes or photos, and update status. Progress saves automatically so nothing is lost.',
+      'Work through the checklist, log parts used, add notes or photos, and update status. Check sync status before leaving the job.',
   },
   {
     number: 4,
     title: 'Close & Record',
     description:
-      'Mark the work order complete. The PM record and service history are stored permanently on the equipment for compliance and future reference.',
+      'Mark the work order complete. Open the machine’s service history to review the work and any recorded inspection results.',
   },
 ];
 
@@ -95,5 +82,3 @@ export const showcases: ImageScreenshot[] = [
       'Open any work order to see full context: equipment, assignee, due date, and attached PM template. Complete checklist items, add parts, notes, and photos, then mark complete.',
   },
 ];
-
-export const heroIcon = ClipboardList;

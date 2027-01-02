@@ -1,3 +1,4 @@
+import { SyncConflictError } from './SyncConflictError';
 import { supabase } from '@/integrations/supabase/client';
 import {
   buildWorkOrderUpdatePayload,
@@ -5,7 +6,48 @@ import {
 } from '@/features/work-orders/utils/workOrderUpdatePayload';
 import type { UpdateWorkOrderData } from '@/features/work-orders/hooks/useWorkOrderUpdate';
 import { logger } from '@/utils/logger';
-import type { WorkOrderServerSnapshot } from './offlineQueueService';
+import type { WorkOrderServerSnapshot, InspectionChange } from './offlineQueueService';
+
+/** The event timestamp is fixed on the device. The server owns the revision. */
+export async function writeOrderStatus(
+  org: string, job: string, version: string, key: string,
+  fields: WorkOrderTableUpdate, acceptance?: { expectedAssigneeId: string | null },
+) {
+  const patch = { ...fields };
+  delete patch.updated_at;
+  const { data: saved, error } = await supabase.rpc('change_order_status_once', {
+    p_org: org, p_key: key, p_body: { job, version, patch, ...(acceptance ? { acceptance } : {}) },
+  });
+  if (error?.code === 'P0001') throw new SyncConflictError(error.message);
+  if (error) throw error;
+  if (saved === null) return null;
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved) ||
+      saved.id !== job || typeof saved.updated_at !== 'string') {
+    throw new Error('Missing work order status receipt.');
+  }
+  return { id: job, status: fields.status, updated_at: saved.updated_at };
+}
+
+export async function editOrderInspection(org: string, job: string, data: UpdateWorkOrderData,
+  version: string | undefined, pm: InspectionChange, key: string) {
+  if (!version) throw new SyncConflictError('Review the latest work order before editing its inspection.');
+  const patch = buildWorkOrderUpdatePayload(data);
+  delete patch.updated_at;
+  const { data: receipt, error } = await supabase.rpc('edit_order_inspection', {
+    p_org: org, p_key: key, p_body: JSON.parse(JSON.stringify({ job, version, pm, patch })),
+  });
+  if (error?.code === 'P0001') throw new SyncConflictError(error.message);
+  if (error) throw error;
+  if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt) || receipt.id !== job) {
+    throw new Error('Missing inspection receipt');
+  }
+  return {
+    id: job,
+    updated_at: typeof receipt.updated_at === 'string' ? receipt.updated_at : undefined,
+    pmId: typeof receipt.pmId === 'string' ? receipt.pmId : undefined,
+    pmRevision: typeof receipt.pmRevision === 'string' ? receipt.pmRevision : undefined,
+  };
+}
 
 export const WORK_ORDER_UPDATE_FIELD_MAP: Record<string, keyof WorkOrderServerSnapshot> = {
   title: 'title',
@@ -37,6 +79,7 @@ export interface WorkOrderUpdateConflictInfo {
 export interface WorkOrderUpdateSyncResult {
   success: boolean;
   conflict?: WorkOrderUpdateConflictInfo;
+  revision?: string;
 }
 
 export function serverChangedWorkOrderField(
@@ -102,17 +145,17 @@ export function buildFieldLevelWorkOrderMerge(
 
   for (const field of changedFields) {
     const dbCol = WORK_ORDER_UPDATE_FIELD_MAP[field];
-    if (!dbCol) continue;
+    if (!dbCol) {
+      conflictingFields.push(field);
+      continue;
+    }
 
     const ourValue = (data as Record<string, unknown>)[field];
     if (ourValue === undefined) continue;
 
     if (serverChangedWorkOrderField(current, dbCol, serverSnapshot)) {
       conflictingFields.push(field);
-      logger.info(
-        `Field-level conflict on WO ${workOrderId}.${field}: ` +
-          `keeping server value "${current[dbCol]}", discarding offline value "${ourValue}"`,
-      );
+      logger.info(`Work order ${workOrderId}.${field} changed during sync. Retaining offline edit.`);
       continue;
     }
 
@@ -122,11 +165,33 @@ export function buildFieldLevelWorkOrderMerge(
   return { safeUpdate, conflictingFields };
 }
 
+/** The initial version and patch identify the intent across fallback and field merges. */
+export async function writeWorkOrderDetails(
+  org: string, job: string, data: UpdateWorkOrderData, version: string, key: string,
+  merge?: { version: string; patch: WorkOrderTableUpdate },
+) {
+  const patch = buildWorkOrderUpdatePayload(data);
+  delete patch.updated_at;
+  const { data: saved, error } = await supabase.rpc('edit_work_order_once', {
+    p_org: org, p_key: key, p_body: { job, version, patch },
+    ...(merge ? { p_merge: merge } : {}),
+  });
+  if (error?.code === 'P0001') throw new SyncConflictError(error.message);
+  if (error) throw error;
+  if (saved === null) return null;
+  if (typeof saved !== 'object' || Array.isArray(saved) || saved.id !== job ||
+      typeof saved.updated_at !== 'string' || typeof saved.advance !== 'boolean') {
+    throw new Error('Missing work order edit receipt.');
+  }
+  return { id: job, updated_at: saved.updated_at, advance: saved.advance };
+}
+
 export async function syncWorkOrderOfflineUpdate(
   organizationId: string,
   workOrderId: string,
   data: UpdateWorkOrderData,
   options?: {
+    requestId?: string;
     changedFields?: string[];
     serverUpdatedAt?: string;
     serverSnapshot?: WorkOrderServerSnapshot;
@@ -137,66 +202,37 @@ export async function syncWorkOrderOfflineUpdate(
   }
 
   const { changedFields, serverUpdatedAt, serverSnapshot } = options ?? {};
+  const conflict = (details: string): WorkOrderUpdateSyncResult => ({
+    success: false, conflict: { workOrderId, type: 'field_conflict', details },
+  });
+  if (!serverUpdatedAt) return conflict('Missing work order revision. Review this edit.');
 
-  if (serverUpdatedAt && changedFields && changedFields.length > 0) {
-    const { data: current, error: fetchErr } = await supabase
-      .from('work_orders')
-      .select('updated_at, title, description, priority, due_date, due_date_has_time, estimated_hours, has_pm')
-      .eq('id', workOrderId)
-      .eq('organization_id', organizationId)
-      .single();
-
-    if (fetchErr) throw fetchErr;
-
-    if (current && current.updated_at !== serverUpdatedAt) {
-      logger.info(`Conflict detected for WO ${workOrderId}: server updated_at differs`, {
-        serverUpdatedAt,
-        currentUpdatedAt: current.updated_at,
-      });
-
+  // Check the durable receipt before treating a changed revision as another writer.
+  const key = options?.requestId ?? crypto.randomUUID();
+  const save = (merge?: { version: string; patch: WorkOrderTableUpdate }) =>
+    writeWorkOrderDetails(organizationId, workOrderId, data, serverUpdatedAt, key, merge);
+  let saved = await save();
+  // A second writer can win between a merge read and its guarded write.
+  // Re-read once, and reapply only fields still matching the original snapshot.
+  if (!saved && changedFields?.length) {
+    for (let attempt = 0; attempt < 2 && !saved; attempt++) {
+      const { data: current, error: fetchErr } = await supabase
+        .from('work_orders')
+        .select('updated_at, title, description, priority, due_date, due_date_has_time, estimated_hours, has_pm')
+        .eq('id', workOrderId)
+        .eq('organization_id', organizationId)
+        .single();
+      if (fetchErr) throw fetchErr;
+      if (!current?.updated_at) return conflict('Work order unavailable. Review this edit.');
       const { safeUpdate, conflictingFields } = buildFieldLevelWorkOrderMerge(
-        current,
-        data,
-        changedFields,
-        serverSnapshot,
-        workOrderId,
+        current, data, changedFields, serverSnapshot, workOrderId,
       );
-
-      if (Object.keys(safeUpdate).length > 0) {
-        safeUpdate.updated_at = new Date().toISOString();
-        const { error } = await supabase
-          .from('work_orders')
-          .update(safeUpdate)
-          .eq('id', workOrderId)
-          .eq('organization_id', organizationId);
-
-        if (error) throw error;
-      }
-
-      if (conflictingFields.length > 0) {
-        return {
-          success: true,
-          conflict: {
-            workOrderId,
-            type: 'field_conflict',
-            details: `Server-side changes won for: ${conflictingFields.join(', ')}. Your offline edits to these fields were discarded.`,
-          },
-        };
-      }
-
-      return { success: true };
+      if (conflictingFields.length) return conflict('Review changes to ' + conflictingFields.join(', '));
+      if (!Object.keys(safeUpdate).length) return { success: true };
+      saved = await save({ version: current.updated_at, patch: safeUpdate });
     }
   }
-
-  const updateData = buildWorkOrderUpdatePayload(data);
-  const { error } = await supabase
-    .from('work_orders')
-    .update(updateData)
-    .eq('id', workOrderId)
-    .eq('organization_id', organizationId)
-    .select()
-    .single();
-
-  if (error) throw error;
-  return { success: true };
+  if (!saved) return conflict('Work order changed during sync. Review this edit.');
+  // A disjoint merge must not advance Start past an unrelated dispatcher edit.
+  return saved.advance ? { success: true, revision: saved.updated_at } : { success: true };
 }

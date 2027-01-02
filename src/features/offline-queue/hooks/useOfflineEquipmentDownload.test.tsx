@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
+const mockRefreshPins = vi.hoisted(() => vi.fn());
+vi.mock('@/features/equipment/manuals/offlineManuals', () => ({ refreshPinnedPdfs: mockRefreshPins }));
+
 const mockGetSummaries = vi.hoisted(() => vi.fn());
 const mockGetAllFullRecords = vi.hoisted(() => vi.fn());
 const mockListTemplates = vi.hoisted(() => vi.fn());
@@ -59,6 +62,7 @@ function setup() {
 describe('offline equipment download', () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    mockRefreshPins.mockReset();
     localStorage.clear();
     vi.mocked(useBrowserOnline).mockReturnValue(true);
     mockGetSummaries.mockReset().mockResolvedValue({ success: true, data: records });
@@ -71,6 +75,30 @@ describe('offline equipment download', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('refreshes pins on reconnect and every five minutes independently of the full download', async () => {
+    const { wrapper } = setup();
+    const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    vi.mocked(useBrowserOnline).mockReturnValue(false);
+    const view = renderHook(() => useOfflineEquipmentDownload('user-1', ORG_ID, { isOrgAdmin: true }), { wrapper });
+    await tick(100);
+    expect(mockRefreshPins).not.toHaveBeenCalled();
+    vi.mocked(useBrowserOnline).mockReturnValue(true);
+    view.rerender();
+    await tick(100);
+    expect(mockRefreshPins).toHaveBeenCalledWith('user-1', ORG_ID, expect.any(Array), expect.any(AbortSignal));
+    await tick(300000);
+    expect(mockRefreshPins).toHaveBeenCalledTimes(2);
+    vi.mocked(useBrowserOnline).mockReturnValue(false);
+    view.rerender();
+    await tick(300000);
+    expect(mockRefreshPins).toHaveBeenCalledTimes(2);
+    vi.mocked(useBrowserOnline).mockReturnValue(true);
+    view.rerender();
+    await tick(100);
+    expect(mockRefreshPins).toHaveBeenCalledTimes(3);
+    view.unmount();
   });
 
   it('saves the list, every full record and the PM templates under the keys the screens read', async () => {
@@ -96,7 +124,7 @@ describe('offline equipment download', () => {
     ).toEqual(records);
   });
 
-  it('saves the list the work order form and other pickers read, which has no team scope', async () => {
+  it('never downloads or caches an unrestricted picker list for members', async () => {
     const everyMachine = [...records, { id: 'eq-3', name: 'Genie Lift' }];
     mockGetSummaries.mockImplementation((_org: string, scope?: { userTeamIds?: string[] }) =>
       Promise.resolve({ success: true, data: scope?.userTeamIds ? records : everyMachine }),
@@ -105,9 +133,8 @@ describe('offline equipment download', () => {
 
     await downloadEquipmentForOffline(queryClient, ORG_ID, { userTeamIds: ['team-a'], isOrgAdmin: false });
 
-    expect(queryClient.getQueryData(['equipment', ORG_ID, 'summaries', undefined, undefined])).toEqual(
-      everyMachine,
-    );
+    expect(queryClient.getQueryData(['equipment', ORG_ID, 'summaries', undefined, undefined])).toBeUndefined();
+    expect(mockGetSummaries).toHaveBeenCalledTimes(1);
   });
 
   it('reuses the admin list for the pickers instead of asking twice', async () => {
@@ -116,7 +143,7 @@ describe('offline equipment download', () => {
     await downloadEquipmentForOffline(queryClient, ORG_ID, { isOrgAdmin: true });
 
     expect(mockGetSummaries).toHaveBeenCalledTimes(1);
-    expect(queryClient.getQueryData(['equipment', ORG_ID, 'summaries', undefined, undefined])).toEqual(records);
+    expect(queryClient.getQueryData(['equipment', ORG_ID, 'summaries', undefined, true])).toEqual(records);
   });
 
   it('saves admin records under the admin scope', async () => {

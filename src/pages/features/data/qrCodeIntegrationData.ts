@@ -1,16 +1,14 @@
-import { QrCode, ScanLine, Smartphone, Tags } from 'lucide-react';
+import { ScanLine, Smartphone, Tags } from 'lucide-react';
 import { landingImage } from '@/lib/landingImage';
 import type { Benefit, FeaturePageContent, ImageScreenshot, Step } from './featurePageTypes';
 
 type Screenshot = ImageScreenshot;
 
-export const heroIcon = QrCode;
-
 export const content: FeaturePageContent = {
   benefitsTitle: 'One scan opens the machine',
   benefitsDescription:
-    'A tech scans the sticker and lands on that unit. History, work orders, and PM checklists. No typing a serial number in the yard.',
-  stepsTitle: 'How it works',
+    'The label opens the right record even when a technician cannot read the serial plate.',
+  stepsTitle: 'Label a machine and scan it',
   stepsDescription: 'Print labels, stick them on machines, scan on the job.',
   showcaseTitle: 'QR labels',
   showcaseDescription:
@@ -19,39 +17,26 @@ export const content: FeaturePageContent = {
   ctaTitle: 'Print the first labels',
   ctaDescription:
     'Create a free account, generate labels, and stick them on the fleet.',
-  ctaPrimaryText: 'Print the first labels',
 };
 
 export const benefits: Benefit[] = [
   {
     icon: ScanLine,
-    iconColor: 'success',
     title: 'Scan the sticker',
-    subtitle: 'One scan, full history',
     description:
-      'Scan a QR label on any machine to open its details, service history, and open work orders. No typing a serial number in the yard.',
-    benefits: ['No serial lookup', 'History on the phone'],
-    benefitColor: 'success',
+      'Use a phone camera to see the unit, its service history, and open jobs.',
   },
   {
     icon: Smartphone,
-    iconColor: 'info',
-    title: 'Every scan is logged',
-    subtitle: 'Who opened what, and when',
+    title: 'Check scan history',
     description:
-      'Each scan can be logged. Know when a unit was opened, and link the scan to work-order check-in or a finished PM.',
-    benefits: ['Scan to work order', 'Check-in and PM links'],
-    benefitColor: 'info',
+      'Review recorded scans and link a visit to a work order check-in or completed PM.',
   },
   {
     icon: Tags,
-    iconColor: 'warning',
     title: 'Print labels',
-    subtitle: 'Stick them on the fleet',
     description:
-      'Generate QR labels for equipment and inventory from the app. Print a size that fits, stick it on the machine, and start scanning.',
-    benefits: ['Equipment and parts labels', 'Print from the record'],
-    benefitColor: 'warning',
+      'Choose a label size for a machine, parts bin, or inventory item and print it from the record.',
   },
 ];
 
@@ -66,13 +51,13 @@ export const steps: Step[] = [
     number: 2,
     title: 'Scan in the Field',
     description:
-      'Use your phone camera or the in-app QR scanner to scan any label. The scan opens that equipment or item page. Public links skip login when you configure them that way.',
+      'Use your phone camera or the in-app QR scanner to scan an EquipQR label. Keep existing asset tags and add an EquipQR label alongside them. Sign in to see private records. A tag alone does not grant access to shop work orders.',
   },
   {
     number: 3,
     title: 'View Details & History',
     description:
-      'Access specs, maintenance history, active work orders, and linked documents. Create or accept work orders from the same screen when signed in.',
+      'Check the latest preventive maintenance and active work orders on the scan screen. Open the machine in the dashboard for its full service history.',
   },
 ];
 
@@ -83,7 +68,7 @@ export const showcases: Screenshot[] = [
     imageAlt: 'EquipQR Equipment QR Code modal showing scannable QR code with equipment URL and download options',
     title: 'Equipment QR Codes',
     description:
-      'Each piece of equipment gets its own unique QR code. Technicians scan the code with any smartphone camera to open equipment details, maintenance history, and active work orders. No app download required.',
+      'A phone camera opens the machine’s scan page. Sign in to see current work and the most recent maintenance.',
   },
   {
     kind: 'image',

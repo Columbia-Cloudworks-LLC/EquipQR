@@ -67,7 +67,7 @@ export function InlineEditPMSchedule({
   });
 
   const handleSave = async () => {
-    if (form.mode === 'custom' && (!form.intervalValue || form.intervalValue < 1)) {
+    if (form.mode === 'custom' && (!form.intervalValue || form.intervalValue < 1 || !Number.isSafeInteger(form.intervalValue))) {
       setIntervalError('Enter a value of 1 or greater');
       return;
     }

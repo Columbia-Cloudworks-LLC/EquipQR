@@ -24,6 +24,8 @@ const assignMock = vi.fn();
 const EQUIPMENT_ID = 'aa0e8400-e29b-41d4-a716-446655440000';
 const ORG_ID = 'org-1';
 
+vi.mock('@/features/rentals/RentalLink', () => ({ RentalLink: () => null }));
+vi.mock('@/features/equipment/manuals/EquipmentManuals', () => ({ EquipmentManuals: () => null }));
 vi.mock('@/hooks/useAuth', () => ({
   useAuth: vi.fn(() => ({ user: null, isLoading: false })),
 }));
@@ -135,9 +137,9 @@ describe('EquipmentQRScan (#1074)', () => {
     expect(replaceMock).toHaveBeenCalledWith('/auth?tab=signin');
   });
   describe('with a signed-in user', () => {
-    const renderScan = () =>
+    const renderScan = (suffix = '') =>
       render(
-        <MemoryRouter initialEntries={[`/qr/equipment/${EQUIPMENT_ID}?org=${ORG_ID}`]}>
+        <MemoryRouter initialEntries={[`/qr/equipment/${EQUIPMENT_ID}?org=${ORG_ID}${suffix}`]}>
           <Routes>
             <Route path="/qr/equipment/:equipmentId" element={<EquipmentQRScan />} />
           </Routes>
@@ -325,6 +327,14 @@ describe('EquipmentQRScan (#1074)', () => {
       );
     });
 
+    it('opens an uploaded label without logging a visit or queuing an offline scan', async () => {
+      vi.mocked(useBrowserOnline).mockReturnValue(false);
+      renderScan('&source=upload');
+      expect(await screen.findByText(/Opened from a photo/)).toBeInTheDocument();
+      expect(queueOfflineScan).not.toHaveBeenCalled();
+      expect(insertScan).not.toHaveBeenCalled();
+    });
+
     it('shows an hours reading saved earlier and not synced yet when the page is reopened', async () => {
       vi.mocked(useBrowserOnline).mockReturnValue(false);
       vi.mocked(queueOfflineScan).mockResolvedValue('offline-scan-4');
@@ -340,6 +350,25 @@ describe('EquipmentQRScan (#1074)', () => {
           equipment: expect.objectContaining({ workingHours: 1550 }),
         }),
       );
+    });
+
+    it('starts from the latest reading saved in another tab for the active shop', async () => {
+      vi.mocked(useBrowserOnline).mockReturnValue(false);
+      vi.mocked(readPendingQRWorkingHours).mockReturnValue(null);
+      renderScan('&source=upload');
+      expect(await screen.findByText('Quick actions')).toBeInTheDocument();
+      vi.mocked(readPendingQRWorkingHours).mockClear().mockReturnValue(1560);
+      const signal = (key: string) => act(() => {
+        window.dispatchEvent(new StorageEvent('storage', { key }));
+      });
+
+      signal('equipqr_offline_queue_user-1_org-2');
+      signal('equipqr_offline_queue_user-2_org-1');
+      expect(readPendingQRWorkingHours).not.toHaveBeenCalled();
+      signal('equipqr_offline_queue_user-1_org-1');
+      expect(quickActionsProps.current).toMatchObject({
+        equipment: expect.objectContaining({ workingHours: 1560 }),
+      });
     });
 
     it('keeps a reading saved on this device over an older one from the live lookup', async () => {

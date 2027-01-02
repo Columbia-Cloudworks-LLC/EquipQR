@@ -24,6 +24,7 @@ export interface InvoiceConfirmation {
   existing_invoice_id: string | null;
   existing_sync_token: string | null;
   overwrite_existing_dates?: boolean;
+  zero_price_overrides_cents?: Record<string, number>;
 }
 export interface InvoiceTerm {
   id: string;
@@ -33,8 +34,10 @@ export interface InvoiceTerm {
   due_next_month_days: number | null;
 }
 export interface InvoiceService {
+  quantity?: number;
   key: string;
   description: string;
+  amount: number;
 }
 export function isCalendarDate(value: unknown): value is string {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -153,59 +156,12 @@ export async function loadInvoiceReviewContext(
       workOrderId,
       deletedInvoiceId,
     });
-    if (activePrevious || deletedInvoiceId) {
-      let logQuery = client
-        .from("quickbooks_export_logs")
-        .update({
-          status: "error",
-          error_message: "Invoice was deleted in QuickBooks",
-        })
-        .eq("work_order_id", workOrderId)
-        .eq("organization_id", organizationId)
-        .eq("realm_id", realmId)
-        .eq("status", "success");
-      if (deletedInvoiceId) {
-        logQuery = logQuery.eq("quickbooks_invoice_id", deletedInvoiceId);
-      }
-      const { error: logUpdateError } = await logQuery;
-      if (logUpdateError) {
-        log("Error: Failed to update export log for deleted invoice", {
-          error: logUpdateError.message,
-        });
-        throw new InvoiceReviewError(
-          "Could not update export history for deleted invoice. Please reload.",
-        );
-      }
-    }
-
-    let woQuery = client
-      .from("work_orders")
-      .update({
-        quickbooks_invoice_id: null,
-        quickbooks_invoice_number: null,
-        quickbooks_invoice_environment: null,
-        invoice_status: null,
-        invoice_balance_cents: null,
-        invoice_due_date: null,
-        invoice_sent_at: null,
-        invoice_paid_at: null,
-        invoice_sync_error: null,
-        invoice_last_synced_at: new Date().toISOString(),
-      })
-      .eq("id", workOrderId)
-      .eq("organization_id", organizationId)
-      .eq("quickbooks_realm_id", realmId);
     if (deletedInvoiceId) {
-      woQuery = woQuery.eq("quickbooks_invoice_id", deletedInvoiceId);
-    }
-    const { error: woUpdateError } = await woQuery;
-    if (woUpdateError) {
-      log("Error: Failed to clear work order mirror for deleted invoice", {
-        error: woUpdateError.message,
+      const { error } = await client.rpc("reflect_invoice", {
+        p_org: organizationId, p_realm: realmId, p_invoice: deletedInvoiceId, p_order: workOrderId,
+        p_data: { deleted: true },
       });
-      throw new InvoiceReviewError(
-        "Could not clear work order mirror for deleted invoice. Please reload.",
-      );
+      if (error) throw new InvoiceReviewError("Could not update deleted invoice. Please reload.");
     }
 
     const lineIdsMatchDeleted = (!saved.qb_line_ids.__invoice_id ||
@@ -270,11 +226,18 @@ export async function loadInvoiceReviewContext(
     wasDeleted,
   };
 }
+// QuickBooks can append subtotal rows to a response even though the
+// outbound invoice model only contains sales lines.
+function isProviderSubtotal(line: { DetailType: string }) {
+  return line.DetailType === "SubTotalLineDetail";
+}
+
 export function updateBlockingReason(
   existing: QuickBooksInvoice | null,
   saved: InvoiceDetails,
   services: InvoiceService[],
   realmId: string,
+  reconciled = false,
 ): string | null {
   if (!existing) return null;
   if (
@@ -294,6 +257,16 @@ export function updateBlockingReason(
   ) {
     return "This invoice does not have a complete saved line association. Review/update it in QuickBooks to preserve its existing charges.";
   }
+  // Updates preserve provider prices and quantities. Those may have changed
+  // independently since the shop signed off on the work order.
+  if (reconciled && existing.Line.some((line) => {
+    if (!line.SalesItemLineDetail) return !!line.Amount && !isProviderSubtotal(line);
+    const service = services.find((item) => saved.qb_line_ids[item.key] === line.Id);
+    return !service || service.quantity !== line.SalesItemLineDetail.Qty ||
+      Math.round(service.amount * 100) !== Math.round(line.Amount * 100);
+  })) {
+    return "QuickBooks charges differ from the reviewed repair. Check the existing invoice before updating.";
+  }
   return null;
 }
 export function validateConfirmation(
@@ -301,6 +274,7 @@ export function validateConfirmation(
   existing: QuickBooksInvoice | null,
   services: InvoiceService[],
   terms: InvoiceTerm[],
+  reconciled = false,
 ): InvoiceConfirmation {
   if (
     !value || !isCalendarDate(value.invoice_date) ||
@@ -350,6 +324,40 @@ export function validateConfirmation(
       "Keep the existing payment terms or select replacement terms. Clear terms directly in QuickBooks.",
     );
   }
+  const overrides = value.zero_price_overrides_cents ?? {};
+  if (reconciled && Object.keys(overrides).length) {
+    throw new InvoiceReviewError(
+      "Add charges on the work order and check repair approval before invoicing.",
+    );
+  }
+  if (!overrides || typeof overrides !== "object" || Array.isArray(overrides)) {
+    throw new InvoiceReviewError("Enter a valid price for each unpriced invoice line.");
+  }
+  for (const [key, cents] of Object.entries(overrides)) {
+    const service = services.find((item) => item.key === key);
+    if (
+      !service || service.amount !== 0 ||
+      !Number.isSafeInteger(cents) || cents < 0
+    ) {
+      throw new InvoiceReviewError("Enter a valid price for each unpriced invoice line.");
+    }
+  }
+  if (existing && Object.keys(overrides).length > 0) {
+    throw new InvoiceReviewError("Edit prices on an existing invoice in QuickBooks.");
+  }
+  const subtotalCents = services.reduce(
+    (sum, service) => sum + Math.round(service.amount * 100) +
+      (overrides[service.key] ?? 0),
+    0,
+  );
+  if (!Number.isSafeInteger(subtotalCents)) {
+    throw new InvoiceReviewError("Enter a valid price for each unpriced invoice line.");
+  }
+  if (!existing && subtotalCents <= 0) {
+    throw new InvoiceReviewError(
+      "Add a charge before exporting. QuickBooks cannot collect payment on a $0 invoice.",
+    );
+  }
   if (
     existing && !value.overwrite_existing_dates &&
     (value.invoice_date !== existing.TxnDate ||
@@ -375,7 +383,21 @@ export function mergeInvoiceLines(
       "Invoice lines changed. Review again before exporting.",
     );
   }
-  if (!existing) return generated;
+  if (!existing) {
+    return generated.map((line, index) => {
+      const cents = confirmation.zero_price_overrides_cents?.[services[index].key] ?? 0;
+      if (cents === 0) return line;
+      const quantity = line.SalesItemLineDetail.Qty ?? 1;
+      return {
+        ...line,
+        Amount: cents / 100,
+        SalesItemLineDetail: {
+          ...line.SalesItemLineDetail,
+          UnitPrice: cents / 100 / quantity,
+        },
+      };
+    });
+  }
   const reason = updateBlockingReason(existing, saved, services, realmId);
   if (reason) throw new InvoiceReviewError(reason);
   const replacements = new Map(

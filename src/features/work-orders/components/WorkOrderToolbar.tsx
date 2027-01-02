@@ -1,6 +1,6 @@
 import React from 'react';
-import { Search, X } from 'lucide-react';
-import { Input } from '@/components/ui/input';
+import { X } from 'lucide-react';
+import { WorkOrderSearchInput } from './WorkOrderSearchInput';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
@@ -19,6 +19,8 @@ const WorkOrderToolbar: React.FC<WorkOrderToolbarProps> = ({
   activeFilterCount,
   activePresets,
   onFilterChange,
+  onSearchSubmit,
+  isSearchUpdating,
   onClearFilters,
   onQuickFilter,
   sortField,
@@ -29,32 +31,19 @@ const WorkOrderToolbar: React.FC<WorkOrderToolbarProps> = ({
   rangeToggle,
   viewToggle,
 }) => {
-  const hasActiveFilters = activeFilterCount > 0 || filters.searchQuery.length > 0;
-
   return (
     <div className="flex flex-col gap-2">
       {/* Single toolbar row */}
-      <div className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2">
-        {showSearchAndSort ? (
+      <div className="list-toolbar flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2">
+        {showSearchAndSort || filters.searchQuery ? (
           <>
-            <div className="relative flex-1 max-w-65">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
-              <Input
-                placeholder="Search work orders..."
+            <div className="relative min-w-48 flex-1 max-w-96">
+              <WorkOrderSearchInput
                 value={filters.searchQuery}
-                onChange={(e) => onFilterChange('searchQuery', e.target.value)}
-                className="h-8 pl-8 text-sm bg-transparent"
-                aria-label="Search work orders"
+                onChange={(value) => onFilterChange('searchQuery', value)}
+                onSubmit={onSearchSubmit}
+                updating={isSearchUpdating}
               />
-              {filters.searchQuery && (
-                <button
-                  onClick={() => onFilterChange('searchQuery', '')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                  aria-label="Clear search"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
             </div>
 
             <Separator orientation="vertical" className="h-5" />
@@ -91,8 +80,25 @@ const WorkOrderToolbar: React.FC<WorkOrderToolbarProps> = ({
         ) : null}
       </div>
 
+      {showSearchAndSort && (
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Quick filters">
+          {([['my-work', 'My work'], ['overdue', 'Overdue'], ['unassigned', 'Unassigned'], ['urgent', 'Urgent']] as const)
+            .map(([preset, label]) => (
+              <Button
+                key={preset}
+                type="button"
+                size="sm"
+                variant={activePresets.has(preset) ? 'secondary' : 'ghost'}
+                aria-pressed={activePresets.has(preset)}
+                className="border border-transparent aria-pressed:border-primary aria-pressed:bg-primary/10"
+                onClick={() => onQuickFilter(preset)}
+              >{label}</Button>
+            ))}
+        </div>
+      )}
+
       {/* Active filter badges row */}
-      {hasActiveFilters && (
+      {activeFilterCount > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 px-1">
           <span className="text-xs text-muted-foreground">Active:</span>
 

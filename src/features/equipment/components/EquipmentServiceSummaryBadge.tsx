@@ -41,7 +41,7 @@ export const EquipmentServiceSummaryBadge: React.FC<EquipmentServiceSummaryBadge
       title={data && summary ? `Completed ${formatDate(data.completed_at)}` : undefined}
     >
       <Wrench className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />
-      <span className="truncate">{summary ?? 'No PM on record'}</span>
+      <span className="truncate">{summary ?? 'No completed PM'}</span>
     </span>
   );
 };

@@ -26,6 +26,7 @@ vi.mock('@/features/equipment/services/equipmentNotesService', () => ({
   updateEquipmentNote: vi.fn(),
   deleteEquipmentNote: vi.fn(),
   addImagesToEquipmentNote: vi.fn(),
+  uploadEquipmentNoteImage: vi.fn(),
 }));
 
 vi.mock('@/components/common/InlineNoteComposer', () => ({
@@ -81,6 +82,26 @@ describe('EquipmentNotesTab', () => {
     await waitFor(() => {
       expect(screen.getByTestId('note-composer')).toBeInTheDocument();
     });
+  });
+
+  it('opens the composer from the mobile shortcut on an existing notes tab', async () => {
+    const { rerender } = render(<EquipmentNotesTab equipmentId="eq-1" organizationId="org-1" />);
+    await screen.findByText('Add Note');
+    rerender(<EquipmentNotesTab equipmentId="eq-1" organizationId="org-1" noteRequest={1} />);
+    expect(await screen.findByTestId('note-composer')).toBeInTheDocument();
+  });
+
+  it('retries only failed attachments on the saved note', async () => {
+    const photo = new File(['photo'], 'repair.jpg', { type: 'image/jpeg' });
+    vi.mocked(equipmentNotesServiceModule.createEquipmentNoteWithImages)
+      .mockResolvedValueOnce({ ...mockNotes[0], pendingPhotos: [photo] });
+    render(<EquipmentNotesTab equipmentId="eq-1" organizationId="org-1" />);
+    fireEvent.click(await screen.findByText('Add Note'));
+    fireEvent.click(await screen.findByText('Submit'));
+    fireEvent.click(await screen.findByText('Retry photos'));
+    expect(equipmentNotesServiceModule.uploadEquipmentNoteImage).toHaveBeenCalledWith('eq-1', 'note-1', photo, 'org-1');
+    await waitFor(() => expect(screen.queryByText('Retry photos')).not.toBeInTheDocument());
+    expect(equipmentNotesServiceModule.createEquipmentNoteWithImages).toHaveBeenCalledOnce();
   });
 
   it('creates note when submitted', async () => {

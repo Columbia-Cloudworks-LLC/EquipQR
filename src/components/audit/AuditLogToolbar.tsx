@@ -17,6 +17,8 @@ import {
 
 interface AuditLogToolbarProps {
   filters: AuditLogFilters;
+  actorName?: string;
+  downloadDisabled?: boolean;
   onFilterChange: (filters: AuditLogFilters) => void;
   onClear: () => void;
   onExportCsv: () => void;
@@ -24,7 +26,7 @@ interface AuditLogToolbarProps {
   isExporting: boolean;
   exportProgressLabel?: string;
   canExport: boolean;
-  resultCount: number;
+  resultCount?: number;
   /** Active time-range preset; rendered by the embedded AuditLogTimeRangePicker. */
   timePreset: AuditLogTimePreset;
   /** ISO timestamp of the active range start (only used when preset === 'custom'). */
@@ -50,6 +52,8 @@ const PRESET_LABELS: Record<AuditLogTimePreset, string> = {
 
 const AuditLogToolbar: React.FC<AuditLogToolbarProps> = ({
   filters,
+  actorName,
+  downloadDisabled,
   onFilterChange,
   onClear,
   onExportCsv,
@@ -66,6 +70,8 @@ const AuditLogToolbar: React.FC<AuditLogToolbarProps> = ({
   const activeFilterCount = [
     !!filters.entityType && filters.entityType !== 'all',
     !!filters.action && filters.action !== 'all',
+    !!filters.entityId,
+    !!filters.actorId,
   ].filter(Boolean).length;
 
   const hasActiveFilters =
@@ -80,10 +86,10 @@ const AuditLogToolbar: React.FC<AuditLogToolbarProps> = ({
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
           <Input
             id="audit-log-search"
-            placeholder="Search by name or user..."
+            placeholder="Name or user"
             value={filters.search ?? ''}
             onChange={(e) => onFilterChange({ ...filters, search: e.target.value || undefined })}
-            className="h-8 pl-8 text-sm bg-transparent"
+            className="h-8 pl-8 pr-7 text-sm bg-transparent"
             aria-label="Search audit entries by entity name or user"
           />
           {filters.search && (
@@ -97,7 +103,7 @@ const AuditLogToolbar: React.FC<AuditLogToolbarProps> = ({
           )}
         </div>
 
-        <Separator orientation="vertical" className="h-5" />
+        <Separator orientation="vertical" className="hidden h-5 md:block" />
 
         {/* Time range picker */}
         <AuditLogTimeRangePicker
@@ -107,7 +113,7 @@ const AuditLogToolbar: React.FC<AuditLogToolbarProps> = ({
           onChange={onTimeRangeChange}
         />
 
-        <Separator orientation="vertical" className="h-5" />
+        <Separator orientation="vertical" className="hidden h-5 md:block" />
 
         {/* Filter popover */}
         <AuditLogFilterPopover
@@ -117,7 +123,7 @@ const AuditLogToolbar: React.FC<AuditLogToolbarProps> = ({
           onClear={onClear}
         />
 
-        <Separator orientation="vertical" className="h-5" />
+        <Separator orientation="vertical" className="hidden h-5 md:block" />
 
         {/* Download menu */}
         <AuditLogDownloadMenu
@@ -126,6 +132,7 @@ const AuditLogToolbar: React.FC<AuditLogToolbarProps> = ({
           isExporting={isExporting}
           exportProgressLabel={exportProgressLabel}
           canExport={canExport}
+          disabled={downloadDisabled}
         />
 
         {/* Spacer */}
@@ -137,8 +144,7 @@ const AuditLogToolbar: React.FC<AuditLogToolbarProps> = ({
           aria-live="polite"
           aria-atomic="true"
         >
-          <span className="font-medium text-foreground">{resultCount.toLocaleString()}</span>
-          {' entries'}
+          <span className="font-medium text-foreground">{resultCount == null ? '' : resultCount.toLocaleString() + ' entries'}</span>
         </span>
       </div>
 
@@ -167,6 +173,30 @@ const AuditLogToolbar: React.FC<AuditLogToolbarProps> = ({
                 onClick={() => onFilterChange({ ...filters, entityType: undefined })}
                 className="ml-0.5 hover:text-foreground"
                 aria-label="Clear entity type filter"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </Badge>
+          )}
+
+          {filters.actorId && (
+            <Badge variant="secondary" className="flex max-w-full items-center gap-1 text-xs">
+              <span className="truncate" title={filters.actorId}>Person {actorName || filters.actorId}</span>
+              <button
+                onClick={() => onFilterChange({ ...filters, actorId: undefined })}
+                aria-label="Clear person filter"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </Badge>
+          )}
+
+          {filters.entityId && (
+            <Badge variant="secondary" className="flex max-w-full items-center gap-1 text-xs">
+              <span className="truncate" title={filters.entityId}>Record {filters.entityId}</span>
+              <button
+                onClick={() => onFilterChange({ ...filters, entityId: undefined })}
+                aria-label="Clear record filter"
               >
                 <X className="h-3 w-3" />
               </button>

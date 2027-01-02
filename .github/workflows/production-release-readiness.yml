@@ -53,7 +53,7 @@ jobs:
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
     steps:
       - name: Set up Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '24'
 
@@ -104,6 +104,8 @@ jobs:
           SYNC_SECRET_VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
           SYNC_SECRET_GITHUB_PAT: ${{ secrets.GITHUB_PAT }}
           SYNC_SECRET_GITHUB_WEBHOOK_SECRET: ${{ secrets.GITHUB_WEBHOOK_SECRET }}
+          SYNC_SECRET_BETTER_STACK_QUEUE_HEARTBEAT_URL: ${{ secrets.BETTER_STACK_QUEUE_HEARTBEAT_URL }}
+          SYNC_SECRET_BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL: ${{ secrets.BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL }}
           SYNC_SECRET_DFY_OPERATOR_USER_IDS: ${{ secrets.DFY_OPERATOR_USER_IDS }}
           SUPABASE_PROJECT_REF: ${{ env.SUPABASE_PROJECT_REF }}
         run: node dev/ci/sync-deploy-config.mjs
@@ -112,6 +114,9 @@ jobs:
         env:
           SUPABASE_PROJECT_REF: ${{ env.SUPABASE_PROJECT_REF }}
         run: node dev/ci/check-auth-config.mjs
+
+      - name: Require empty Supabase security and performance reports (read only)
+        run: node dev/ci/check-advisors.mjs
 
   locked-dependencies:
     name: Verify release dependency graph
@@ -124,7 +129,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .nvmrc
       - run: bash dev/ci/install-locked.sh --ignore-scripts
@@ -146,12 +151,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
       - name: Set up Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '24'
 
       - name: Set up Supabase CLI
-        uses: supabase/setup-cli@45a513f8c64c0bc8e0e3dfe572b5c95be85f6359
+        uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
         with:
           version: 2.72.8
 
@@ -215,6 +220,8 @@ jobs:
           SYNC_SECRET_VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
           SYNC_SECRET_GITHUB_PAT: ${{ secrets.GITHUB_PAT }}
           SYNC_SECRET_GITHUB_WEBHOOK_SECRET: ${{ secrets.GITHUB_WEBHOOK_SECRET }}
+          SYNC_SECRET_BETTER_STACK_QUEUE_HEARTBEAT_URL: ${{ secrets.BETTER_STACK_QUEUE_HEARTBEAT_URL }}
+          SYNC_SECRET_BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL: ${{ secrets.BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL }}
           SYNC_SECRET_DFY_OPERATOR_USER_IDS: ${{ secrets.DFY_OPERATOR_USER_IDS }}
           SUPABASE_PROJECT_REF: ${{ env.SUPABASE_PROJECT_REF }}
         run: node dev/ci/sync-deploy-config.mjs

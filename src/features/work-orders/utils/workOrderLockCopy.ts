@@ -28,7 +28,7 @@ export function getWorkOrderNotesLockMessage(status: WorkOrderStatus): string | 
     return undefined;
   }
 
-  return `This work order is ${lockedStatus}. Reopen it to add a note or attachment.`;
+  return `This work order is ${lockedStatus}. Notes and attachments are read-only.`;
 }
 
 export function getWorkOrderDescriptionLockMessage(
@@ -40,7 +40,7 @@ export function getWorkOrderDescriptionLockMessage(
     return undefined;
   }
 
-  return `This work order is ${lockedStatus}. Reopen it to edit the description.`;
+  return `This work order is ${lockedStatus}. The description is read-only.`;
 }
 
 export const COMPLETED_PM_GENERAL_NOTES_LOCK_MESSAGE =

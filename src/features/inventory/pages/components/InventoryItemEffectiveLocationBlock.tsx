@@ -68,7 +68,7 @@ export function InventoryItemEffectiveLocationBlock({
 
   if (!effectiveLocation) {
     return (
-      <div className="space-y-3 rounded-lg border border-dashed p-4">
+      <div className="space-y-3 border-t pt-4">
         <div className="flex items-start gap-3">
           <div className="rounded-full bg-muted p-2">
             <MapPin className="h-4 w-4 text-muted-foreground" />
@@ -108,7 +108,7 @@ export function InventoryItemEffectiveLocationBlock({
 
   return (
     <>
-      <div className="space-y-3 rounded-lg border p-4">
+      <div className="space-y-3 border-t pt-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
             <Label className="text-sm font-medium text-muted-foreground">Storage address</Label>

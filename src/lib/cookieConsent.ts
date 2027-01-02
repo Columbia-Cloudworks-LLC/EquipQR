@@ -32,9 +32,13 @@ const OPTIONAL_LOCAL_STORAGE_EXACT = new Set([
   'equipqr:equipment-table-column-sizing:v2',
   'equipqr-user-settings',
   'audit-dashboard-grid-v1',
+  'audit-explorer-split',
 ]);
 
 const OPTIONAL_LOCAL_STORAGE_PREFIXES = [
+  'audit-dashboard-grid-v1:',
+  'audit-explorer-split:',
+  'equipqr:navigation:',
   'equipqr:selectedTeamId:',
   'equipqr:equipment-table-columns:',
   'equipqr:inventory-table-preferences:',

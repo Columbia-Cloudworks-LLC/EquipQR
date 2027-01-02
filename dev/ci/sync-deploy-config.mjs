@@ -42,6 +42,7 @@
 import { createHash } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
 import { waitForReadyDeployment } from '../release/wait-for-vercel-deployment.mjs';
+import { reportPreviewFunctions } from './preview-function-inventory.mjs';
 import { runAsCliEntry } from '../lib/scriptRuntime.mjs';
 
 const DEFAULT_TEAM = 'team_78VeGDURoofThjZNJOKEBpP5';
@@ -57,6 +58,8 @@ export const VERCEL_PUBLIC_KEYS = [
   'TURNSTILE_SITEKEY',
   'INTUIT_CLIENT_ID',
   'GOOGLE_WORKSPACE_CLIENT_ID',
+  'GOOGLE_PICKER_API_KEY',
+  'GOOGLE_PICKER_APP_ID',
   'GW_OAUTH_REDIRECT_BASE_URL',
   'QB_OAUTH_REDIRECT_BASE_URL',
   'CLARITY_PROJECT_ID',
@@ -86,7 +89,14 @@ export const EDGE_REQUIRED_KEYS = [
   'PUBLIC_SITE_URL',
 ];
 
+// A preview job must never keep a production heartbeat alive.
+export const PRODUCTION_HEARTBEATS = [
+  'BETTER_STACK_QUEUE_HEARTBEAT_URL',
+  'BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL',
+];
+
 export const EDGE_OPTIONAL_KEYS = [
+  ...PRODUCTION_HEARTBEATS,
   'GITHUB_PAT',
   'GITHUB_WEBHOOK_SECRET',
   'DFY_OPERATOR_USER_IDS',
@@ -156,6 +166,7 @@ export const SECRET_ENV_PREFIX = 'SYNC_SECRET_';
  * sync-deploy-config.test.ts enforces that.
  */
 export const GITHUB_SECRET_EDGE_KEYS = [
+  ...PRODUCTION_HEARTBEATS,
   'RESEND_API_KEY',
   'TURNSTILE_SECRET_KEY',
   'TOKEN_ENCRYPTION_KEY',
@@ -330,6 +341,23 @@ export function shouldSyncEdge(target, vars) {
   return target === 'production' || (target === 'preview' && vars.SYNC_PREVIEW_EDGE === 'true');
 }
 
+// Match the sender's accepted URL shape without making a request. A job must
+// never keep the other timer alive, even when both secret names are present.
+function heartbeatProblems(edge) {
+  const problems = [];
+  const seen = new Set();
+  for (const name of PRODUCTION_HEARTBEATS) {
+    const url = edge[name]?.trim();
+    if (!url) problems.push(`Missing production heartbeat secret ${name}.`);
+    else if (!/^https:\/\/incidents\.betterstack\.com\/api\/v1\/heartbeat\/[A-Za-z0-9_-]+$/.test(url)) {
+      problems.push(`Invalid production heartbeat secret ${name}.`);
+    } else if (seen.has(url)) {
+      problems.push(`Use a distinct job destination for ${name}.`);
+    } else seen.add(url);
+  }
+  return problems;
+}
+
 export function collectDesired({ vars, secrets, target }) {
   const vercel = {};
   const skippedVercel = [];
@@ -343,7 +371,9 @@ export function collectDesired({ vars, secrets, target }) {
   const missingEdge = [];
   if (shouldSyncEdge(target, vars)) {
     for (const name of [...EDGE_REQUIRED_KEYS, ...EDGE_OPTIONAL_KEYS]) {
-      const value = resolveGithubValue(name, vars, secrets);
+      const heartbeat = PRODUCTION_HEARTBEATS.includes(name);
+      if (heartbeat && target !== 'production') continue;
+      const value = resolveGithubValue(name, heartbeat ? {} : vars, secrets);
       if (value !== undefined) edge[name] = value;
       else if (EDGE_REQUIRED_KEYS.includes(name)) missingEdge.push(name);
     }
@@ -550,6 +580,19 @@ export async function run({ env = process.env, fetchImpl = fetch } = {}) {
       );
       edgePlan = planEdge({ desired: edge, remote: Array.isArray(remoteSecrets) ? remoteSecrets : [] });
       errors.push(...edgePlan.errors);
+      if (target === 'preview') {
+        await reportPreviewFunctions({ projectRef, token: supabaseToken, fetchImpl });
+      }
+    }
+  }
+
+  // A dry run must flag missing monitoring. Keep optional pings from
+  // interrupting an actual rollout after database migrations have run.
+  if (target === 'production') {
+    const problems = heartbeatProblems(edge);
+    if (mode === 'check') errors.push(...problems);
+    else for (const problem of problems) {
+      process.stderr.write(`::warning title=Production monitoring::${problem}\n`);
     }
   }
 

@@ -27,7 +27,8 @@ export function buildInventoryTableRowViewModel(
   const missingSku = !item.sku?.trim();
 
   let reorderPriority = 0;
-  if (item.quantity_on_hand < 0) reorderPriority = 4;
+  if (item.low_stock_threshold === 0) reorderPriority = 0;
+  else if (item.quantity_on_hand < 0) reorderPriority = 4;
   else if (item.quantity_on_hand === 0) reorderPriority = 3;
   else if (item.isLowStock ?? item.quantity_on_hand <= item.low_stock_threshold) {
     reorderPriority = 2;

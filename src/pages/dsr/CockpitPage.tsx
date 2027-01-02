@@ -1,18 +1,19 @@
-import { Link } from 'react-router-dom';
-import { AlertCircle, ShieldCheck } from 'lucide-react';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { LoadError } from '@/components/common/LoadError';
+import { ShieldCheck } from 'lucide-react';
 import Page from '@/components/layout/Page';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { useOrganization } from '@/contexts/OrganizationContext';
+import { isShopAdmin } from '@/components/settings/settingsRoutes';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useDsrQueue } from '@/features/dsr/hooks/useDsrQueue';
 import { DsrQueueRail } from '@/features/dsr/components/DsrQueueRail';
 import { DsrAdminAccessGate } from '@/features/dsr/components/DsrAdminAccessGate';
 
 function DSRCockpitPage() {
+  useDocumentTitle('Privacy requests');
   const { currentOrganization } = useOrganization();
   const { canManageOrganization } = usePermissions();
-  const canManageDsr = canManageOrganization();
+  const canManageDsr = isShopAdmin(currentOrganization) && canManageOrganization();
   const organizationId = canManageDsr ? currentOrganization?.id ?? null : null;
   const queueQuery = useDsrQueue(organizationId);
 
@@ -28,44 +29,20 @@ function DSRCockpitPage() {
         <div className="flex items-center gap-3">
           <ShieldCheck className="h-7 w-7 text-primary" />
           <div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">DSR Cockpit</h1>
+            <h1 data-route-heading="true" tabIndex={-1} className="text-2xl sm:text-3xl font-bold tracking-tight">Privacy requests</h1>
             <p className="text-sm sm:text-base text-muted-foreground">
-              Privacy request operations workspace for admins.
+              Select a request to review its due date, history and next steps.
             </p>
           </div>
         </div>
 
         {queueQuery.isError ? (
-          <Alert variant="destructive">
-            <AlertCircle className="h-4 w-4" />
-            <AlertTitle>Queue Error</AlertTitle>
-            <AlertDescription>
-              {queueQuery.error instanceof Error ? queueQuery.error.message : 'Failed to load queue'}
-            </AlertDescription>
-          </Alert>
-        ) : null}
-
-        <div className="grid gap-4 lg:grid-cols-[360px_1fr]">
+          <LoadError label="privacy requests" retry={queueQuery.refetch} />
+        ) : queueQuery.isLoading ? (
+          <p role="status">Loading privacy requests…</p>
+        ) : (
           <DsrQueueRail requests={queueQuery.data ?? []} />
-          <Card>
-            <CardHeader>
-              <CardTitle>Select a request</CardTitle>
-              <CardDescription>Choose a case from the queue rail to open the full workspace.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              {(queueQuery.data?.length ?? 0) > 0 ? (
-                <Link
-                  to={`/dashboard/dsr/${queueQuery.data?.[0]?.id}`}
-                  className="text-sm text-primary hover:underline"
-                >
-                  Open first queue item
-                </Link>
-              ) : (
-                <p className="text-sm text-muted-foreground">No requests available.</p>
-              )}
-            </CardContent>
-          </Card>
-        </div>
+        )}
       </div>
     </Page>
     </DsrAdminAccessGate>

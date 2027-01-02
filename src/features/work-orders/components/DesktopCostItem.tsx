@@ -8,11 +8,11 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 
 import {
   formatWorkOrderCostCurrency,
-  parseUnitPriceDollarsToCents,
 } from '@/features/work-orders/utils/workOrderCostFormatters';
 
 interface DesktopCostItemProps {
   cost: WorkOrderCostItem;
+  descriptionRef?: React.Ref<HTMLInputElement>;
   onRemoveCost: (id: string) => void;
   onUpdateCost: (id: string, field: keyof WorkOrderCostItem, value: string | number) => void;
   canRemove: boolean;
@@ -20,6 +20,7 @@ interface DesktopCostItemProps {
 
 const DesktopCostItem: React.FC<DesktopCostItemProps> = React.memo(({
   cost,
+  descriptionRef,
   onRemoveCost,
   onUpdateCost,
   canRemove
@@ -28,8 +29,8 @@ const DesktopCostItem: React.FC<DesktopCostItemProps> = React.memo(({
 
   return (
     <div className={`flex items-center justify-between p-3 rounded-lg ${isFromInventory ? 'bg-info/10 dark:bg-info/15 border border-info/30 dark:border-info/40' : 'bg-muted/50'}`}>
-      <div className="flex-1 grid grid-cols-4 gap-4 items-center">
-        <div className="flex items-center gap-2">
+      <div className="min-w-0 flex-1 grid grid-cols-[minmax(0,1fr)_4.75rem_6.25rem_6rem_2.25rem] gap-2 items-center">
+        <div className="flex min-w-0 items-center gap-2">
           {isFromInventory && (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -39,44 +40,48 @@ const DesktopCostItem: React.FC<DesktopCostItemProps> = React.memo(({
             </Tooltip>
           )}
           <Input
+            aria-label="Cost description"
+            title={cost.description}
+            ref={descriptionRef}
             value={cost.description}
             onChange={(e) => onUpdateCost(cost.id, 'description', e.target.value)}
             placeholder="Enter description..."
-            className="h-8"
+            className="h-9 min-w-0 px-2"
             readOnly={isFromInventory}
           />
         </div>
         <Input
-          type="number"
-          step="0.01"
-          min="0.01"
-          value={cost.quantity}
-          onChange={(e) => onUpdateCost(cost.id, 'quantity', parseFloat(e.target.value) || 1)}
+          type="text"
+          inputMode="decimal"
+          aria-label="Quantity"
+          value={cost.quantityDraft ?? cost.quantity}
+          onChange={(e) => onUpdateCost(cost.id, 'quantityDraft', e.target.value)}
           placeholder="Qty"
-          className="h-8"
+          className="h-9 min-w-0 px-2"
         />
         <div className="flex items-center gap-1">
           <span className="text-sm text-muted-foreground">$</span>
           <Input
-            type="number"
-            step="0.01"
-            min="0"
-            value={cost.unit_price_cents / 100}
-            onChange={(e) => onUpdateCost(cost.id, 'unit_price_cents', parseUnitPriceDollarsToCents(e.target.value))}
+            type="text"
+            inputMode="decimal"
+            aria-label="Unit Price"
+            value={cost.priceDraft ?? cost.unit_price_cents / 100}
+            onChange={(e) => onUpdateCost(cost.id, 'priceDraft', e.target.value)}
             placeholder="0.00"
-            className="h-8"
+            className="h-9 min-w-0 px-2"
           />
         </div>
-        <div className="flex items-center justify-between">
-          <span className="font-semibold text-sm">
+        <div className="contents">
+          <span className="break-words text-right font-semibold text-sm">
             {formatWorkOrderCostCurrency(cost.total_price_cents)}
           </span>
           <Button
             type="button"
             variant="ghost"
             size="sm"
+            aria-label={'Remove '+cost.description}
             onClick={() => onRemoveCost(cost.id)}
-            className="text-destructive hover:text-destructive"
+            className="size-9 p-0 text-destructive hover:text-destructive"
             disabled={!canRemove}
           >
             <Trash2 className="h-4 w-4" />
@@ -90,4 +95,3 @@ const DesktopCostItem: React.FC<DesktopCostItemProps> = React.memo(({
 DesktopCostItem.displayName = 'DesktopCostItem';
 
 export default DesktopCostItem;
-

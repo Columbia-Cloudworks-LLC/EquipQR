@@ -8,14 +8,16 @@ import { Trash2, Plus } from 'lucide-react';
 import { useCustomAttributes, type CustomAttribute } from '@/hooks/useCustomAttributes';
 
 interface CustomAttributesSectionProps {
-  initialAttributes?: CustomAttribute[] | Record<string, string>;
+  initialAttributes?: CustomAttribute[] | Record<string, string | number | boolean | null>;
   onChange: (attributes: CustomAttribute[]) => void;
   hasError?: boolean;
+  embedded?: boolean;
 }
 
 const CustomAttributesSection: React.FC<CustomAttributesSectionProps> = ({
   initialAttributes = [],
   onChange,
+  embedded = false,
   hasError = false
 }) => {
   // Convert initialAttributes to the expected format if it's an object
@@ -29,32 +31,45 @@ const CustomAttributesSection: React.FC<CustomAttributesSectionProps> = ({
       return Object.entries(initialAttributes).map(([key, value]) => ({
         id: crypto.randomUUID(),
         key,
-        value: String(value)
+        value: String(value ?? '')
       }));
     }
     
     return [];
   }, [initialAttributes]);
 
+  const unitId = React.useId();
+  const [unitNumber, setUnitNumber] = React.useState(
+    () => normalizedInitialAttributes.find(attr => attr.key === 'unit_number')?.value ?? ''
+  );
   const {
     attributes,
     addAttribute,
     removeAttribute,
     updateAttribute,
     getCleanAttributes
-  } = useCustomAttributes(normalizedInitialAttributes);
+  } = useCustomAttributes(normalizedInitialAttributes.filter(attr => attr.key !== 'unit_number'));
 
   React.useEffect(() => {
-    onChange(getCleanAttributes());
-  }, [attributes, onChange, getCleanAttributes]);
+    const extra = getCleanAttributes();
+    const unit = unitNumber.trim();
+    onChange(unit ? [...extra, { id: unitId, key: 'unit_number', value: unit }] : extra);
+  }, [attributes, onChange, getCleanAttributes, unitId, unitNumber]);
 
-  return (
-    <Card>
-      <CardContent className="pt-4 space-y-4">
+  const contents = (
+      <div className="space-y-4">
+        <div className="space-y-2">
+          <Label htmlFor={unitId}>Unit number or asset ID</Label>
+          <Input id={unitId} placeholder="EX-014" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+            value={unitNumber} onChange={event => setUnitNumber(event.target.value)} />
+          <p className="text-sm text-muted-foreground">Search by the number on your existing tag. Use an EquipQR label to scan.</p>
+        </div>
         <div className="flex items-center justify-between">
-          <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">
-            Custom Attributes
-          </h3>
+          {!embedded && (
+            <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">
+              Custom Attributes
+            </h3>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -74,10 +89,10 @@ const CustomAttributesSection: React.FC<CustomAttributesSectionProps> = ({
 
         <div className="space-y-3">
           {attributes.map((attribute) => (
-            <div key={attribute.id} className="flex gap-2 items-start">
-              <div className="flex-1">
-                <Label htmlFor={`attr-key-${attribute.id}`} className="sr-only">
-                  Attribute Name
+            <div key={attribute.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 sm:flex">
+              <div className="min-w-0 flex-1">
+                <Label htmlFor={`attr-key-${attribute.id}`} className="mb-1 block text-xs text-muted-foreground">
+                  Name
                 </Label>
                 <Input
                   id={`attr-key-${attribute.id}`}
@@ -86,9 +101,9 @@ const CustomAttributesSection: React.FC<CustomAttributesSectionProps> = ({
                   onChange={(e) => updateAttribute(attribute.id, 'key', e.target.value)}
                 />
               </div>
-              <div className="flex-1">
-                <Label htmlFor={`attr-value-${attribute.id}`} className="sr-only">
-                  Attribute Value
+              <div className="min-w-0 flex-1">
+                <Label htmlFor={`attr-value-${attribute.id}`} className="mb-1 block text-xs text-muted-foreground">
+                  Value
                 </Label>
                 <Input
                   id={`attr-value-${attribute.id}`}
@@ -101,6 +116,7 @@ const CustomAttributesSection: React.FC<CustomAttributesSectionProps> = ({
                 type="button"
                 variant="outline"
                 size="icon"
+                className="col-start-2 row-start-1 row-span-2 self-center"
                 onClick={() => removeAttribute(attribute.id)}
                 disabled={attributes.length === 1}
                 aria-label={`Delete attribute ${attribute.key || 'unnamed'}`}
@@ -110,7 +126,12 @@ const CustomAttributesSection: React.FC<CustomAttributesSectionProps> = ({
             </div>
           ))}
         </div>
-      </CardContent>
+      </div>
+  );
+
+  return embedded ? contents : (
+    <Card>
+      <CardContent className="pt-4">{contents}</CardContent>
     </Card>
   );
 };

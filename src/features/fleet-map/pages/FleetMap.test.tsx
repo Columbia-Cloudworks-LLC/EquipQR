@@ -31,11 +31,13 @@ vi.mock('@/features/fleet-map/components/MapView', async () => {
 
   interface MockMapViewProps {
     filteredLocations: EquipmentLocation[];
+    sourceControl: { onChange: (source: string) => void };
     teamHQLocations?: TeamHQLocation[];
-    onMarkerClick?: (id: string) => void;
+    focusEquipmentId?: string | null;
+    onEquipmentSelectionChange?: (id: string | null) => void;
   }
 
-  const MapView = ({ filteredLocations, teamHQLocations = [], onMarkerClick }: MockMapViewProps) => {
+  const MapView = ({ sourceControl, filteredLocations, teamHQLocations = [], focusEquipmentId, onEquipmentSelectionChange }: MockMapViewProps) => {
     const [selectedEquipmentId, setSelectedEquipmentId] = React.useState<string | null>(null);
     const [selectedHQId, setSelectedHQId] = React.useState<string | null>(null);
 
@@ -50,7 +52,8 @@ vi.mock('@/features/fleet-map/components/MapView', async () => {
     const selectedHQ = teamHQLocations.find((hq) => hq.id === selectedHQId) ?? null;
 
     return (
-      <div data-testid="map-view">
+      <div data-testid="map-view" data-focus-request={focusEquipmentId}>
+        <button onClick={() => sourceControl.onChange('scan')}>Scan only</button>
         {filteredLocations.map((location) => (
           <button
             key={location.id}
@@ -58,7 +61,7 @@ vi.mock('@/features/fleet-map/components/MapView', async () => {
             onClick={() => {
               setSelectedHQId(null);
               setSelectedEquipmentId(location.id);
-              onMarkerClick?.(location.id);
+              onEquipmentSelectionChange?.(location.id);
             }}
           >
             {location.name}
@@ -70,6 +73,7 @@ vi.mock('@/features/fleet-map/components/MapView', async () => {
             type="button"
             onClick={() => {
               setSelectedEquipmentId(null);
+              onEquipmentSelectionChange?.(null);
               setSelectedHQId(hq.id);
             }}
           >
@@ -95,10 +99,6 @@ vi.mock('@/features/fleet-map/components/MapView', async () => {
 
   return { MapView };
 });
-
-vi.mock('@/features/fleet-map/components/EquipmentPanel', () => ({
-  default: () => <div data-testid="equipment-panel" />,
-}));
 
 vi.mock('@/components/layout/Page', () => ({
   default: ({ children }: { children: React.ReactNode }) => <div data-testid="page">{children}</div>,
@@ -186,6 +186,15 @@ describe('FleetMap page', () => {
       isLoading: false,
       error: null,
     });
+  });
+
+  it('filters the equipment panel when the map source changes', async () => {
+    mockUseGoogleMapsKey.mockReturnValue({ googleMapsKey: 'test', isLoading: false, error: null });
+    mockUseTeamFleetData.mockReturnValue({ data: mockTeamFleetData, isLoading: false, error: null });
+    render(<FleetMap />);
+    expect(await screen.findByLabelText('Search this list')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Scan only' }));
+    expect(screen.getByText(/No markers from this source/)).toBeInTheDocument();
   });
 
   it('renders the signed error card with Try Again when the maps key invoke fails', () => {
@@ -280,6 +289,7 @@ describe('FleetMap page', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Portable Generator' }));
     expect(screen.getByTestId('equipment-popup')).toBeInTheDocument();
+    expect(screen.getByTestId('map-view')).not.toHaveAttribute('data-focus-request');
     expect(screen.getByRole('heading', { name: 'Portable Generator' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Details' })).toBeInTheDocument();
     expect(mapViewMountSpy).toHaveBeenCalledTimes(1);

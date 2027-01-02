@@ -1,20 +1,32 @@
+import { mockFilePreview } from '@vitest-harness/utils/mockFilePreview';
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import WorkOrderForm from './WorkOrderForm';
 import type { WorkOrderFormData } from '@/features/work-orders/hooks/useWorkOrderForm';
 import { serviceDateInputValue, todayServiceDate } from '@/features/work-orders/utils/serviceDate';
 
+vi.mock('@/features/work-orders/hooks/useCanViewWorkOrderCosts', () => ({
+  useCanViewWorkOrderCostsForWorkOrder: () => true,
+}));
+
 const mocks = vi.hoisted(() => ({
+  memberCount: 2,
   submitForm: vi.fn(),
   submissionProps: { current: null as null | Record<string, unknown> },
   canManageOrganization: vi.fn(() => true),
   quickBooksEnabled: vi.fn(() => true),
-  checklist: { isReady: true, isError: false },
+  loadingTemplate: false,
+  template: {
+    template_data: [
+      { id: 'a', title: 'Oil', section: 'Engine', required: true, condition: null },
+      { id: 'b', title: 'Belts', section: 'Engine', required: false, condition: null },
+    ],
+  },
 }));
 
 vi.mock('@/contexts/OrganizationContext', () => ({
-  useOrganization: () => ({ currentOrganization: { id: 'org-1', userRole: 'owner' } }),
+  useOrganization: () => ({ currentOrganization: { id: 'org-1', userRole: 'owner', userStatus: 'active', memberCount: mocks.memberCount } }),
 }));
 
 vi.mock('@/hooks/useSession', () => ({
@@ -26,7 +38,11 @@ vi.mock('@/hooks/usePermissions', () => ({
 }));
 
 vi.mock('@/hooks/useUnifiedPermissions', () => ({
-  useUnifiedPermissions: () => ({ equipment: { canCreateForTeam: () => false } }),
+  useUnifiedPermissions: () => ({
+    context: { userId: 'owner', organizationId: 'org-1' },
+    equipment: { canCreateForTeam: () => false },
+    workOrders: { canCreateAny: true, canCreateForTeam: () => true },
+  }),
 }));
 
 vi.mock('@/lib/flags', () => ({
@@ -51,23 +67,16 @@ vi.mock('@/features/work-orders/hooks/useWorkOrderSubmission', () => ({
   },
 }));
 
-vi.mock('@/features/work-orders/hooks/useLogCompletedChecklist', () => ({
-  useLogCompletedChecklist: () => ({
-    items: [],
-    isLoading: false,
-    isError: mocks.checklist.isError,
-    isReady: mocks.checklist.isReady,
-    exceptionCount: 0,
-    setCondition: vi.fn(),
-    setNotes: vi.fn(),
-    reset: vi.fn(),
-    getItems: () => [],
+// Exercise the real checklist state and save gate. Only the template fetch is stubbed.
+vi.mock('@/features/pm-templates/hooks/usePMTemplates', () => ({
+  usePMTemplate: (id: string) => ({
+    data: id === 'tpl-1' && !mocks.loadingTemplate ? mocks.template : undefined,
+    isLoading: mocks.loadingTemplate,
+    isError: false,
   }),
 }));
 
-vi.mock('@/features/offline-queue/components/OfflineFormBanner', () => ({
-  OfflineFormBanner: () => null,
-}));
+
 
 // Lightweight stand-ins for the data-heavy side-panel controls.
 vi.mock('./WorkOrderEquipmentSelector', () => ({
@@ -91,10 +100,26 @@ vi.mock('./WorkOrderEquipmentSelector', () => ({
 }));
 
 vi.mock('./WorkOrderAssignment', () => ({
-  WorkOrderAssignment: ({ label, labelAction }: { label?: string; labelAction?: React.ReactNode }) => (
+  WorkOrderAssignment: ({
+    label, labelAction, hint, values, setValue,
+  }: {
+    label: string;
+    labelAction?: React.ReactNode;
+    hint?: string;
+    values: Pick<WorkOrderFormData, 'assigneeId'>;
+    setValue: (field: 'assigneeId', value: string | null) => void;
+  }) => (
     <div>
-      <span>{label}</span>
+      <select
+        aria-label={label}
+        value={values.assigneeId ?? ''}
+        onChange={(event) => setValue('assigneeId', event.target.value || null)}
+      >
+        <option value="">Unassigned</option>
+        <option value="tech-7">Technician on sheet</option>
+      </select>
       {labelAction}
+      {hint && <p>{hint}</p>}
     </div>
   ),
 }));
@@ -108,6 +133,9 @@ vi.mock('./WorkOrderPMToggle', () => ({
     setValue: (field: 'hasPM' | 'pmTemplateId', value: boolean | string | null) => void;
   }) => (
     <div data-testid="pm-toggle" data-turn-on-signal={turnOnSignal ?? 0}>
+      <button type="button" onClick={() => setValue('hasPM', true)}>
+        Include PM without a template
+      </button>
       <button
         type="button"
         onClick={() => {
@@ -131,9 +159,23 @@ function titleInput(): HTMLInputElement {
   return screen.getByLabelText('Title *') as HTMLInputElement;
 }
 
-async function fillRequiredFields(title = 'Hydraulic hose swap') {
+function enterJobDetails(title: string) {
   fireEvent.change(titleInput(), { target: { value: title } });
   fireEvent.click(screen.getByRole('button', { name: 'Pick Forklift 1' }));
+}
+
+function choosePerformer() {
+  fireEvent.change(screen.getByLabelText('Performed by'), { target: { value: 'tech-7' } });
+}
+
+async function fillRequiredFields(title = 'Hydraulic hose swap') {
+  enterJobDetails(title);
+  await waitFor(() => expect(screen.getByTestId('submit-button')).toBeEnabled());
+}
+
+async function fillCompletedFields(title: string) {
+  enterJobDetails(title);
+  choosePerformer();
   await waitFor(() => expect(screen.getByTestId('submit-button')).toBeEnabled());
 }
 
@@ -155,11 +197,29 @@ describe('WorkOrderForm', () => {
     mocks.canManageOrganization.mockReturnValue(true);
     mocks.quickBooksEnabled.mockReturnValue(true);
     mocks.submitForm.mockResolvedValue(undefined);
-    mocks.checklist.isReady = true;
-    mocks.checklist.isError = false;
+    mocks.loadingTemplate = false;
+    mocks.memberCount = 2;
   });
 
   describe('New Work Order mode', () => {
+    it('asks before discarding a photo even when no fields have changed', () => {
+      const { onClose } = renderForm();
+      mockFilePreview();
+      const file = new File(['picture'], 'repair.jpg', { type: 'image/jpeg' });
+      const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+      if (!input) throw new Error('Missing photo upload input');
+      fireEvent.change(input, { target: { files: [file] } });
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      try {
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        expect(confirm).toHaveBeenCalledOnce();
+        expect(onClose).not.toHaveBeenCalled();
+        expect(screen.getByRole('button', { name: /remove repair.jpg/i })).toBeVisible();
+      } finally {
+        confirm.mockRestore();
+      }
+    });
+
     it('focuses the title on open and only needs a title and equipment to submit', async () => {
       renderForm();
 
@@ -257,6 +317,19 @@ describe('WorkOrderForm', () => {
       }
     });
 
+    it('blocks the create button and keyboard shortcut until a PM checklist is chosen', async () => {
+      renderForm();
+      await fillRequiredFields('Preventative Maintenance');
+      fireEvent.click(screen.getByRole('button', { name: 'Include PM without a template' }));
+      expect(screen.getByTestId('submit-button')).toBeDisabled();
+      expect(screen.queryByText('Standard forklift checklist')).toBeNull();
+      fireEvent.keyDown(titleInput(), { key: 'Enter', ctrlKey: true });
+      await act(async () => {});
+      expect(mocks.submitForm).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Include PM with tpl-1' }));
+      expect(screen.getByTestId('submit-button')).toBeEnabled();
+    });
+
     it('asks the PM control to turn on when the Preventative Maintenance chip is tapped', () => {
       renderForm();
       expect(screen.getByTestId('pm-toggle')).toHaveAttribute('data-turn-on-signal', '0');
@@ -272,10 +345,91 @@ describe('WorkOrderForm', () => {
       renderForm();
 
       expect(screen.queryByRole('radio', { name: 'Log Completed' })).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /start a job/i }))
+        .toHaveAttribute('href', '/support?guide=field-work%2Fcreate-work-order-from-equipment');
     });
   });
 
   describe('Log Completed mode', () => {
+    it('matches the tutorial to phone intake or finished work without leaving the form', () => {
+      renderForm();
+      const intake = screen.getByRole('link', { name: /take a service call/i });
+      expect(intake).toHaveAttribute('href', '/support?guide=work-orders%2Ftake-a-service-call');
+      expect(intake).toHaveAttribute('target', '_blank');
+      fireEvent.click(screen.getByRole('radio', { name: 'Log Completed' }));
+      expect(screen.getByRole('link', { name: /watch how to enter a finished visit/i }))
+        .toHaveAttribute('href', '/support?guide=work-orders%2Flog-finished-paperwork');
+    });
+
+    it('keeps a completed entry open and blocks both save paths until reconnected', async () => {
+      renderForm();
+      fireEvent.click(screen.getByRole('radio', { name: 'Log Completed' }));
+      await fillCompletedFields('Hydraulic line');
+      fireEvent(window, new Event('offline'));
+      expect(screen.getByText(/keep this form open and reconnect/i)).toBeVisible();
+      expect(screen.queryByText(/saved locally/i)).not.toBeInTheDocument();
+      expect(screen.getByTestId('submit-button')).toBeDisabled();
+      fireEvent.keyDown(titleInput(), { key: 'Enter', ctrlKey: true });
+      expect(mocks.submitForm).not.toHaveBeenCalled();
+      fireEvent(window, new Event('online'));
+      expect(screen.getByTestId('submit-button')).toBeEnabled();
+      expect(titleInput().value).toBe('Hydraulic line');
+    });
+
+    it('keeps an in-progress service sheet when another person joins', async () => {
+      mocks.memberCount = 1;
+      const form = <WorkOrderForm open onClose={vi.fn()} />;
+      const view = render(form);
+      expect(screen.getByText(/Assigned to you/)).toBeVisible();
+      fireEvent.click(screen.getByRole('radio', { name: 'Log Completed' }));
+      enterJobDetails('Repair from old sheet');
+      expect(screen.getByTestId('submit-button')).toBeDisabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Enter a name' }));
+      expect(screen.getByTestId('submit-button')).toBeDisabled();
+      fireEvent.change(screen.getByLabelText('Name on the service record'), { target: { value: 'Lee' } });
+      mocks.memberCount = 2;
+      view.rerender(<WorkOrderForm open onClose={vi.fn()} />);
+      expect(screen.getByRole('button', { name: 'Choose a member' })).toBeVisible();
+      expect(titleInput().value).toBe('Repair from old sheet');
+      await waitFor(() => expect(screen.getByTestId('submit-button')).toBeEnabled());
+      fireEvent.click(screen.getByTestId('submit-button'));
+      await waitFor(() => expect(mocks.submitForm).toHaveBeenCalledOnce());
+      expect(lastSubmitted()).toMatchObject({ performerMode: 'named', performerName: 'Lee', assigneeId: null });
+    });
+
+    it('lets a sole owner choose their own work or explicitly record unknown', async () => {
+      mocks.memberCount = 1;
+      renderForm();
+      fireEvent.click(screen.getByRole('radio', { name: 'Log Completed' }));
+      enterJobDetails('Unmarked sheet');
+      fireEvent.click(screen.getByRole('button', { name: 'I did the work' }));
+      await waitFor(() => expect(screen.getByTestId('submit-button')).toBeEnabled());
+      fireEvent.click(screen.getByRole('button', { name: 'Unknown' }));
+      fireEvent.click(screen.getByTestId('submit-button'));
+      await waitFor(() => expect(mocks.submitForm).toHaveBeenCalledOnce());
+      expect(lastSubmitted()).toMatchObject({ performerMode: 'unknown', assigneeId: null });
+    });
+
+    it('blocks saving and Ctrl+Enter until the actual performer has been selected', async () => {
+      renderForm();
+      fireEvent.click(screen.getByRole('radio', { name: 'Log Completed' }));
+      enterJobDetails('Hydraulic hose swap');
+
+      expect(screen.getByLabelText('Performed by')).toHaveValue('');
+      expect(screen.getByText(/Choose who did the work or record a name/i)).toBeVisible();
+      expect(screen.getByTestId('submit-button')).toBeDisabled();
+      fireEvent.click(screen.getByTestId('submit-button'));
+      fireEvent.keyDown(titleInput(), { key: 'Enter', ctrlKey: true });
+      await act(async () => {});
+      expect(mocks.submitForm).not.toHaveBeenCalled();
+
+      choosePerformer();
+      await waitFor(() => expect(screen.getByTestId('submit-button')).toBeEnabled());
+      fireEvent.keyDown(titleInput(), { key: 'Enter', ctrlKey: true });
+      await waitFor(() => expect(mocks.submitForm).toHaveBeenCalledTimes(1));
+      expect(lastSubmitted()).toMatchObject({ status: 'completed', assigneeId: 'tech-7' });
+    });
+
     it('logs a completed work order dated today and kept out of QuickBooks by default', async () => {
       renderForm();
 
@@ -288,7 +442,7 @@ describe('WorkOrderForm', () => {
       expect(screen.getByText(/Historical Only \/ Do Not Sync/)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /Attach Paper Sheet \/ Photo/ })).toBeInTheDocument();
 
-      await fillRequiredFields('Annual PM');
+      await fillCompletedFields('Annual PM');
       fireEvent.click(screen.getByTestId('submit-button'));
 
       await waitFor(() => expect(mocks.submitForm).toHaveBeenCalledTimes(1));
@@ -309,7 +463,7 @@ describe('WorkOrderForm', () => {
       fireEvent.change(screen.getByLabelText('Completed / Service Date *'), {
         target: { value: '2024-03-05' },
       });
-      await fillRequiredFields('Paper PM');
+      await fillCompletedFields('Paper PM');
       fireEvent.change(screen.getByLabelText('Machine Hours at Service'), { target: { value: '320.5' } });
 
       // The reading is below the machine's current 1,500 hrs, so the meter will not move.
@@ -327,7 +481,7 @@ describe('WorkOrderForm', () => {
     it('keeps the decimal point while a fractional reading is typed', async () => {
       renderForm();
       fireEvent.click(screen.getByRole('radio', { name: 'Log Completed' }));
-      await fillRequiredFields('Paper PM');
+      await fillCompletedFields('Paper PM');
       const hours = screen.getByLabelText('Machine Hours at Service') as HTMLInputElement;
 
       // Keystroke by keystroke, as a user types "123.5".
@@ -346,10 +500,10 @@ describe('WorkOrderForm', () => {
     });
 
     it('holds the save, including Ctrl+Enter, until the selected PM checklist has loaded', async () => {
-      mocks.checklist.isReady = false;
+      mocks.loadingTemplate = true;
       renderForm();
       fireEvent.click(screen.getByRole('radio', { name: 'Log Completed' }));
-      await fillRequiredFields('Paper PM');
+      await fillCompletedFields('Paper PM');
       fireEvent.click(screen.getByRole('button', { name: 'Include PM with tpl-1' }));
 
       await waitFor(() => expect(screen.getByTestId('submit-button')).toBeDisabled());
@@ -358,10 +512,37 @@ describe('WorkOrderForm', () => {
       expect(mocks.submitForm).not.toHaveBeenCalled();
     });
 
+    it('requires a real PM template and a recorded result for each item before Ctrl+Enter', async () => {
+      renderForm();
+      fireEvent.click(screen.getByRole('radio', { name: 'Log Completed' }));
+      await fillCompletedFields('Inspection from paper');
+      fireEvent.click(screen.getByRole('button', { name: 'Include PM without a template' }));
+      expect(screen.getByText(/Choose the checklist on the sheet/)).toBeVisible();
+      expect(screen.getByTestId('submit-button')).toBeDisabled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Include PM with tpl-1' }));
+      fireEvent.click(await screen.findByRole('button', { name: /2 awaiting results/ }));
+      const oil = within(screen.getByLabelText('Assessment for Oil'));
+      const belts = within(screen.getByLabelText('Assessment for Belts'));
+      fireEvent.click(oil.getByRole('radio', { name: 'OK' }));
+      expect(screen.getByTestId('submit-button')).toBeDisabled();
+      fireEvent.keyDown(titleInput(), { key: 'Enter', ctrlKey: true });
+      await act(async () => {});
+      expect(mocks.submitForm).not.toHaveBeenCalled();
+
+      fireEvent.click(belts.getByRole('radio', { name: 'Attention' }));
+      await waitFor(() => expect(screen.getByTestId('submit-button')).toBeEnabled());
+      fireEvent.keyDown(titleInput(), { key: 'Enter', ctrlKey: true });
+      await waitFor(() => expect(mocks.submitForm).toHaveBeenCalledTimes(1));
+      expect(lastSubmitted()).toMatchObject({ hasPM: true, pmTemplateId: 'tpl-1' });
+      const getItems = mocks.submissionProps.current?.getHistoricalChecklist as () => unknown[];
+      expect(getItems()).toMatchObject([{ id: 'a', condition: 1 }, { id: 'b', condition: 3 }]);
+    });
+
     it('requires the service date', async () => {
       renderForm();
       fireEvent.click(screen.getByRole('radio', { name: 'Log Completed' }));
-      await fillRequiredFields('Paper PM');
+      await fillCompletedFields('Paper PM');
 
       fireEvent.change(screen.getByLabelText('Completed / Service Date *'), { target: { value: '' } });
 
@@ -371,7 +552,7 @@ describe('WorkOrderForm', () => {
     it('opts a recent unbilled job into QuickBooks only when the switch is turned on', async () => {
       renderForm();
       fireEvent.click(screen.getByRole('radio', { name: 'Log Completed' }));
-      await fillRequiredFields('Unbilled repair');
+      await fillCompletedFields('Unbilled repair');
 
       fireEvent.click(screen.getByRole('switch', { name: 'Ready to sync / bill in QuickBooks' }));
       fireEvent.click(screen.getByTestId('submit-button'));
@@ -422,7 +603,7 @@ describe('WorkOrderForm', () => {
       fireEvent.change(screen.getByLabelText('Completed / Service Date *'), {
         target: { value: '2024-03-05' },
       });
-      await fillRequiredFields('First sheet');
+      await fillCompletedFields('First sheet');
       fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Changed filters' } });
       fireEvent.change(screen.getByLabelText('Machine Hours at Service'), { target: { value: '410' } });
 
@@ -440,11 +621,18 @@ describe('WorkOrderForm', () => {
       // Mode and pinned fields carry over to the next record.
       expect(screen.getByRole('radio', { name: 'Log Completed' })).toBeChecked();
       expect(screen.getByTestId('equipment-value')).toHaveTextContent('eq-1');
+      expect(screen.getByLabelText('Performed by')).toHaveValue('');
       expect((screen.getByLabelText('Completed / Service Date *') as HTMLInputElement).value).toBe('2024-03-05');
       await waitFor(() => expect(titleInput()).toHaveFocus());
+
+      fireEvent.change(titleInput(), { target: { value: 'Second sheet' } });
+      expect(screen.getByTestId('submit-button')).toBeDisabled();
+      fireEvent.keyDown(titleInput(), { key: 'Enter', ctrlKey: true });
+      await act(async () => {});
+      expect(mocks.submitForm).toHaveBeenCalledTimes(1);
     });
 
-    it('clears unpinned equipment and resets the service date to today for the next record', async () => {
+    it('preserves a pinned performer while clearing unpinned equipment and resetting the date', async () => {
       renderForm();
 
       fireEvent.click(screen.getByRole('switch', { name: 'Create another' }));
@@ -452,13 +640,15 @@ describe('WorkOrderForm', () => {
       fireEvent.change(screen.getByLabelText('Completed / Service Date *'), {
         target: { value: '2024-03-05' },
       });
-      await fillRequiredFields('First sheet');
+      await fillCompletedFields('First sheet');
+      fireEvent.click(screen.getByRole('button', { name: /Pin Performed by/ }));
 
       fireEvent.click(screen.getByTestId('submit-button'));
       await waitFor(() => expect(mocks.submitForm).toHaveBeenCalledTimes(1));
       finishSave();
 
       await waitFor(() => expect(screen.getByTestId('equipment-value')).toHaveTextContent('none'));
+      expect(screen.getByLabelText('Performed by')).toHaveValue('tech-7');
       expect((screen.getByLabelText('Completed / Service Date *') as HTMLInputElement).value).toBe(
         serviceDateInputValue(todayServiceDate()),
       );

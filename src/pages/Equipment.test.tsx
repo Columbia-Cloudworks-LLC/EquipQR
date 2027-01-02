@@ -1,3 +1,4 @@
+import { useLocation, useNavigate } from 'react-router-dom';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -101,6 +102,18 @@ describe('Equipment page', () => {
     // Reset persisted view mode between tests so the localStorage hydration
     // assertions below start from a known state.
     window.localStorage.removeItem('equipqr:equipment-view-mode');
+  });
+
+  it('consumes the create action without clearing the list filters', () => {
+    function Probe() {
+      const navigate = useNavigate();
+      const { search } = useLocation();
+      return <button onClick={() => navigate('?create=true&status=active')}>{search || 'Open link'}</button>;
+    }
+    render(<><Equipment /><Probe /></>);
+    fireEvent.click(screen.getByText('Open link'));
+    expect(screen.getByTestId('equipment-form')).toHaveTextContent('Form Open');
+    expect(screen.getByText('?status=active')).toBeInTheDocument();
   });
 
   it('shows message when no organization is selected', () => {

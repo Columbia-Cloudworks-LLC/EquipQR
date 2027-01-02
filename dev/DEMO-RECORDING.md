@@ -79,7 +79,7 @@ npm run demo:record:prod:reliability
 
 Validate outputs from `tmp/demos`:
 
-See the current [Bash workflow commands](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/preview/docs/ops/linux-workflows.md) for this operation.
+See the current [Bash workflow commands](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/preview/docs/engineering/reference/bash-workflow-commands.md) for this operation.
 
 ## Legacy GIF demos (unchanged)
 
@@ -91,7 +91,7 @@ Add `--video-only` to skip GIF generation and keep only the `.webm` for a named 
 
 ## Artifact lookup examples
 
-See the current [Bash workflow commands](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/preview/docs/ops/linux-workflows.md) for this operation.
+See the current [Bash workflow commands](https://github.com/Columbia-Cloudworks-LLC/EquipQR/blob/preview/docs/engineering/reference/bash-workflow-commands.md) for this operation.
 
 ## Troubleshooting
 

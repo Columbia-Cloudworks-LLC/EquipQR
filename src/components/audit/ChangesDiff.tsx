@@ -18,7 +18,7 @@ interface ChangesDiffProps {
 /**
  * Format a value for display
  */
-function formatValue(value: unknown): string {
+function formatValue(value: unknown, compact = false): string {
   if (value === null || value === undefined) {
     return '(empty)';
   }
@@ -33,7 +33,7 @@ function formatValue(value: unknown): string {
   
   // Truncate long strings
   const str = String(value);
-  if (str.length > 100) {
+  if (compact && str.length > 100) {
     return str.substring(0, 100) + '...';
   }
   
@@ -80,7 +80,8 @@ function ChangeRow({
         </span>
       </div>
       
-      <div className="flex items-start gap-2 ml-5.5 text-sm">
+      <div className="flex flex-wrap items-start gap-2 ml-5.5 text-sm wrap-anywhere">
+        {oldValue === null && newValue === null && <span>(empty)</span>}
         {isModification && (
           <>
             <span className="text-muted-foreground line-through">
@@ -157,13 +158,14 @@ export function ChangesSummary({ changes }: { changes: AuditChanges }) {
   if (entries.length === 1) {
     const [field, change] = entries[0];
     const label = getFieldLabel(field);
+    if (change.old === null && change.new === null) return <span>{label} (empty)</span>;
     if (change.old === null && change.new !== null) {
-      return <span>{label}: set to {formatValue(change.new)}</span>;
+      return <span>{label}: set to {formatValue(change.new, true)}</span>;
     }
     if (change.old !== null && change.new === null) {
       return <span>{label}: cleared</span>;
     }
-    return <span>{label}: {formatValue(change.old)} -&gt; {formatValue(change.new)}</span>;
+    return <span>{label}: {formatValue(change.old, true)} -&gt; {formatValue(change.new, true)}</span>;
   }
 
   if (entries.length <= 3) {

@@ -1,3 +1,4 @@
+import { googleCreationError } from "./google-create.ts";
 import { googleApiFetch } from "./google-api-retry.ts";
 
 const DRIVE_FILES_URL = "https://www.googleapis.com/drive/v3/files";
@@ -46,7 +47,7 @@ export async function createGoogleDocInFolder(
 
   if (!response.ok) {
     const errorBody = await response.text().catch(() => "");
-    throw new Error(`Failed to create Google Doc: ${response.status} ${errorBody}`);
+    throw googleCreationError(response.status, new Error(`Failed to create Google Doc: ${response.status} ${errorBody}`));
   }
 
   return await response.json() as GoogleDocCreateResult;

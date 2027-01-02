@@ -1,3 +1,5 @@
+import { ReceiptMatches, useReceiptMatches } from '../receiving/ReceiptMatches';
+import { LoadError } from '@/components/common/LoadError';
 import React from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
@@ -44,13 +46,18 @@ const AlternateGroupDetail: React.FC = () => {
   const isMobile = useIsMobile();
   const { currentOrganization, canEdit } = useInventoryPartsManagerAccess();
 
-  const { data: group, isLoading } = useAlternateGroup(
+  const { data: group, isLoading, isError, refetch } = useAlternateGroup(
     currentOrganization?.id,
     groupId,
   );
 
   const { data: inventoryItems = [] } = useInventoryItems(currentOrganization?.id);
 
+  const numbers = (group?.members ?? [])
+    .flatMap((member) => [member.inventory_sku, member.identifier_value])
+    .filter(Boolean)
+    .join('\n');
+  const receiptHits = useReceiptMatches(canEdit ? currentOrganization?.id : undefined, numbers);
   const dialogs = useAlternateGroupDetailDialogs({
     organizationId: currentOrganization?.id,
     groupId,
@@ -62,6 +69,15 @@ const AlternateGroupDetail: React.FC = () => {
     return (
       <Page maxWidth="7xl" padding="responsive">
         <PageHeader title="Alternate Group" description="Please select an organization." />
+      </Page>
+    );
+  }
+
+  if (isError) {
+    return (
+      <Page maxWidth="7xl">
+        <PageHeader title="Alternate Group" className="mb-4" />
+        <LoadError label="this alternate group" retry={refetch} />
       </Page>
     );
   }
@@ -168,6 +184,7 @@ const AlternateGroupDetail: React.FC = () => {
           </Card>
         )}
 
+        {canEdit && <ReceiptMatches result={receiptHits} heldOnly />}
         <AlternateGroupMembersSection
           inventoryMembers={inventoryMembers}
           identifierMembers={identifierMembers}
@@ -212,6 +229,7 @@ const AlternateGroupDetail: React.FC = () => {
       )}
 
       <AlternateGroupAddItemDialog
+        groupName={group.name}
         isMobile={isMobile}
         open={dialogs.showAddItemDialog}
         onOpenChange={(open) => (open ? dialogs.setShowAddItemDialog(true) : dialogs.closeAddItemDialog())}
@@ -229,6 +247,7 @@ const AlternateGroupDetail: React.FC = () => {
       />
 
       <AlternateGroupAddIdentifierDialog
+        groupName={group.name}
         isMobile={isMobile}
         open={dialogs.showAddIdentifierDialog}
         onOpenChange={(open) =>

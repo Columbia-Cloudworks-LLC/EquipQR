@@ -25,5 +25,11 @@ export function getStockHealthPresentation(item: InventoryItem): {
   label: string;
   className: string;
 } {
+  if (item.quantity_on_hand > 0 && item.availableUnits === 0) {
+    return {
+      label: item.pendingLabelUnits ? 'Awaiting placement' : 'Reserved',
+      className: PRESENTATION_BY_TIER.low.className,
+    };
+  }
   return PRESENTATION_BY_TIER[resolveStockHealthTier(item)];
 }

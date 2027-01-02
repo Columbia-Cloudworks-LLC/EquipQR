@@ -72,7 +72,6 @@ const LEDGER_DATE_PICKER_CALENDAR_CLASS_NAMES = {
   selected:
     'bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground focus:bg-primary focus:text-primary-foreground',
   today: 'bg-accent text-accent-foreground',
-  outside: 'text-muted-foreground opacity-50',
 };
 
 const LEDGER_DATE_PICKER_CALENDAR_CLASS_NAMES_COMPACT = {
@@ -296,6 +295,7 @@ export function OperatorCheckinLedgerDateRangePicker({
 }: OperatorCheckinLedgerDateRangePickerProps) {
   return (
     <div className={cn('flex flex-col gap-2', className)} data-testid="ledger-date-range-picker">
+      <p className="text-xs text-muted-foreground">Check-in days start at midnight UTC. Submission times use your display settings.</p>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <SingleDateCalendarField
           id={LEDGER_DATE_START_ID}

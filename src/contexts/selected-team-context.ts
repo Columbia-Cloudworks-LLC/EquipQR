@@ -22,10 +22,11 @@ export interface SelectedTeamContextType {
   /** Currently selected team scope within the active organization. */
   selectedTeamId: SelectedTeamId;
   /**
-   * Resolved membership object for `selectedTeamId`, or `null` when the
+   * Resolved team for `selectedTeamId`, or `null` when the
    * selection is "All teams" or "Unassigned" (neither maps to a membership).
    */
-  selectedTeam: TeamMembership | null;
+  selectedTeam: Pick<TeamMembership, 'team_id' | 'team_name'> | null;
+  filterTeams?: Array<Pick<TeamMembership, 'team_id' | 'team_name'>>;
   /** Update the selected team. Pass `null` to clear (= "All teams"). */
   setSelectedTeamId: (teamId: SelectedTeamId) => void;
 }

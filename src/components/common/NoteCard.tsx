@@ -67,7 +67,7 @@ const NoteCard: React.FC<NoteCardProps> = ({
             ) : null}
 
             <div className="min-w-0 flex-1 space-y-2">
-              <div className="flex items-start justify-between gap-2">
+              <div className="flex flex-wrap items-start justify-between gap-2">
                 <NoteEntryMeta
                   authorName={note.author_name}
                   createdAt={note.created_at}
@@ -80,24 +80,27 @@ const NoteCard: React.FC<NoteCardProps> = ({
                   metaClassName={metaClassName}
                 />
 
-                <div className="flex shrink-0 items-center gap-1">
+                <div className="flex flex-wrap items-center gap-1">
                   {note.is_private ? (
                     <Badge variant="outline" className="text-xs">
                       <EyeOff className="mr-1 h-3 w-3" aria-hidden />
                       Private
                     </Badge>
-                  ) : null}
+                  ) : (
+                    <Badge variant="outline" className="text-xs">Shared</Badge>
+                  )}
                   {permissions.canToggleVisibility && onToggleVisibility ? (
                     <Button
                       type="button"
-                      size="icon"
+                      size="sm"
                       variant="ghost"
-                      className="h-8 w-8"
+                      className="min-h-10 gap-1 px-2"
                       disabled={isSubmitting}
                       onClick={() => void onToggleVisibility(!note.is_private)}
-                      aria-label={note.is_private ? 'Make note public' : 'Make note private'}
+                      aria-label={note.is_private ? 'Share note' : 'Make private'}
                     >
                       {note.is_private ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+                      {note.is_private ? 'Share' : 'Make private'}
                     </Button>
                   ) : null}
                   {permissions.canEdit && onEdit ? (

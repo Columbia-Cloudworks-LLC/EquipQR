@@ -52,12 +52,12 @@ export function EquipmentPMTemplateField({ equipment }: EquipmentPMTemplateField
   };
 
   return (
-    <div className="min-w-0">
+    <div className="min-w-0 lg:row-span-3 lg:grid lg:grid-rows-subgrid">
       <Label htmlFor={fieldId} className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
         <Wrench className="h-4 w-4 shrink-0" />
         PM Template
       </Label>
-      <p className="mt-1 text-xs text-muted-foreground lg:min-h-[2.5rem]">
+      <p className="mt-1 text-xs text-muted-foreground">
         Default checklist applied when creating PM work orders for this equipment.
       </p>
       <div className="mt-2 flex min-h-10 min-w-0 items-center gap-1.5">

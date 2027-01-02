@@ -56,6 +56,11 @@ vi.mock('../PMProgressIndicator', () => ({
   default: () => null,
 }));
 
+const laborAccess = vi.hoisted(() => vi.fn(() => false));
+vi.mock('@/features/work-orders/hooks/useCanViewWorkOrderCosts', () => ({
+  useCanViewWorkOrderCostsForWorkOrder: laborAccess,
+}));
+
 vi.mock('../WorkOrderCostSubtotal', () => ({
   default: () => null,
 }));
@@ -92,6 +97,8 @@ const workOrder: WorkOrder = {
   equipment_working_hours_at_creation: null,
   invoice_balance_cents: null,
   invoice_due_date: null,
+  invoice_last_attempt_at: null,
+  invoice_last_checked_at: null,
   invoice_last_synced_at: null,
   invoice_paid_at: null,
   invoice_sent_at: null,
@@ -115,6 +122,12 @@ describe('WorkOrderDesktopCard assignee chip (#1731)', () => {
     mockGetDetailedPermissions.mockReturnValue({ canEdit: true, canEditAssignment: true });
   });
 
+  it.each([false, true])('shows estimated hours regardless of price access (%s)', allowed => {
+    laborAccess.mockReturnValueOnce(allowed);
+    render(<WorkOrderDesktopCard workOrder={{ ...workOrder, estimated_hours: 4 }} />);
+    expect(screen.getByText('Est. 4h')).toBeInTheDocument();
+  });
+
   it('opens Quick Assignment on click without navigating', async () => {
     const user = userEvent.setup();
     renderCard();
@@ -136,7 +149,9 @@ describe('WorkOrderDesktopCard assignee chip (#1731)', () => {
     await user.click(screen.getByRole('button', { name: /^unassign$/i }));
 
     expect(mockMutateAsync).toHaveBeenCalledWith(
-      expect.objectContaining({ workOrderId: 'wo-1', assigneeId: null, organizationId: 'org-1' }),
+      expect.objectContaining({
+        workOrderId: 'wo-1', assigneeId: null, organizationId: 'org-1', serverUpdatedAt: workOrder.updated_at,
+      }),
     );
     expect(mockOnNavigate).not.toHaveBeenCalled();
   });

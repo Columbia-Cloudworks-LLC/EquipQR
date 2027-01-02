@@ -15,6 +15,7 @@ interface AuditLogDownloadMenuProps {
   onExportCsv: () => void;
   onExportJson: () => void;
   isExporting: boolean;
+  disabled?: boolean;
   exportProgressLabel?: string;
   canExport: boolean;
 }
@@ -23,6 +24,7 @@ const AuditLogDownloadMenu: React.FC<AuditLogDownloadMenuProps> = ({
   onExportCsv,
   onExportJson,
   isExporting,
+  disabled,
   exportProgressLabel,
   canExport,
 }) => {
@@ -56,7 +58,7 @@ const AuditLogDownloadMenu: React.FC<AuditLogDownloadMenuProps> = ({
             variant="outline"
             size="sm"
             className="h-8 gap-1.5 text-sm font-normal"
-            disabled={isExporting}
+            disabled={isExporting || disabled}
             aria-label="Download audit log"
           >
             {isExporting ? (
@@ -75,7 +77,7 @@ const AuditLogDownloadMenu: React.FC<AuditLogDownloadMenuProps> = ({
           <DropdownMenuSeparator />
           <DropdownMenuItem
             onClick={onExportCsv}
-            disabled={isExporting}
+            disabled={isExporting || disabled}
             className="gap-2 cursor-pointer"
           >
             <FileSpreadsheet className="h-4 w-4 text-success" />
@@ -86,7 +88,7 @@ const AuditLogDownloadMenu: React.FC<AuditLogDownloadMenuProps> = ({
           </DropdownMenuItem>
           <DropdownMenuItem
             onClick={onExportJson}
-            disabled={isExporting}
+            disabled={isExporting || disabled}
             className="gap-2 cursor-pointer"
           >
             <FileJson className="h-4 w-4 text-info" />

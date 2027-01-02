@@ -1,3 +1,4 @@
+import { PublicDocument } from '@/components/legal/PublicDocument';
 import { Link } from 'react-router-dom';
 import { LegalPolicySection } from '@/components/legal/LegalPolicySection';
 import { PageBackButton } from '@/components/layout/PageBackButton';
@@ -5,7 +6,7 @@ import { PageSEO } from '@/components/seo/PageSEO';
 
 export default function TermsOfService() {
   return (
-    <div className="container mx-auto px-4 py-8 max-w-4xl">
+    <PublicDocument>
       <PageSEO
         title="Terms of Service"
         description="Review the Terms of Service for EquipQR, the fleet equipment management platform by Columbia Cloudworks LLC. Covers accounts, billing, data, and liability."
@@ -154,9 +155,9 @@ export default function TermsOfService() {
 
         <LegalPolicySection title="16) Contact.">
             <p>
-              <strong>Columbia Cloudworks LLC</strong> • Email: <a href="mailto:nicholas.king@columbiacloudworks.com" className="underline">nicholas.king@columbiacloudworks.com</a> • Website: <a href="https://equipqr.app" target="_blank" rel="noopener noreferrer" className="underline" aria-label="equipqr.app (opens in new tab)">https://equipqr.app</a>
+              <strong>Columbia Cloudworks LLC</strong> • Email: <a href="mailto:nicholas.king@columbiacloudworks.com" className="underline">nicholas.king@columbiacloudworks.com</a> • Website: <a href="https://equipqr.app" target="_blank" rel="noopener noreferrer" className="underline" aria-label="https://equipqr.app (opens in new tab)">https://equipqr.app</a>
             </p></LegalPolicySection>
       </div>
-    </div>
+    </PublicDocument>
   );
 }

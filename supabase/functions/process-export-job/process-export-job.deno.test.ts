@@ -428,6 +428,60 @@ Deno.test("resolveWorkOrderExportTeamScope rejects missing teams for non-admin",
   assertEquals(scope.ok, false);
 });
 
+// The queue runs with a service credential. A table fallback could otherwise
+// export private jobs after release or a membership change.
+for (const rpcAvailable of [true, false]) {
+  Deno.test(`queued work orders recheck custody and fail closed (RPC available: ${rpcAvailable})`, async () => {
+    const job = {
+      export_log_id: "queued-job",
+      organization_id: "org-1",
+      user_id: "user-1",
+      report_type: "work-orders",
+    };
+    const pending = (message: typeof job): TableState => ({
+      updates: [],
+      notifications: [],
+      orgMemberRole: null,
+      log: {
+        ...message,
+        id: message.export_log_id,
+        status: "pending",
+        request_payload: { columns: ["title"], accessibleTeamIds: ["team-1"] },
+      },
+      workOrderRows: [{ id: "private", title: "Archived" }],
+    });
+    const state = pending(job);
+    const client = buildAdminStub(state);
+    const calls: unknown[] = [];
+    client.rpc = undefined;
+    if (rpcAvailable) {
+      client.rpc = (fn, args) => {
+        if (fn === "authorized_export_path") return Promise.resolve({ data: "permitted", error: null });
+        calls.push([fn, args.p_export_job_id, args.p_accessible_team_ids]);
+        return Promise.resolve({ data: [], error: null });
+      };
+    }
+    const result = await processExportJobPayload(client, job);
+    assertEquals(result.ok, rpcAvailable);
+    if (rpcAvailable) {
+      assertEquals(calls, [["export_work_orders_csv_rows", "queued-job", ["team-1"]]]);
+      assertEquals(result.rowCount, 0);
+      // A completed job is idempotent. Exercise denial on an independent
+      // pending request so the worker actually runs its permission checks.
+      const deniedJob = { ...job, export_log_id: "denied-job" };
+      const deniedState = pending(deniedJob);
+      const denied = buildAdminStub(deniedState);
+      denied.rpc = () => Promise.resolve({ data: null, error: { message: "denied" } });
+      assertEquals((await processExportJobPayload(denied, deniedJob)).ok, false);
+      assertEquals(deniedState.uploaded, undefined);
+      assertEquals(deniedState.notifications, []);
+    } else {
+      assertEquals(state.uploaded, undefined);
+      assertEquals(state.notifications, []);
+    }
+  });
+}
+
 Deno.test("revocation after generation prevents completion and notification", async () => {
   const message = { export_log_id: "job", organization_id: "org", user_id: "actor", report_type: "equipment" };
   const state: TableState = { notifications: [], updates: [], log: {

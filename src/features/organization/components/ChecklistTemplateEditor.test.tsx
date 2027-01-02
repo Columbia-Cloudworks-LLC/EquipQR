@@ -9,6 +9,7 @@ import { TestProviders } from '@vitest-harness/utils/TestProviders';
 // Mock the PM Templates hooks
 const mockCreatePMTemplate = vi.fn();
 const mockUpdatePMTemplate = vi.fn();
+const saveRules = vi.fn();
 
 vi.mock('@/features/pm-templates/hooks/usePMTemplates', () => ({
   useCreatePMTemplate: () => mockCreatePMTemplate(),
@@ -21,7 +22,7 @@ vi.mock('@/features/pm-templates/components/PMTemplateSectionToc', () => ({
 
 vi.mock('@/features/pm-templates/hooks/usePMTemplateCompatibility', () => ({
   usePMTemplateCompatibilityRules: () => ({ data: [], isLoading: false }),
-  useBulkSetPMTemplateRules: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useBulkSetPMTemplateRules: () => ({ mutateAsync: saveRules, isPending: false }),
 }));
 
 vi.mock('@/features/pm-templates/services/pmIntervalPolicyService', () => ({
@@ -121,6 +122,23 @@ describe('ChecklistTemplateEditor', () => {
     expect(upsert).toHaveBeenLastCalledWith(expect.any(String), { scopeType: 'template', templateId: 'saved' },
       expect.objectContaining({ intervalValue: edit ? 60 : 30 }));
     expect(defaultProps.onSave).toHaveBeenCalledWith('saved');
+  });
+
+  it('keeps failed compatibility edits dirty until the main Save succeeds', async () => {
+    mockUpdatePMTemplate.mockReturnValue(createMockUpdateHook());
+    const { result } = renderHook(() => useChecklistTemplateEditorState({
+      ...defaultProps, template: mockTemplate,
+    }), { wrapper: TestProviders });
+    const rules = [{ manufacturer: 'Acme', model: 'TL1' }];
+    act(() => result.current.handleRulesChange(rules));
+    expect(result.current.hasUnsavedChanges).toBe(true);
+    saveRules.mockRejectedValueOnce(new Error('Offline'));
+    await act(async () => { await result.current.handleSave(); });
+    expect(defaultProps.onSave).not.toHaveBeenCalled();
+    expect(result.current.hasRulesChanges).toBe(true);
+    await act(async () => { await result.current.handleSave(); });
+    expect(saveRules).toHaveBeenCalledWith({ templateId: 'template-1', rules });
+    expect(defaultProps.onSave).toHaveBeenCalledWith('template-1');
   });
 
   it('autosaves the committed interval instead of the previous render', async () => {

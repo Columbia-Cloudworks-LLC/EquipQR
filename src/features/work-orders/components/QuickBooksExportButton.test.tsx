@@ -321,7 +321,7 @@ describe('QuickBooksExportButton Component', () => {
       
       await waitFor(() => {
         // Should have external link button
-        expect(screen.getByRole('button', { name: /View invoice in QuickBooks/i })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /View invoice in QuickBooks/i })).toHaveTextContent('View invoice in QuickBooks');
       });
     });
   });

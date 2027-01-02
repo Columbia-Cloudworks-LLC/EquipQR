@@ -1,0 +1,7 @@
+extends: conditional
+message: "Spell out '%s' on first use, followed by the acronym in parentheses."
+level: warning
+ignorecase: false
+first: '\b([A-Z]{3,5})\b'
+second: '(?:\b[A-Z][a-z]+[ -]?)+\(([A-Z]{3,5})\)'
+exceptions: [ABC, ALTER, CAT, CHECK, CNAME, DEF, DOM, DOT, EOF, FIRST, GIF, HMAC, JSONB, LLC, LPG, LTS, NEVER, NOT, OEM, READ, REST, RPM, RULE, RULES, SAML, SEO, SHA, SKILL, SKU, SMS, SMTP, SSL, TABLE, TBD, TEXT, THE, TLS, TOTP, TTL, UPC, URI, XYZ, MUST, ONLY, ALWAYS, WHERE, FROM, SELECT, INSERT, UPDATE, GRANT, REVOKE, CREATE, DROP, NULL, TRUE, FALSE, AND, API, APIS, ASCII, CDN, CLI, CORS, CPU, CSS, CSV, DNS, GET, GPS, HEAD, HTML, HTTP, HTTPS, IDE, JPEG, JPG, JSON, JWT, NOTE, NPM, PDF, PNG, POST, PUT, PATCH, DELETE, SDK, SQL, SSH, SVG, TODO, URL, URLS, USB, UTC, UUID, VIN, WSL, XML, YAML, ZIP]

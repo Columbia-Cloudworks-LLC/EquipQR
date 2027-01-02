@@ -11,7 +11,7 @@ export interface WidgetDefinition {
   icon: LucideIcon;
   component: React.ComponentType;
   /** Column span (out of 12) used for CSS grid placement on large screens */
-  defaultSize: { w: number; h: number };
+  columnSpan: number;
   category: WidgetCategory;
   requiredPermission?: string;
   featureFlag?: string;

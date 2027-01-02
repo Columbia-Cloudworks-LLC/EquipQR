@@ -101,7 +101,7 @@ function isQueuedInventoryCreate(item: OfflineQueueItem): item is OfflineQueueIn
 }
 
 function withLowStock<T extends InventoryItem>(item: T): T {
-  return { ...item, isLowStock: item.quantity_on_hand <= item.low_stock_threshold };
+  return { ...item, isLowStock: item.low_stock_threshold > 0 && item.quantity_on_hand <= item.low_stock_threshold };
 }
 
 /** The item an offline create will produce, under the id generated on the device. */

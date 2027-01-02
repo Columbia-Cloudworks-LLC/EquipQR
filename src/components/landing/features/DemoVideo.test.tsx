@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 
 // Mock the reduced-motion hook so each test can flip its return value.
 const mockUsePrefersReducedMotion = vi.fn<() => boolean>();
@@ -58,6 +58,13 @@ describe('DemoVideo', () => {
     } else {
       delete (mediaProto as unknown as Record<string, unknown>).currentTime;
     }
+  });
+
+  it('provides a readable fallback when the final media source fails', () => {
+    const { container } = render(<DemoVideo baseName="sample" buildUrl={buildUrl} alt="Sample" />);
+    fireEvent.error(container.querySelector('source[type="video/mp4"]')!);
+    expect(screen.getByText('Demo video unavailable')).toBeInTheDocument();
+    expect(container.querySelector('video')).toBeNull();
   });
 
   it('renders a <video> with WebM and MP4 sources and a poster image', () => {

@@ -1,0 +1,60 @@
+---
+title: "Create a work order from equipment"
+description: "Start a work order from an equipment record so that EquipQR links the job to the correct machine and team."
+lastReviewed: 2026-12-16
+personas: ["technician","manager"]
+requirement: "Must be a Manager or Technician on the team that owns the equipment."
+---
+
+# Create a work order from equipment
+
+**For:** Technician, Manager  
+**Last reviewed:** 2026-12-16
+
+::: info Requires
+Must be a Manager or Technician on the team that owns the equipment.
+:::
+
+When you start a work order from an equipment record, EquipQR selects the equipment for you and locks the selection. The work order then belongs to the team that owns the equipment.
+
+## Report an issue after a scan
+
+From the scanned record, follow these steps:
+
+1. Check the open work orders for the same issue. Tap **Report Issue / New WO**.
+2. Enter a title. If a default PM template appears, keep it for scheduled service or remove it for a repair that needs no checklist.
+3. Describe the problem, select the priority and attach any photos.
+4. Tap **Create Work Order**. Look for the confirmation and check the submitted job in the list.
+
+<GuidePlayer guide="create" />
+
+## Create the work order
+
+To create a work order from an equipment record, complete the following steps:
+
+1. Open the equipment record. Scan the QR code, or select the machine in the **Equipment** list.
+2. Check job history under **Work Orders** on desktop or **Orders** on a phone.
+3. Select **Work Order** in the desktop header or **Start Work Order** on a phone.
+4. Fill in the following fields:
+
+   | Field | What to enter |
+   | --- | --- |
+   | **Title** | A descriptive summary, such as "Hydraulic leak on left cylinder". |
+   | **Priority** | Choose a level based on the safety and downtime impact. |
+   | **Description** | What you observed, what work you need, and any access notes. |
+
+5. Select **Create Work Order**.
+
+EquipQR adds the work order to the team queue with the **Submitted** status.
+
+::: tip Add a PM checklist later
+You can attach a preventative maintenance (PM) checklist to any active work order after you create the work order. See [Manage a PM template on an active work order](../work-orders/manage-pm-template-on-work-order).
+:::
+
+## Related pages
+
+The following pages cover the next tasks on a work order:
+
+- [Manage a PM template on an active work order](../work-orders/manage-pm-template-on-work-order): add, change, or remove a PM checklist.
+- [Update work order status](./update-work-order-status): move the job through its lifecycle.
+- [Add notes and photos to a work order](./add-notes-and-photos): document the job.

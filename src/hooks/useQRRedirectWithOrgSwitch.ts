@@ -4,6 +4,7 @@ import { useSession } from '@/hooks/useSession';
 import { getEquipmentOrganization, checkUserHasMultipleOrganizations, EquipmentOrganizationInfo } from '@/features/equipment/services/equipmentOrganizationService';
 import { getInventoryItemOrganization, InventoryOrganizationInfo } from '@/features/inventory/services/inventoryOrganizationService';
 import { getWorkOrderOrganization, WorkOrderOrganizationInfo } from '@/features/work-orders/services/workOrderOrganizationService';
+import { savePendingRedirect } from '@/utils/redirectValidation';
 import { toast } from 'sonner';
 
 type QRItemType = 'equipment' | 'inventory' | 'work-order';
@@ -190,19 +191,19 @@ export const useQRRedirectWithOrgSwitch = ({
     const resolveTarget = (): { targetPath: string; check: () => void } | null => {
       if (workOrderId) {
         return {
-          targetPath: `/dashboard/work-orders/${workOrderId}?qr=true`,
+          targetPath: `/qr/work-order/${workOrderId}`,
           check: checkWorkOrderOrganization,
         };
       }
       if (inventoryItemId) {
         return {
-          targetPath: `/dashboard/inventory/${inventoryItemId}?qr=true`,
+          targetPath: `/qr/inventory/${inventoryItemId}`,
           check: checkInventoryItemOrganization,
         };
       }
       if (equipmentId) {
         return {
-          targetPath: `/dashboard/equipment/${equipmentId}?qr=true`,
+          targetPath: `/qr/equipment/${equipmentId}`,
           check: checkEquipmentOrganization,
         };
       }
@@ -221,16 +222,15 @@ export const useQRRedirectWithOrgSwitch = ({
       return;
     }
 
-    sessionStorage.setItem('pendingRedirect', target.targetPath);
-
     if (authLoading) return;
 
     if (!user) {
+      const saved = savePendingRedirect(target.targetPath);
       setState(prev => ({
         ...prev,
         isLoading: false,
         needsAuth: true,
-        targetPath: '/auth'
+        targetPath: saved ? '/auth' : '/auth?next=' + encodeURIComponent(target.targetPath)
       }));
       return;
     }

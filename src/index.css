@@ -16,38 +16,30 @@
   :root {
     /* Font families */
     --font-display: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
-    --font-body: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    --font-body: system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
 
-    /* ============================================
-       Mission Control "NASA-punk" dark-only palette
-       Background luminance 0.00288 (#0a0a0a)
-       All foreground / accent tokens chosen to pass
-       WCAG AAA (>= 7:1) for normal text on background.
-       ============================================ */
-    --background: 0 0% 4%;        /* #0a0a0a */
-    --foreground: 0 0% 98%;       /* #fafafa — 19.7:1 */
-
-    --card: 0 0% 7%;              /* #121212 */
-    --card-foreground: 0 0% 98%;
-    --card-elevated: 0 0% 10%;    /* #1a1a1a */
-
-    --popover: 0 0% 7%;
-    --popover-foreground: 0 0% 98%;
-
-    --primary: 258 100% 81%;      /* #B79CFF — 8.8:1 */
-    --primary-foreground: 0 0% 4%;
+    /* Shop palette: steel #101214, slate #1b1e21, paper #f4f4f0, yellow #ffbf19. */
+    --background: 210 11.11% 7.06%;
+    --foreground: 60 15.38% 94.9%;
+    --card: 210 10% 11.76%;
+    --card-foreground: var(--foreground);
+    --card-elevated: 210 9% 15%;
+    --popover: var(--card);
+    --popover-foreground: var(--foreground);
+    --primary: 43.3 100% 54.9%;
+    --primary-foreground: var(--background);
 
     --secondary: 240 5% 13%;      /* #1f1f23 */
-    --secondary-foreground: 0 0% 98%;
+    --secondary-foreground: var(--foreground);
 
     --muted: 240 5% 13%;          /* #1f1f23 */
-    --muted-foreground: 240 4% 65%; /* #a1a1aa — 8.0:1 */
+    --muted-foreground: 240 4% 65%; /* 7.42:1 on background, 6.61:1 on cards at full opacity */
 
     --accent: 240 5% 13%;
-    --accent-foreground: 0 0% 98%;
+    --accent-foreground: var(--foreground);
 
-    /* Semantic color accents (AAA on #0a0a0a) */
+    /* Semantic color accents */
     --success: 145 80% 65%;       /* #5EEDA0 — 13.3:1 */
     --success-foreground: 0 0% 4%;
     --info: 213 100% 68%;         /* #5EA8FF — 8.1:1 */
@@ -86,7 +78,7 @@
 
     --border: 240 4% 16%;         /* #27272a — exact divider from SR */
     --input: 240 4% 16%;
-    --ring: 258 100% 81%;         /* neon focus ring per #635 contract */
+    --ring: var(--primary);         /* Match the primary action color. */
 
     /* Chart palette — bright accents tuned for dark grounds */
     --chart-1: 213 100% 68%;
@@ -117,16 +109,11 @@
     --shadow-elevation-4: 0 20px 25px -5px rgb(0 0 0 / 0.45), 0 8px 10px -6px rgb(0 0 0 / 0.45);
 
     /* Colored shadows for brand elements */
-    --shadow-primary: 0 4px 14px -3px hsl(258 100% 81% / 0.3);
-    --shadow-primary-lg: 0 10px 25px -5px hsl(258 100% 81% / 0.35);
+    --shadow-primary: 0 4px 14px -3px hsl(var(--primary) / 0.3);
+    --shadow-primary-lg: 0 10px 25px -5px hsl(var(--primary) / 0.35);
     --shadow-success: 0 4px 14px -3px hsl(145 80% 65% / 0.3);
     --shadow-warning: 0 4px 14px -3px hsl(42 100% 67% / 0.3);
     --shadow-destructive: 0 4px 14px -3px hsl(0 100% 76% / 0.3);
-
-    /* Card interaction shadows */
-    --shadow-card: var(--shadow-elevation-1);
-    --shadow-card-hover: var(--shadow-elevation-2);
-    --shadow-card-active: var(--shadow-elevation-3);
 
     /* Z-index scale */
     --z-dropdown: 1000;
@@ -139,8 +126,8 @@
     --mobile-bottom-nav-height: calc(4.875rem + env(safe-area-inset-bottom, 0px));
     --z-popover: 1060;
     --z-tooltip: 1070;
-    /* Cookie banner below toasts so Sonner feedback stays visible while consent is pending. */
-    --z-cookie-banner: 1075;
+    /* Keep the consent notice above navigation and below modal backdrops. */
+    --z-cookie-banner: 1035;
     --z-toast: 1080;
 
     /* Focus outline tokens */
@@ -188,14 +175,14 @@
     --brand: var(--primary);
     --brand-foreground: var(--primary-foreground);
 
-    --sidebar-background: 0 0% 7%;        /* #121212 — matches card */
-    --sidebar-foreground: 0 0% 98%;
-    --sidebar-primary: 258 100% 81%;
-    --sidebar-primary-foreground: 0 0% 4%;
+    --sidebar-background: var(--card);
+    --sidebar-foreground: var(--foreground);
+    --sidebar-primary: var(--primary);
+    --sidebar-primary-foreground: var(--primary-foreground);
     --sidebar-accent: 240 5% 13%;
-    --sidebar-accent-foreground: 0 0% 98%;
+    --sidebar-accent-foreground: var(--foreground);
     --sidebar-border: 240 4% 16%;         /* #27272a */
-    --sidebar-ring: 258 100% 81%;
+    --sidebar-ring: var(--primary);
 
     /* Construction border pattern */
     --construction-stripe-1: hsl(var(--warning));
@@ -363,56 +350,6 @@
     z-index: -1;
   }
   
-  /* ============================================
-     Gradient Washes
-     ============================================ */
-  
-  /* Subtle primary gradient for empty states and headers */
-  .gradient-primary {
-    background: linear-gradient(
-      135deg,
-      hsl(var(--primary) / 0.03) 0%,
-      transparent 50%,
-      hsl(var(--primary) / 0.02) 100%
-    );
-  }
-  
-  /* Radial gradient for hero sections and empty states */
-  .gradient-radial-primary {
-    background: radial-gradient(
-      ellipse at top,
-      hsl(var(--primary) / 0.05) 0%,
-      transparent 50%
-    );
-  }
-  
-  /* Sidebar gradient for visual differentiation */
-  .gradient-sidebar {
-    background: linear-gradient(
-      180deg,
-      hsl(var(--sidebar-background)) 0%,
-      hsl(var(--sidebar-background) / 0.95) 100%
-    );
-  }
-  
-  /* Subtle ambient gradient for card backgrounds */
-  .gradient-card-ambient {
-    background: linear-gradient(
-      180deg,
-      hsl(var(--card)) 0%,
-      hsl(var(--card) / 0.98) 100%
-    );
-  }
-  
-  /* Success state gradient */
-  .gradient-success {
-    background: linear-gradient(
-      135deg,
-      hsl(var(--success) / 0.05) 0%,
-      transparent 100%
-    );
-  }
-  
   /* Warning state gradient */
   .gradient-warning {
     background: linear-gradient(
@@ -438,21 +375,6 @@
   
   .btn-press-feedback:active {
     transform: scale(0.98);
-  }
-  
-  /* Card lift effect on hover */
-  .card-lift {
-    @apply transition-all duration-normal;
-  }
-  
-  .card-lift:hover {
-    transform: translateY(-2px);
-    box-shadow: var(--shadow-card-hover);
-  }
-  
-  .card-lift:active {
-    transform: translateY(0);
-    box-shadow: var(--shadow-card-active);
   }
   
   /* Smooth status transitions */
@@ -745,17 +667,18 @@
 
 /* Override design tokens inside the scrollable content div */
 .gm-style .gm-style-iw-d {
-  overflow: hidden !important;
-  max-height: none !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  overflow-wrap: anywhere;
   --background: 0 0% 7%;
-  --foreground: 0 0% 98%;
+  --foreground: 60 15.38% 94.9%;
   --muted: 240 5% 13%;
   --muted-foreground: 240 4% 65%;
-  --primary: 258 100% 81%;
+  --primary: 43.3 100% 54.9%;
   --primary-foreground: 0 0% 4%;
   --border: 240 4% 16%;
   --input: 240 4% 16%;
-  --ring: 258 100% 81%;
+  --ring: var(--primary);
   --info: 213 100% 68%;
   --info-foreground: 0 0% 4%;
   --success: 145 80% 65%;
@@ -771,11 +694,82 @@
   border-color: hsl(var(--border));
 }
 
-/* Close button — invert to stay visible against dark bubble */
-.gm-style .gm-ui-hover-effect {
-  filter: invert(1) brightness(0.9) !important;
-  opacity: 0.75 !important;
-}
-.gm-style .gm-ui-hover-effect:hover {
+/* Maps uses a masked span for its close icon. Tint the mask directly so
+   the result is independent of the provider's light or dark icon choice. */
+.gm-style .gm-style-iw-c .gm-ui-hover-effect {
+  background-color: hsl(var(--muted)) !important;
+  border-radius: 50% !important;
   opacity: 1 !important;
+}
+.gm-style .gm-style-iw-c .gm-ui-hover-effect > span {
+  background-color: hsl(var(--foreground)) !important;
+  filter: none !important;
+  opacity: 1 !important;
+}
+.gm-style .gm-style-iw-c .gm-ui-hover-effect:is(:hover, :focus-visible) {
+  outline: 2px solid hsl(var(--ring)) !important;
+  outline-offset: -3px;
+}
+/* Small display headings need more separation than the font's narrow spaces. */
+#main-content :is(h1, h2, h3, h4, h5, h6):is(.text-xs, .text-sm) {
+  word-spacing: 0.14em;
+}
+#main-content :is(h1, h2, h3, h4, h5, h6):is(.text-xs, .text-sm).tracking-tight {
+  letter-spacing: normal;
+}
+
+/* Keep compact editors readable and avoid focus zoom on touch devices. */
+@media (pointer: coarse), (max-width: 767px) {
+  input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"], [type="hidden"], [data-input-otp]),
+  textarea,
+  select,
+  .gmp-autocomplete-container gmp-place-autocomplete input {
+    font-size: max(16px, 1rem) !important;
+  }
+}
+
+/* List controls align even when an action uses the compact variant. */
+.list-toolbar :is(input, button:not([role="switch"])) {
+  min-height: var(--toolbar-target, 2.5rem);
+}
+.list-toolbar button:has(> svg:only-child) {
+  min-width: var(--toolbar-target, 2.5rem);
+}
+@media (pointer: coarse) {
+  .list-toolbar { --toolbar-target: 2.75rem; }
+}
+
+/* The original layout scrolls the document. The device layout instead
+   scrolls main between its persistent header and footer. */
+#main-content:not(.device-content):has([data-sticky-workspace]) {
+  overflow: clip visible;
+}
+
+/* Preserve an unobscured scroll target, including on stand-alone QR forms. */
+html:has([data-public-notice]) {
+  scroll-padding-bottom: calc(var(--public-notice-height, 0px) + 12px);
+}
+[data-public-notice] {
+  --primary: 43 100% 55%;
+  --primary-foreground: 210 11% 7%;
+  --muted-foreground: 210 9% 84%;
+  --background: 210 10% 9%;
+  --border: 215 6% 37%;
+  background: #171a1dfc;
+  color: white;
+  padding: 12px max(5vw, 16px) max(12px, env(safe-area-inset-bottom));
+}
+[data-public-notice] > div {
+  max-width: 1140px;
+  align-items: center;
+}
+[data-public-notice] > div > div:first-child {
+  max-height: 30dvh;
+  overflow-y: auto;
+}
+[data-public-notice] button { border-radius: 5px; }
+@media (max-width: 639px) {
+  [data-public-notice] > div > div:first-child { max-height: 21dvh; }
+  [data-public-notice] > div > div:last-child { width: 100%; }
+  [data-public-notice] button { padding-inline: 8px; }
 }

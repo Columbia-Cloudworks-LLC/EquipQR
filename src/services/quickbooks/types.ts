@@ -12,6 +12,14 @@
 export interface QuickBooksConnectionStatus {
   /** Whether QuickBooks is connected */
   isConnected: boolean;
+  companyName?: string;
+  environment?: string;
+  connectionId?: string;
+  reviewState?: string;
+  canConfirm?: boolean;
+  reviewDeadline?: string;
+  mappingCount?: number;
+  switching?: boolean;
   /** The connected QuickBooks company ID (realm_id) */
   realmId?: string;
   /** When the connection was established */

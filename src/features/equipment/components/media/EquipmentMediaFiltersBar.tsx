@@ -9,7 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Search, X } from 'lucide-react';
+import { Search, SlidersHorizontal, X } from 'lucide-react';
 import type {
   EquipmentMediaFiltersState,
   EquipmentMediaSortField,
@@ -35,11 +35,14 @@ export function EquipmentMediaFiltersBar({
   onSortChange,
   onClear,
 }: EquipmentMediaFiltersProps) {
+  const [expanded, setExpanded] = React.useState(false);
+  const id = React.useId();
+  const filterCount = activeFilterCount - (filters.search.trim() ? 1 : 0);
   return (
     <div className="space-y-2 rounded-lg border bg-muted/30 p-2 sm:p-3">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+      <div className="flex flex-wrap items-end gap-2">
         <div className="relative min-w-0 flex-1">
-          <Label htmlFor="equipment-media-search" className="sr-only">
+          <Label htmlFor={`${id}-search`} className="sr-only">
             Search media
           </Label>
           <Search
@@ -47,24 +50,38 @@ export function EquipmentMediaFiltersBar({
             aria-hidden
           />
           <Input
-            id="equipment-media-search"
+            id={`${id}-search`}
             value={filters.search}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search file, note, uploader…"
-            className="h-8 pl-8 text-sm"
+            placeholder="Search media…"
+            className="h-11 pl-8 text-sm sm:h-8"
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-2 sm:flex sm:items-end">
+        <Button
+          type="button"
+          variant="outline"
+          className="h-11 gap-1.5 px-3 sm:hidden"
+          aria-expanded={expanded}
+          aria-controls={`${id}-options ${id}-details`}
+          onClick={() => setExpanded(open => !open)}
+        >
+          <SlidersHorizontal className="size-4" aria-hidden />
+          Filters{filterCount > 0 && ` (${filterCount})`}
+        </Button>
+        <div
+          id={`${id}-options`}
+          className={`${expanded ? 'grid' : 'hidden'} w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-end`}
+        >
           <div className="space-y-1">
-            <Label htmlFor="equipment-media-source" className="text-[10px] uppercase tracking-wide text-muted-foreground">
+            <Label htmlFor={`${id}-source`} className="text-[10px] uppercase tracking-wide text-muted-foreground">
               Source
             </Label>
             <Select
               value={filters.source}
               onValueChange={(value) => onSourceChange(value as EquipmentMediaSourceFilter)}
             >
-              <SelectTrigger id="equipment-media-source" className="h-8 w-full sm:w-[9.5rem]">
+              <SelectTrigger id={`${id}-source`} className="h-11 w-full min-w-0 sm:h-8 sm:w-[9.5rem]">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -76,7 +93,7 @@ export function EquipmentMediaFiltersBar({
           </div>
 
           <div className="space-y-1">
-            <Label htmlFor="equipment-media-sort" className="text-[10px] uppercase tracking-wide text-muted-foreground">
+            <Label htmlFor={`${id}-sort`} className="text-[10px] uppercase tracking-wide text-muted-foreground">
               Sort
             </Label>
             <Select
@@ -89,7 +106,7 @@ export function EquipmentMediaFiltersBar({
                 onSortChange(field, order);
               }}
             >
-              <SelectTrigger id="equipment-media-sort" className="h-8 w-full sm:w-[11rem]">
+              <SelectTrigger id={`${id}-sort`} className="h-11 w-full min-w-0 sm:h-8 sm:w-[11rem]">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -104,41 +121,44 @@ export function EquipmentMediaFiltersBar({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <div
+        id={`${id}-details`}
+        className={`${expanded ? 'grid' : 'hidden'} grid-cols-1 gap-2 sm:grid sm:grid-cols-3`}
+      >
         <div className="space-y-1">
-          <Label htmlFor="equipment-media-uploader" className="text-[10px] uppercase tracking-wide text-muted-foreground">
+          <Label htmlFor={`${id}-uploader`} className="text-[10px] uppercase tracking-wide text-muted-foreground">
             Uploader
           </Label>
           <Input
-            id="equipment-media-uploader"
+            id={`${id}-uploader`}
             value={filters.uploader}
             onChange={(e) => onUploaderChange(e.target.value)}
             placeholder="Name or user…"
-            className="h-8 text-sm"
+            className="h-11 min-w-0 text-sm sm:h-8"
           />
         </div>
         <div className="space-y-1">
-          <Label htmlFor="equipment-media-from" className="text-[10px] uppercase tracking-wide text-muted-foreground">
+          <Label htmlFor={`${id}-from`} className="text-[10px] uppercase tracking-wide text-muted-foreground">
             From
           </Label>
           <Input
-            id="equipment-media-from"
+            id={`${id}-from`}
             type="date"
             value={filters.dateFrom}
             onChange={(e) => onDateFromChange(e.target.value)}
-            className="h-8 text-sm"
+            className="h-11 min-w-0 text-sm sm:h-8"
           />
         </div>
         <div className="space-y-1">
-          <Label htmlFor="equipment-media-to" className="text-[10px] uppercase tracking-wide text-muted-foreground">
+          <Label htmlFor={`${id}-to`} className="text-[10px] uppercase tracking-wide text-muted-foreground">
             To
           </Label>
           <Input
-            id="equipment-media-to"
+            id={`${id}-to`}
             type="date"
             value={filters.dateTo}
             onChange={(e) => onDateToChange(e.target.value)}
-            className="h-8 text-sm"
+            className="h-11 min-w-0 text-sm sm:h-8"
           />
         </div>
       </div>
@@ -148,9 +168,9 @@ export function EquipmentMediaFiltersBar({
           <p className="text-xs text-muted-foreground">
             {activeFilterCount} active filter{activeFilterCount === 1 ? '' : 's'}
           </p>
-          <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={onClear}>
+          <Button type="button" variant="ghost" size="sm" className="h-11 px-2 text-sm sm:h-7 sm:text-xs" onClick={onClear}>
             <X className="mr-1 h-3 w-3" aria-hidden />
-            Clear
+            Clear all
           </Button>
         </div>
       )}

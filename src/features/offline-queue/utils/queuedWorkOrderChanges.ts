@@ -39,20 +39,21 @@ export function applyQueuedWorkOrderChanges<T extends WorkOrder>(
 
     if (item.type === 'work_order_update' && item.payload.workOrderId === workOrder.id) {
       const fields = buildWorkOrderUpdatePayload(item.payload.data);
+      const inspection = item.payload.inspection;
+      if (inspection) fields.has_pm = inspection.action !== 'remove';
       delete fields.updated_at;
       next = { ...next, ...fields };
       continue;
     }
 
     if (item.type === 'work_order_status' && item.payload.workOrderId === workOrder.id) {
-      const queuedAt = new Date(item.timestamp).toISOString();
-      const fields = buildWorkOrderStatusUpdatePayload(item.payload.newStatus, item.payload.assigneeId);
+      const fields = buildWorkOrderStatusUpdatePayload(item.payload.newStatus, item.payload.assigneeId, {
+        queuedAt: item.payload.occurredAt ?? item.timestamp, acceptingRequest: !!item.payload.acceptance,
+      });
       delete fields.updated_at;
-      if (fields.completed_date) fields.completed_date = queuedAt;
-      if (fields.acceptance_date) fields.acceptance_date = queuedAt;
       next = { ...next, ...fields };
-      if (item.payload.assigneeId !== undefined) {
-        const name = item.payload.assigneeId ? assigneeNameFor?.(item.payload.assigneeId) : undefined;
+      if (fields.assignee_id !== undefined) {
+        const name = fields.assignee_id ? assigneeNameFor?.(fields.assignee_id) : undefined;
         next = { ...next, assignee_name: name ?? null, assigneeName: name };
       }
     }

@@ -141,6 +141,9 @@ describe('GoogleWorkspaceIntegration', () => {
     customRender(<GoogleWorkspaceIntegration currentUserRole="owner" />);
 
     expect(screen.getByText(/Domain: example.com/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Review granted permissions'));
+    expect(screen.getByText('https://www.googleapis.com/auth/admin.directory.user.readonly')).toBeInTheDocument();
+    expect(screen.getByText('https://www.googleapis.com/auth/drive.readonly')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /sync directory/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Disconnect$/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Reconnect$/ })).not.toBeInTheDocument();

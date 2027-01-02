@@ -14,6 +14,8 @@ import { Save, Loader2 } from 'lucide-react';
 import { trimmedAvatarPath, userDisplayInitials } from '@/utils/userDisplayInitials';
 import { resolveEffectiveAvatarUrl } from '@/utils/resolveEffectiveAvatarUrl';
 
+import { useSettingsDraft } from './useSettingsDraft';
+
 const ProfileSettings = () => {
   const { currentUser, setCurrentUser } = useUser();
   const { user: authUser } = useAuth();
@@ -22,6 +24,7 @@ const ProfileSettings = () => {
   const [name, setName] = useState(currentUser?.name || '');
   const [isLoading, setIsLoading] = useState(false);
 
+  useSettingsDraft(!!currentUser && name !== (currentUser.name ?? ''));
   const handleSave = async () => {
     if (!currentUser) return;
 

@@ -75,6 +75,7 @@ export interface MobileWorkOrderCompactSummaryProps {
     id: string;
     status: WorkOrderStatus;
     priority: 'low' | 'medium' | 'high';
+    completed_date?: string | null;
     due_date?: string;
     due_date_has_time?: boolean;
     assignee_id?: string | null;
@@ -269,7 +270,7 @@ export const MobileWorkOrderCompactSummary: React.FC<MobileWorkOrderCompactSumma
   );
 
   return (
-    <Card className="border-border/80 shadow-elevation-2 lg:hidden">
+    <Card className="border-border/80 lg:hidden">
       <CardContent className="space-y-3 p-4">
         {statusPressEnabled ? (
           <button
@@ -287,6 +288,17 @@ export const MobileWorkOrderCompactSummary: React.FC<MobileWorkOrderCompactSumma
         ) : (
           <div className={mobileInlineEditRowClassName} aria-label={`Status: ${formatStatus(workOrder.status)}`}>
             {statusRowContent}
+          </div>
+        )}
+
+        {workOrder.status === 'completed' && workOrder.completed_date && (
+          <div className={mobileInlineEditRowClassName}>
+            <span className="inline-flex flex-wrap items-center gap-2 text-base">
+              <span className="font-medium">Completed on</span>
+              <time className="font-semibold" dateTime={workOrder.completed_date}>
+                {formatDate(workOrder.completed_date)}
+              </time>
+            </span>
           </div>
         )}
 
@@ -372,6 +384,7 @@ export const MobileWorkOrderCompactSummary: React.FC<MobileWorkOrderCompactSumma
                   assignee_id: workOrder.assignee_id,
                   assigneeName: assignee?.name ?? null,
                   status: workOrder.status,
+                  updated_at: workOrder.updated_at,
                 }}
                 organizationId={organizationId}
                 canEdit={canEditAssignment}

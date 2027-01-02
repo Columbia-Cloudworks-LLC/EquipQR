@@ -255,7 +255,7 @@ export const PartsAccessSheet: React.FC<PartsAccessSheetProps> = ({ open, onOpen
           <div className="mt-6 space-y-8">
             <PartsRoleSection
               roleLabel="Parts Managers"
-              roleDescription="Parts managers can create, edit, and delete inventory items."
+              roleDescription="Parts managers can create and edit inventory items. Only owners and admins can delete them."
               icon={<Wrench className="h-4 w-4 text-muted-foreground" />}
               idPrefix="parts-manager"
               assignees={partsManagers}
@@ -284,8 +284,8 @@ export const PartsAccessSheet: React.FC<PartsAccessSheetProps> = ({ open, onOpen
             <div className="rounded-lg border bg-muted/30 p-4">
               <h4 className="mb-2 text-sm font-medium">About Permissions</h4>
               <ul className="space-y-1 text-xs text-muted-foreground">
-                <li>• <strong>Owners &amp; Admins</strong> can always view and manage inventory.</li>
-                <li>• <strong>Parts Managers</strong> can create, edit, and delete items.</li>
+                <li>• <strong>Owners &amp; Admins</strong> can view, create, edit, and delete inventory items.</li>
+                <li>• <strong>Parts Managers</strong> can create and edit items.</li>
                 <li>• <strong>Parts Consumers</strong> can view inventory and use part lookup.</li>
                 <li>• <strong>Members without a grant</strong> cannot access inventory at all.</li>
               </ul>

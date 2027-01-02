@@ -1,6 +1,14 @@
-import { Navigate, Route } from 'react-router-dom';
+import { Link, Route } from 'react-router-dom';
+import { DEVICE_NAVIGATION_ENABLED } from '@/lib/flags';
+import { LegacyAuditLog } from './LegacyAuditLog';
 import {
   Dashboard,
+  Acquisitions,
+  Rentals,
+  Transport,
+  Financing,
+  PrivateEvidence,
+  FinishedPaperwork,
   Equipment,
   BulkEquipment,
   EquipmentDetails,
@@ -23,6 +31,7 @@ import {
   Reports,
   InventoryList,
   BulkInventory,
+  Receiving,
   InventoryItemDetail,
   PartLookup,
   AlternateGroupsPage,
@@ -44,6 +53,12 @@ export const dashboardRouteElements = (
     <Route path="/equipment/bulk" element={<BulkEquipment />} />
     <Route path="/equipment/:equipmentId" element={<EquipmentDetails />} />
     <Route path="/scan" element={<EquipmentScanner />} />
+    <Route path="/acquisitions" element={<Acquisitions />} />
+    <Route path="/rentals" element={<Rentals />} />
+    <Route path="/transport" element={<Transport />} />
+    <Route path="/financing" element={<Financing />} />
+    <Route path="/private-evidence" element={<PrivateEvidence />} />
+    <Route path="/finished-paperwork" element={<FinishedPaperwork />} />
     <Route path="/work-orders" element={<WorkOrders />} />
     <Route path="/work-orders/:workOrderId" element={<WorkOrderDetails />} />
     <Route path="/teams" element={<Teams />} />
@@ -68,6 +83,7 @@ export const dashboardRouteElements = (
     <Route path="/quick-forms" element={<QuickFormsPage />} />
     <Route path="/operator/provision" element={<ProvisionYardPage />} />
     <Route path="/inventory" element={<InventoryAccessGuard><InventoryList /></InventoryAccessGuard>} />
+    <Route path="/inventory/receiving" element={<Receiving />} />
     <Route path="/inventory/bulk" element={<InventoryAccessGuard><BulkInventory /></InventoryAccessGuard>} />
     <Route path="/inventory/:itemId" element={<InventoryAccessGuard><InventoryItemDetail /></InventoryAccessGuard>} />
     <Route path="/part-lookup" element={<InventoryAccessGuard title="Part lookup access required"><PartLookup /></InventoryAccessGuard>} />
@@ -75,8 +91,17 @@ export const dashboardRouteElements = (
     <Route path="/alternate-groups/:groupId" element={<InventoryAccessGuard title="Alternate groups access required"><AlternateGroupDetail /></InventoryAccessGuard>} />
     <Route path="/support" element={<DashboardSupport />} />
     {/* Audit log moved under organization settings (#1122); keep old bookmarks working. */}
-    <Route path="/audit-log" element={<Navigate to="/dashboard/organization/audit-log" replace />} />
+    <Route path="/audit-log" element={<LegacyAuditLog />} />
     <Route path="/dsr" element={<DSRCockpitPage />} />
     <Route path="/dsr/:requestId" element={<DSRCasePage />} />
+    <Route path="*" element={
+      <section className="mx-auto max-w-lg space-y-4 px-5 py-16">
+        <h1 className="text-2xl font-semibold" tabIndex={-1} data-route-heading="true">Page not found</h1>
+        <p className="text-muted-foreground">This link may be out of date. Check the address or use the link below to start again.</p>
+        <Link className="inline-flex min-h-11 items-center font-medium underline underline-offset-4" to="/dashboard">
+          {DEVICE_NAVIGATION_ENABLED ? 'Back to Home' : 'Return to dashboard'}
+        </Link>
+      </section>
+    } />
   </>
 );

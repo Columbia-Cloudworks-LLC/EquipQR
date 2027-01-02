@@ -70,7 +70,8 @@ function createCostsListQuery(mockCosts: unknown, error: { message: string } | n
   return {
     select: vi.fn().mockReturnThis(),
     eq: vi.fn().mockReturnThis(),
-    order: vi.fn().mockResolvedValue({ data: mockCosts, error }),
+    in: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(),
+        range: vi.fn().mockResolvedValue({ data: mockCosts, error }),
   };
 }
 
@@ -117,7 +118,8 @@ describe('workOrderCostsService', () => {
       const mockCostsQuery = {
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
-        order: vi.fn().mockResolvedValue({ data: [], error: null })
+        in: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(),
+        range: vi.fn().mockResolvedValue({ data: [], error: null })
       };
 
       (supabase.from as ReturnType<typeof vi.fn>).mockReturnValue(mockCostsQuery);
@@ -137,7 +139,8 @@ describe('workOrderCostsService', () => {
       const mockCostsQuery = {
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
-        order: vi.fn().mockResolvedValue({ data: [], error: null })
+        in: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(),
+        range: vi.fn().mockResolvedValue({ data: [], error: null })
       };
 
       (supabase.from as ReturnType<typeof vi.fn>)
@@ -192,7 +195,8 @@ describe('workOrderCostsService', () => {
       const mockCostsQuery = {
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
-        order: vi.fn().mockResolvedValue({ data: null, error: { message: 'Database error' } })
+        in: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(),
+        range: vi.fn().mockResolvedValue({ data: null, error: { message: 'Database error' } })
       };
 
       (supabase.from as ReturnType<typeof vi.fn>).mockReturnValue(mockCostsQuery);
@@ -224,11 +228,7 @@ describe('workOrderCostsService', () => {
         error: null
       });
 
-      const mockInsertQuery = {
-        insert: vi.fn().mockReturnThis(),
-        select: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ data: mockCreatedCost, error: null })
-      };
+      const mockInsertQuery = { upsert: vi.fn().mockResolvedValue({ error: null }) };
 
       const mockProfileQuery = {
         select: vi.fn().mockReturnThis(),
@@ -238,6 +238,7 @@ describe('workOrderCostsService', () => {
 
       (supabase.from as ReturnType<typeof vi.fn>)
         .mockReturnValueOnce(mockInsertQuery)
+        .mockReturnValueOnce(createCostSelectQuery(mockCreatedCost))
         .mockReturnValueOnce(mockProfileQuery);
 
       const result = await createWorkOrderCost(costData);
@@ -268,11 +269,7 @@ describe('workOrderCostsService', () => {
         error: null
       });
 
-      const mockInsertQuery = {
-        insert: vi.fn().mockReturnThis(),
-        select: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ data: null, error: { message: 'Insert failed' } })
-      };
+      const mockInsertQuery = { upsert: vi.fn().mockResolvedValue({ error: { message: 'Insert failed' } }) };
 
       (supabase.from as ReturnType<typeof vi.fn>).mockReturnValue(mockInsertQuery);
 
@@ -348,21 +345,13 @@ describe('workOrderCostsService', () => {
         inventory_item_id: 'inv-1'
       };
 
-      // Mock getWorkOrderCostById
-      const mockSelectQuery = {
-        select: vi.fn().mockReturnThis(),
-        eq: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ data: mockCost, error: null })
-      };
-
       const mockDeleteQuery = {
         delete: vi.fn().mockReturnThis(),
-        eq: vi.fn().mockResolvedValue({ data: null, error: null })
+        eq: vi.fn().mockReturnThis(),
+        select: vi.fn().mockReturnThis(),
+        maybeSingle: vi.fn().mockResolvedValue({ data: mockCost, error: null }),
       };
-
-      (supabase.from as ReturnType<typeof vi.fn>)
-        .mockReturnValueOnce(mockSelectQuery)
-        .mockReturnValueOnce(mockDeleteQuery);
+      vi.mocked(supabase.from).mockReturnValueOnce(mockDeleteQuery as never);
 
       const result = await deleteWorkOrderCostWithInventoryInfo('cost-1');
 
@@ -380,20 +369,13 @@ describe('workOrderCostsService', () => {
         inventory_item_id: null
       };
 
-      const mockSelectQuery = {
-        select: vi.fn().mockReturnThis(),
-        eq: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ data: mockCost, error: null })
-      };
-
       const mockDeleteQuery = {
         delete: vi.fn().mockReturnThis(),
-        eq: vi.fn().mockResolvedValue({ data: null, error: null })
+        eq: vi.fn().mockReturnThis(),
+        select: vi.fn().mockReturnThis(),
+        maybeSingle: vi.fn().mockResolvedValue({ data: mockCost, error: null }),
       };
-
-      (supabase.from as ReturnType<typeof vi.fn>)
-        .mockReturnValueOnce(mockSelectQuery)
-        .mockReturnValueOnce(mockDeleteQuery);
+      vi.mocked(supabase.from).mockReturnValueOnce(mockDeleteQuery as never);
 
       const result = await deleteWorkOrderCostWithInventoryInfo('cost-1');
 
@@ -401,13 +383,14 @@ describe('workOrderCostsService', () => {
     });
 
     it('should throw error when cost not found', async () => {
-      const mockSelectQuery = {
-        select: vi.fn().mockReturnThis(),
+      const mockCost = null;
+      const mockDeleteQuery = {
+        delete: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ data: null, error: { code: 'PGRST116' } })
+        select: vi.fn().mockReturnThis(),
+        maybeSingle: vi.fn().mockResolvedValue({ data: mockCost, error: null }),
       };
-
-      (supabase.from as ReturnType<typeof vi.fn>).mockReturnValue(mockSelectQuery);
+      vi.mocked(supabase.from).mockReturnValueOnce(mockDeleteQuery as never);
 
       await expect(deleteWorkOrderCostWithInventoryInfo('non-existent')).rejects.toThrow('Cost item not found');
     });
@@ -541,6 +524,21 @@ describe('getWorkOrderCostsByWorkOrder', () => {
 
   beforeEach(() => {
     vi.mocked(supabase.from).mockReset();
+  });
+
+  it('B4 includes the 1,001st charge in the single-ticket subtotal and refuses partial results', async () => {
+    const first = costsPage(Array.from({ length: 1000 }, (_, i) => row(String(i), 'wo-1')));
+    const second = costsPage([row('last', 'wo-1')]);
+    vi.mocked(supabase.from)
+      .mockReturnValueOnce(first as never)
+      .mockReturnValueOnce(second as never)
+      .mockReturnValueOnce(createProfilesInQuery([]) as never);
+    const costs = await getWorkOrderCosts('wo-1');
+    expect(costs.reduce((sum, cost) => sum + cost.total_price_cents, 0)).toBe(100100);
+
+    second.range.mockResolvedValueOnce({ data: null, error: new Error('Lost page two') });
+    vi.mocked(supabase.from).mockReturnValueOnce(first as never).mockReturnValueOnce(second as never);
+    await expect(getWorkOrderCosts('wo-1')).rejects.toThrow('Lost page two');
   });
 
   it('gives every work order an entry, empty when it has no costs', async () => {

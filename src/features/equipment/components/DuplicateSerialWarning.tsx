@@ -50,7 +50,7 @@ export const DuplicateSerialWarning: React.FC<DuplicateSerialWarningProps> = ({
               Serial: <span className="font-mono">{match.serial_number}</span>
             </p>
             <p>
-              Team: {match.team_name ?? 'Unassigned'} · Status: {STATUS_LABEL[match.status]}
+              Team: {match.team_name ?? 'Unassigned'}, Status: {STATUS_LABEL[match.status]}
             </p>
           </div>
           <Link

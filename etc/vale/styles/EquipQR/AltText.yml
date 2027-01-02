@@ -1,0 +1,8 @@
+extends: existence
+message: "Add descriptive alt text to the image."
+level: error
+scope: raw
+nonword: true
+tokens:
+  - '!\[\s*\]\('
+  - '<img(?![^>]*\balt="[^"]+")[^>]*>'

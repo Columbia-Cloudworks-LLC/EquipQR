@@ -15,7 +15,7 @@ describe('buildWorkOrderStatusActions', () => {
       onStatusChange: noop,
     });
 
-    expect(actions.map((action) => action.label)).toEqual(['Start Work', 'Cancel']);
+    expect(actions.map((action) => action.label)).toEqual(['Start Work', 'Cancel work order']);
     expect(actions[0]).toMatchObject({
       label: 'Start Work',
       disabled: true,
@@ -34,7 +34,7 @@ describe('buildWorkOrderStatusActions', () => {
       onStatusChange: noop,
     });
 
-    expect(actions.map((action) => action.label)).toEqual(['Start Work', 'Cancel']);
+    expect(actions.map((action) => action.label)).toEqual(['Start Work', 'Cancel work order']);
     expect(actions[0]).toMatchObject({
       label: 'Start Work',
       disabled: false,

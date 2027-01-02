@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { type BrowserContext, type Page } from '@playwright/test';
 import { test, expect } from '../user/fixtures/equipqr-test';
 import { seedWorkOrders } from '../user/shared/seed-data';
@@ -14,7 +15,7 @@ test.use({
 });
 
 test.describe('Full offline field flow @pr-evidence', () => {
-  test('offline note saves locally and syncs after reconnect', async ({
+  test('offline note and photo sync exactly once after reconnect', async ({
     gotoDashboard,
     assertHealthyShell,
     page,
@@ -35,31 +36,50 @@ test.describe('Full offline field flow @pr-evidence', () => {
       page.getByText(/offline|saved locally|you are currently offline/i).first(),
     ).toBeVisible({ timeout: 15_000 });
 
-    const noteText = `Offline field note ${Date.now()}`;
+    const stamp = Date.now();
+    const noteText = `Offline field note ${stamp}`;
+    const photoName = `field-${stamp}.png`;
+    const [picker] = await Promise.all([
+      page.waitForEvent('filechooser', { timeout: 15_000 }),
+      page.getByRole('button', { name: /^photo$/i }).first().click(),
+    ]);
+    await picker.setFiles({
+      name: photoName,
+      mimeType: 'image/png',
+      buffer: await readFile('public/images/brand/icons/EquipQR-Icon-Purple-Small.png'),
+    });
+    const editor = page.getByRole('textbox', { name: /note content/i });
+    const form = page.locator('form').filter({ has: editor });
+    await expect(form.getByRole('button', { name: 'Remove image' })).toBeVisible();
+    await editor.fill(noteText);
+    await evidenceScreenshot(page, '02-attachment-before-submit', { target: form });
+    await form.getByRole('button', { name: /^add note$/i }).click();
 
-    await page.getByRole('button', { name: /^note$/i }).first().click();
-    await page.getByRole('textbox', { name: /note content/i }).fill(noteText);
-    await page.getByRole('button', { name: /save note|post note|add note/i }).first().click();
-
-    await expect(page.getByText(noteText).first()).toBeVisible({ timeout: 15_000 });
-    await expect(
-      page.getByText(/pending sync|saved locally/i).first(),
-    ).toBeVisible({ timeout: 15_000 });
+    // A draft in the editor is not evidence of a queued or synced note.
+    const note = page.getByText(noteText, { exact: true }).and(page.locator(':not(textarea)'));
+    const pending = page.getByText(/1 item saved locally/i);
+    await expect(pending).toBeVisible({ timeout: 15_000 });
+    await expect(note).toBeVisible({ timeout: 15_000 });
 
     await evidencePause(page, 600);
-    await evidenceScreenshot(page, '02-offline-note-queued');
+    await evidenceScreenshot(page, '03-offline-note-queued');
 
     await setOffline(context, page, false);
 
-    await expect
-      .poll(async () => (await page.getByText(/items? pending sync/i).count()) === 0, {
-        timeout: 90_000,
-      })
+    await expect(page.getByText(/^synced 1 offline item$/i)).toBeVisible({ timeout: 90_000 });
+    await expect(pending).toHaveCount(0);
+    await expect(page.getByText(/items? failed to sync/i)).toHaveCount(0);
+    await page.reload();
+    await expect(note).toBeVisible({ timeout: 30_000 });
+    await expect(note).toHaveCount(1);
+    const photo = page.getByAltText(photoName, { exact: true });
+    await expect(photo).toHaveCount(1);
+    await photo.scrollIntoViewIfNeeded();
+    await expect.poll(() => photo.evaluate(image => image instanceof HTMLImageElement && image.naturalWidth > 0))
       .toBe(true);
-    await expect(page.getByText(noteText).first()).toBeVisible({ timeout: 15_000 });
 
     await evidencePause(page, 1200);
-    await evidenceScreenshot(page, '03-online-after-reconnect-sync');
+    await evidenceScreenshot(page, '04-online-after-reconnect-sync');
   });
 });
 

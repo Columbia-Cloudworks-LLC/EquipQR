@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import QRCodeIntegration from './QRCodeIntegration';
 import { TestProviders } from '@vitest-harness/utils/TestProviders';
@@ -7,10 +7,7 @@ import { benefits, content, showcases, steps } from './data/qrCodeIntegrationDat
 import { getFeatureSeoByPath } from '@/lib/featureSeoContent';
 
 const qrSeo = getFeatureSeoByPath('/features/qr-code-integration')!;
-const qrPrimaryCta = content.ctaPrimaryText;
-if (!qrPrimaryCta) {
-  throw new Error('QR feature page must define ctaPrimaryText');
-}
+const qrPrimaryCta = 'Create Free Account';
 
 // Mock the feature page components to focus on QRCodeIntegration logic
 vi.mock('@/components/landing/features/FeaturePageLayout', () => ({
@@ -19,15 +16,6 @@ vi.mock('@/components/landing/features/FeaturePageLayout', () => ({
   ),
 }));
 
-vi.mock('@/components/landing/features/FeatureHero', () => ({
-  FeatureHero: ({ title, description, ctaText }: { title: string; description: string; ctaText: string }) => (
-    <div>
-      <h1>{title}</h1>
-      <p>{description}</p>
-      <a href="/auth?tab=signup">{ctaText}</a>
-    </div>
-  ),
-}));
 
 vi.mock('@/components/landing/features/FeatureSection', () => ({
   FeatureSection: ({ 
@@ -45,29 +33,6 @@ vi.mock('@/components/landing/features/FeatureSection', () => ({
       <p>{description}</p>
       {children}
     </section>
-  ),
-}));
-
-vi.mock('@/components/landing/features/BenefitCard', () => ({
-  BenefitCard: ({ title, subtitle, description, benefits: benefitList }: {
-    title: string;
-    subtitle: string;
-    description: string;
-    benefits: string[];
-    icon?: React.ComponentType;
-    iconColor?: string;
-    benefitColor?: string;
-  }) => (
-    <div data-testid="benefit-card">
-      <h3>{title}</h3>
-      <h4>{subtitle}</h4>
-      <p>{description}</p>
-      <ul>
-        {benefitList.map((benefit, index) => (
-          <li key={index}>{benefit}</li>
-        ))}
-      </ul>
-    </div>
   ),
 }));
 
@@ -114,13 +79,15 @@ describe('QRCodeIntegration Feature Page', () => {
 
       expect(screen.getByText(qrSeo.heroTitle)).toBeInTheDocument();
       expect(screen.getByText(qrSeo.heroDescription)).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /watch tutorial/i }))
+        .toHaveAttribute('href', '/support?guide=field-work%2Fscan-equipment-qr');
       expect(screen.getByRole('heading', { level: 1, name: qrSeo.heroTitle })).toBeInTheDocument();
       expect(screen.getAllByRole('link', { name: qrPrimaryCta })).toHaveLength(2);
     });
   });
 
   describe('Benefits Section', () => {
-    it('renders all benefit cards with correct data', () => {
+    it('renders one list entry for each field task', () => {
       render(
         <TestProviders>
           <QRCodeIntegration />
@@ -131,20 +98,11 @@ describe('QRCodeIntegration Feature Page', () => {
       expect(screen.getByText(content.benefitsTitle)).toBeInTheDocument();
       expect(screen.getByText(content.benefitsDescription)).toBeInTheDocument();
 
-      // Check all benefits are rendered
-      const benefitCards = screen.getAllByTestId('benefit-card');
-      expect(benefitCards).toHaveLength(benefits.length);
-
-      // Verify each benefit's content
-      benefits.forEach((benefit) => {
-        expect(screen.getByText(benefit.title)).toBeInTheDocument();
-        expect(screen.getByText(benefit.subtitle)).toBeInTheDocument();
-        expect(screen.getByText(benefit.description)).toBeInTheDocument();
-        
-        // Check benefit list items
-        benefit.benefits.forEach((benefitItem) => {
-          expect(screen.getByText(benefitItem)).toBeInTheDocument();
-        });
+      const tasks = screen.getByRole('list', { name: content.benefitsTitle });
+      expect(within(tasks).getAllByRole('listitem')).toHaveLength(benefits.length);
+      benefits.forEach(({ title, description }) => {
+        expect(within(tasks).getByRole('heading', { name: title })).toBeInTheDocument();
+        expect(within(tasks).getByText(description)).toBeInTheDocument();
       });
     });
 
@@ -156,7 +114,7 @@ describe('QRCodeIntegration Feature Page', () => {
       );
 
       expect(screen.getByText('Scan the sticker')).toBeInTheDocument();
-      expect(screen.getByText('Every scan is logged')).toBeInTheDocument();
+      expect(screen.getByText('Check scan history')).toBeInTheDocument();
       expect(screen.getByText('Print labels')).toBeInTheDocument();
     });
   });
@@ -225,10 +183,11 @@ describe('QRCodeIntegration Feature Page', () => {
       );
 
       const screenshotBlocks = screen.getAllByTestId('screenshot-block');
-      expect(screenshotBlocks).toHaveLength(showcases.length);
+      expect(screenshotBlocks).toHaveLength(showcases.length - 1);
+      expect(screen.getByRole('button', { name: /enlarge equipment qr codes/i })).toBeInTheDocument();
 
       // Verify each screenshot's content
-      showcases.forEach((screenshot) => {
+      showcases.slice(1).forEach((screenshot) => {
         expect(screen.getByText(screenshot.title)).toBeInTheDocument();
         expect(screen.getByText(screenshot.description)).toBeInTheDocument();
       });

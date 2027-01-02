@@ -47,7 +47,43 @@
       "permanent": true
     }
   ],
+  "functions": {
+    "api/tutorial-media.ts": {
+      "includeFiles": "docs/public/walkthroughs/*/walkthrough.mp4"
+    },
+    "api/document-reader.ts": {
+      "includeFiles": "node_modules/{@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz,tesseract.js/dist/worker.min.js,tesseract.js-core/*-lstm.wasm.js,pdfjs-dist/build/pdf*.min.mjs}"
+    }
+  },
   "rewrites": [
+    {
+      "source": "/images/brand/eqr-logo/black.png",
+      "destination": "/images/brand/logos/EquipQR-Logo-Black.png"
+    },
+    {
+      "source": "/images/brand/eqr-logo/grayscale.png",
+      "destination": "/images/brand/logos/EquipQR-Logo-Grey.png"
+    },
+    {
+      "source": "/images/brand/eqr-logo/inverse.png",
+      "destination": "/images/brand/logos/EquipQR-Logo-Purple-White-Text.png"
+    },
+    {
+      "source": "/images/brand/eqr-logo/transparent.png",
+      "destination": "/images/brand/logos/EquipQR-Logo-Purple-Dark-Text.png"
+    },
+    {
+      "source": "/images/brand/logos/columbia-cloudworks-logo.png",
+      "destination": "/images/brand/logos/Columbia-Cloudworks-Logo-Large.png"
+    },
+    {
+      "source": "/tutorial-media/:clip",
+      "destination": "/api/tutorial-media?clip=:clip"
+    },
+    {
+      "source": "/document-ocr/:asset",
+      "destination": "/api/document-reader?asset=:asset"
+    },
     {
       "source": "/((?!.*\\.).*)",
       "destination": "/app-shell"

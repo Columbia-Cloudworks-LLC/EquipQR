@@ -1,4 +1,9 @@
+import { isPendingSyncItem } from '@/features/offline-queue/utils/queuedInventory';
+import { ReceiptMatches, useReceiptMatches } from '../receiving/ReceiptMatches';
+import { matchNumber, inventoryLocation } from '../utils/inventorySearch';
 import React, { useEffect, useRef } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { inventoryWindow } from '../services/inventoryService';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -96,6 +101,8 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
     toast,
   });
 
+  const changedLinks = useRef(false);
+  const changedRules = useRef(false);
   useEffect(() => {
     if (!open) {
       lastInitKeyRef.current = null;
@@ -107,6 +114,8 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
       return;
     }
     lastInitKeyRef.current = initKey;
+    changedLinks.current = false;
+    changedRules.current = false;
 
     if (editingItem) {
       form.reset({
@@ -123,7 +132,7 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
         location_country: editingItem.location_country ?? null,
         location_lat: editingItem.location_lat ?? null,
         location_lng: editingItem.location_lng ?? null,
-        default_unit_cost: editingItem.default_unit_cost
+        default_unit_cost: editingItem.default_unit_cost != null
           ? Number(editingItem.default_unit_cost)
           : null,
         compatibleEquipmentIds: [],
@@ -140,7 +149,7 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
   }, [open, editingItem?.id]);
 
   const onSubmit = async (data: InventoryItemFormData) => {
-    if (!currentOrganization) {
+    if (!currentOrganization || openingConflict) {
       return;
     }
 
@@ -151,13 +160,16 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
         // Equipment links and compatibility rules that could not be loaded
         // (no connection) show as empty here. Leave them out so the save does
         // not replace the real ones with nothing.
-        const { compatibleEquipmentIds, compatibilityRules, ...otherFields } = data;
+        const { compatibleEquipmentIds, compatibilityRules, quantity_on_hand: _quantity, ...otherFields } = data;
         await updateMutation.mutateAsync({
           organizationId: currentOrganization.id,
           itemId: editingItem.id,
-          formData: relationshipsLoaded
-            ? { ...otherFields, compatibleEquipmentIds, compatibilityRules }
-            : otherFields,
+          version: editingItem.updated_at,
+          formData: {
+            ...otherFields,
+            ...(relationshipsLoaded && changedLinks.current ? { compatibleEquipmentIds } : {}),
+            ...(relationshipsLoaded && changedRules.current ? { compatibilityRules } : {}),
+          },
         });
         createdItemId = editingItem.id;
       } else {
@@ -165,6 +177,11 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
           organizationId: currentOrganization.id,
           formData: data,
         });
+        // The queued create owns the group request. It must wait for the part.
+        if (isPendingSyncItem(createdItem)) {
+          onClose();
+          return;
+        }
         createdItemId = createdItem.id;
       }
 
@@ -207,9 +224,34 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
     }
   };
 
+  const mark = [...new Set([form.watch('sku')?.trim(), form.watch('external_id')?.trim()].filter(Boolean))].join('\n');
+  const [lookup, setLookup] = React.useState('');
+  useEffect(() => {
+    const timer = window.setTimeout(() => setLookup(mark), 300);
+    return () => window.clearTimeout(timer);
+  }, [mark]);
+  const org = currentOrganization?.id;
+  const candidates = useQuery({
+    queryKey: ['inventory-possible-duplicates', org, lookup],
+    enabled: Boolean(org && open && !editingItem && lookup && lookup === mark),
+    queryFn: async () => {
+      const results = await Promise.all(lookup.split('\n').map(search =>
+        inventoryWindow(org ?? '', { search }, { index: 1, size: 20, quick: [] })));
+      const unique = new Map(results.flatMap(result => result.rows).map(part => [part.id, part]));
+      return { rows: [...unique.values()] };
+    },
+    retry: false,
+  });
+  const lots = useReceiptMatches(open && !editingItem ? org : undefined, mark);
+  const openingConflict = !editingItem && !!lots.data?.length && Number(form.watch('quantity_on_hand')) > 0;
+  const dirty = form.formState.isDirty;
+  const requestClose = () => {
+    if (!dirty || window.confirm('Discard unsaved inventory changes?')) onClose();
+  };
   const selectedEquipmentIds = form.watch('compatibleEquipmentIds') || [];
 
   const handleEquipmentToggle = (equipmentId: string, checked: boolean) => {
+    changedLinks.current = true;
     const current = form.getValues('compatibleEquipmentIds') || [];
     if (checked) {
       form.setValue('compatibleEquipmentIds', [...current, equipmentId]);
@@ -230,7 +272,7 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
   const relationshipsAvailable = !editingItem || relationshipsLoaded;
 
   return (
-    <Dialog open={open} onOpenChange={onClose}>
+    <Dialog open={open} onOpenChange={next => { if (!next) requestClose(); }}>
       <DialogContent className="max-w-4xl max-h-[calc(100dvh-2rem)] overflow-y-auto pb-safe-bottom">
         <DialogHeader>
           <DialogTitle>
@@ -246,6 +288,30 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6 pb-safe-bottom">
             <InventoryItemFormBasicFields form={form} editingItem={editingItem} />
+            {editingItem && (
+              <a
+                className="inline-block text-sm underline"
+                href={'/dashboard/inventory/' + editingItem.id + '?adjust=stock'}
+                onClick={e => {
+                  if (dirty && !window.confirm('Discard unsaved inventory changes?')) e.preventDefault();
+                }}
+              >
+                Adjust quantity or receive stock
+              </a>
+            )}
+            {!editingItem && <ReceiptMatches result={lots} opening />}
+            {lookup && lookup === mark && !editingItem && !!candidates.data?.rows.length && (
+              <aside className="space-y-2 rounded-md border p-3 text-sm" role="status">
+                <strong>Possible matches · check before creating another part</strong>
+                {candidates.data.rows.map(part => (
+                  <a key={part.id} className="flex items-center gap-2 underline"
+                    href={'/dashboard/inventory/' + part.id} target="_blank" rel="noreferrer">
+                    {part.image_url && <img className="size-10 rounded object-cover" src={part.image_url} alt="" />}
+                    {matchNumber(part, lookup.split('\n')).label} · {part.name} · {part.sku} · {inventoryLocation(part)} · {part.quantity_on_hand} on hand
+                  </a>
+                ))}
+              </aside>
+            )}
 
             {!relationshipsAvailable ? (
               <p role="status" className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
@@ -266,7 +332,10 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
                     <FormControl>
                       <CompatibilityRulesEditor
                         rules={(field.value || []) as PartCompatibilityRuleFormData[]}
-                        onChange={field.onChange}
+                        onChange={rules => {
+                          changedRules.current = true;
+                          field.onChange(rules);
+                        }}
                         disabled={isFormDisabled}
                       />
                     </FormControl>
@@ -292,10 +361,10 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
             )}
 
             <div className="sticky bottom-0 z-10 -mx-6 flex justify-end space-x-2 border-t bg-background/95 px-6 py-3 pb-safe-bottom backdrop-blur supports-[backdrop-filter]:bg-background/90">
-              <Button type="button" variant="outline" onClick={onClose} disabled={isFormDisabled}>
+              <Button type="button" variant="outline" onClick={requestClose} disabled={isFormDisabled}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={isFormDisabled}>
+              <Button type="submit" disabled={isFormDisabled || openingConflict}>
                 {isMutating
                   ? 'Saving...'
                   : editingDataLoadError

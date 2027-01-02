@@ -106,6 +106,7 @@ describe('QR scan page actions when offline saving is switched off', () => {
 
     expect(mockUpdateHours).toHaveBeenCalledWith(
       expect.objectContaining({ equipmentId: 'eq-1', newHours: 125, updateSource: 'manual' }),
+      ORG_ID,
     );
     expect(mockCreateNote).toHaveBeenCalledTimes(1);
     expect(queued()).toHaveLength(0);

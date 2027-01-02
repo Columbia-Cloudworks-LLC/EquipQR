@@ -78,10 +78,13 @@ vi.mock('@/components/location/LiveLocationCaptureDialog', () => ({
   LiveLocationCaptureDialog: () => null,
 }));
 
+const createPart = vi.fn().mockResolvedValue({ id: 'new-item-1' });
+const createGroup = vi.fn().mockResolvedValue({ id: 'alt-group-1' });
+
 // Mock inventory mutation hooks
 vi.mock('@/features/inventory/hooks/useInventory', () => ({
   useCreateInventoryItem: vi.fn(() => ({
-    mutateAsync: vi.fn().mockResolvedValue({ id: 'new-item-1' }),
+    mutateAsync: createPart,
     isPending: false
   })),
   useUpdateInventoryItem: vi.fn(() => ({
@@ -96,7 +99,7 @@ vi.mock('@/features/inventory/hooks/useInventory', () => ({
 vi.mock('@/features/inventory/hooks/useAlternateGroups', () => ({
   useAlternateGroups: vi.fn(() => ({ data: [] })),
   useCreateAlternateGroup: vi.fn(() => ({
-    mutateAsync: vi.fn().mockResolvedValue({ id: 'alt-group-1' }),
+    mutateAsync: createGroup,
     isPending: false
   })),
   useAddInventoryItemToGroup: vi.fn(() => ({
@@ -177,6 +180,33 @@ describe('InventoryItemForm', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('Storage Address')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /use my current location/i })).toBeInTheDocument();
+  });
+
+  it('lets users clear starting stock and replace the threshold without restoring defaults', () => {
+    render(<InventoryItemForm open onClose={vi.fn()} editingItem={null} />);
+    for (const label of [/quantity on hand/i, /low stock threshold/i]) {
+      const input = screen.getByLabelText(label);
+      fireEvent.change(input, { target: { value: '' } });
+      expect(input).toHaveDisplayValue('');
+      fireEvent.change(input, { target: { value: '12' } });
+      expect(input).toHaveDisplayValue('12');
+    }
+  });
+
+  it('does not submit a second group request for a part already queued offline', async () => {
+    const close = vi.fn();
+    createPart.mockResolvedValueOnce({ id: 'new-item-1', _isPendingSync: true });
+    render(<InventoryItemForm open onClose={close} editingItem={null} />);
+    fireEvent.change(screen.getByLabelText(/^name/i), { target: { value: 'Oil filter' } });
+    fireEvent.click(screen.getByRole('button', { name: /alternate parts group/i }));
+    fireEvent.click(screen.getByRole('radio', { name: /create new group/i }));
+    fireEvent.change(screen.getByLabelText(/new group name/i), { target: { value: 'Filters' } });
+    fireEvent.click(screen.getByRole('button', { name: /^create item$/i }));
+    await waitFor(() => expect(close).toHaveBeenCalled());
+    expect(createPart).toHaveBeenCalledWith(expect.objectContaining({
+      formData: expect.objectContaining({ alternateGroupMode: 'new', newAlternateGroupName: 'Filters' }),
+    }));
+    expect(createGroup).not.toHaveBeenCalled();
   });
 
   it('includes structured storage address fields in submitted form data', async () => {
@@ -285,9 +315,12 @@ describe('InventoryItemForm editing an item whose compatibility data could not b
     render(<InventoryItemForm open onClose={vi.fn()} editingItem={item} />);
     const save = await screen.findByRole('button', { name: /^update item$/i });
     await waitFor(() => expect(save).toBeEnabled());
+    expect(screen.getByLabelText(/quantity on hand/i)).toHaveAttribute('readonly');
+    expect(screen.getByRole('link',{name:'Adjust quantity or receive stock'})).toHaveAttribute('href','/dashboard/inventory/item-1?adjust=stock');
     fireEvent.change(screen.getByLabelText(/^name/i), { target: { value: 'Air filter (cab)' } });
     fireEvent.click(save);
     await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+    expect(mutateAsync.mock.calls[0][0].formData).not.toHaveProperty('quantity_on_hand');
     return mutateAsync.mock.calls[0][0].formData;
   }
 
@@ -318,18 +351,19 @@ describe('InventoryItemForm editing an item whose compatibility data could not b
     expect(formData).not.toHaveProperty('compatibilityRules');
   });
 
-  it('saves them as loaded when they could be read', async () => {
+  it('leaves loaded relationships untouched and preserves a zero cost on rename', async () => {
     await answerRelationshipQueriesWith({
       data: [{ equipment_id: '11111111-1111-4111-8111-111111111111', manufacturer: 'Caterpillar', model: '320' }],
       error: null,
     });
 
-    const formData = await saveWithNewName();
+    const formData = await saveWithNewName({ ...editingItem, default_unit_cost: 0 });
 
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add Rule' })).toBeInTheDocument();
-    expect(formData.compatibleEquipmentIds).toEqual(['11111111-1111-4111-8111-111111111111']);
-    expect(formData.compatibilityRules).toHaveLength(1);
+    expect(formData).not.toHaveProperty('compatibleEquipmentIds');
+    expect(formData).not.toHaveProperty('compatibilityRules');
+    expect(formData.default_unit_cost).toBe(0);
   });
 });
 

@@ -8,71 +8,47 @@ import { useLocation } from 'react-router-dom';
  * Skips announcements for hash-only navigations on `/` (same-page section jumps).
  */
 export const RouteAnnouncer: FC = () => {
-  const location = useLocation();
-  const prevRef = useRef<{ pathname: string; search: string; hash: string } | null>(null);
+  const { pathname, hash } = useLocation();
+  const previousPath = useRef(pathname);
   const regionRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const { pathname, search, hash } = location;
-    const prev = prevRef.current;
-
-    if (!prev) {
-      prevRef.current = { pathname, search, hash };
-      return;
-    }
-
-    const pathnameChanged = prev.pathname !== pathname;
-    const searchChanged = prev.search !== search;
-    const hashChanged = prev.hash !== hash;
-
-    const hashOnlyOnHome =
-      pathname === '/' &&
-      prev.pathname === '/' &&
-      !pathnameChanged &&
-      !searchChanged &&
-      hashChanged;
-
-    if (hashOnlyOnHome) {
-      prevRef.current = { pathname, search, hash };
-      return;
-    }
-
-    if (!pathnameChanged && !searchChanged && !hashChanged) {
-      prevRef.current = { pathname, search, hash };
-      return;
-    }
-
-    if (!pathnameChanged) {
-      prevRef.current = { pathname, search, hash };
-      return;
-    }
-
-    prevRef.current = { pathname, search, hash };
-
-    const stripEquipQrSuffix = (t: string): string => {
-      const suffix = ' | EquipQR';
-      return t.endsWith(suffix) ? t.slice(0, -suffix.length).trim() : t.trim();
-    };
-
-    const message = `Navigated to ${stripEquipQrSuffix(document.title) || pathname}`;
+    if (previousPath.current === pathname) return;
+    previousPath.current = pathname;
 
     const region = regionRef.current;
-    if (region) {
-      region.textContent = '';
-      requestAnimationFrame(() => {
-        region.textContent = message;
-      });
-    }
+    if (!region) return;
+    region.textContent = '';
+    let frame: number;
 
-    requestAnimationFrame(() => {
+    // The lazy route owns the new title and the section receiving focus.
+    const announce = () => {
+      const title = document.title.replace(/ \| EquipQR$/, '').trim();
+      region.textContent = `Navigated to ${title || pathname}`;
+      if (hash) return;
       const heading = document.querySelector<HTMLElement>('[data-route-heading="true"]');
-      if (heading) {
-        heading.focus({ preventScroll: true });
-      } else {
-        document.getElementById('main-content')?.focus({ preventScroll: true });
-      }
+      const main = document.getElementById('main-content');
+      const target = heading ?? main?.querySelector('h1');
+      if (target && !target.hasAttribute('tabindex')) target.tabIndex = -1;
+      (target ?? main)?.focus({ preventScroll: true });
+    };
+
+    const pending = document.querySelector('[data-route-loading]');
+    if (!pending) {
+      frame = requestAnimationFrame(announce);
+      return () => cancelAnimationFrame(frame);
+    }
+    const observer = new MutationObserver(() => {
+      if (document.querySelector('[data-route-loading]')) return;
+      observer.disconnect();
+      frame = requestAnimationFrame(announce);
     });
-  }, [location]);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [pathname, hash]);
 
   return (
     <div

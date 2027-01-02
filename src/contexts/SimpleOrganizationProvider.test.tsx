@@ -1,5 +1,5 @@
 import React from 'react';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SimpleOrganizationProvider } from '@/contexts/SimpleOrganizationProvider';
@@ -59,8 +59,18 @@ vi.mock('@/utils/logger', () => ({
   },
 }));
 
+const size = vi.hoisted(() => ({
+  read: vi.fn(), notify: () => {}, removeChannel: vi.fn(),
+}));
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
+    channel: () => ({
+      on: (_type: string, _filter: object, callback: () => void) => {
+        size.notify = callback;
+        return { subscribe: () => ({}) };
+      },
+    }),
+    removeChannel: size.removeChannel,
     from: vi.fn((table: string) => {
       if (table === 'organization_members') {
         return {
@@ -75,6 +85,7 @@ vi.mock('@/integrations/supabase/client', () => ({
       if (table === 'organizations') {
         return {
           select: vi.fn().mockReturnValue({
+            eq: () => ({ single: size.read }),
             in: vi.fn().mockResolvedValue({ data: [], error: null }),
           }),
         };
@@ -123,7 +134,26 @@ describe('SimpleOrganizationProvider syncWithSession', () => {
       version: 1,
     };
     mockSession.isLoading = false;
+    size.read.mockResolvedValue({ data: { member_count: 1 }, error: null });
     vi.clearAllMocks();
+  });
+
+  it('follows active membership across an invitation, acceptance and departure without signing out', async () => {
+    mockSession.sessionData.organizations = [sessionOrg];
+    const { result, unmount } = renderHook(() => useSimpleOrganization(), { wrapper: createWrapper() });
+    await waitFor(() => expect(size.read).toHaveBeenCalledOnce());
+    expect(result.current.currentOrganization?.memberCount).toBe(1);
+    act(() => size.notify());
+    await waitFor(() => expect(size.read).toHaveBeenCalledTimes(2));
+    expect(result.current.currentOrganization?.memberCount).toBe(1);
+    for (const member_count of [2, 1]) {
+      size.read.mockResolvedValue({ data: { member_count }, error: null });
+      act(() => size.notify());
+      await waitFor(() => expect(result.current.currentOrganization?.memberCount).toBe(member_count));
+    }
+    expect(result.current.currentOrganization?.id).toBe(sessionOrg.id);
+    unmount();
+    expect(size.removeChannel).toHaveBeenCalledOnce();
   });
 
   it('does not rerender-loop when session org mismatches but organizations are still empty', async () => {

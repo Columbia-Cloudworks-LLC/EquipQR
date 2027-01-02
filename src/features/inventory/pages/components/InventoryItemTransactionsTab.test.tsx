@@ -29,6 +29,7 @@ describe('InventoryItemTransactionsTab', () => {
       user_id: 'user-1',
       user_name: null,
       work_order_id: null,
+      paper_source: null,
       notes: null,
       created_at: UTC_CROSS_CALENDAR,
       userName: 'Tester',

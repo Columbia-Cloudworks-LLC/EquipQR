@@ -50,16 +50,20 @@ export function matchesQuickFilter(
   }
 }
 
+const stockFilters = new Set<InventoryQuickFilterKey>(['low-stock', 'out-of-stock', 'negative-stock']);
+
 export function applyQuickFilters(
   rows: InventoryTableRowViewModel[],
   activeQuickFilters: InventoryQuickFilterKey[],
   recentlyAdjustedIds: Set<string>,
 ): InventoryTableRowViewModel[] {
   if (activeQuickFilters.length === 0) return rows;
-  return rows.filter((row) =>
-    activeQuickFilters.every((filter) =>
-      matchesQuickFilter(row, filter, recentlyAdjustedIds),
-    ),
+  // An item has one stock tier. Combine selected tiers, then require every other filter.
+  const tiers = activeQuickFilters.filter(filter => stockFilters.has(filter));
+  const others = activeQuickFilters.filter(filter => !stockFilters.has(filter));
+  return rows.filter(row =>
+    (!tiers.length || tiers.some(filter => matchesQuickFilter(row, filter, recentlyAdjustedIds))) &&
+    others.every(filter => matchesQuickFilter(row, filter, recentlyAdjustedIds)),
   );
 }
 

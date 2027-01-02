@@ -1,3 +1,5 @@
+import { refreshStockViews } from '@/features/inventory/utils/refreshPartViews';
+import { isDashboardQuery } from '@/lib/queryKeys/dashboard';
 import type { QueryClient } from '@tanstack/react-query';
 import { workOrders, organization, equipment, preventiveMaintenance } from '@/lib/queryKeys';
 import type { OfflineQueueItem } from './offlineQueueService';
@@ -32,6 +34,7 @@ function hasPmItems(items: OfflineQueueItem[]): boolean {
       i.type === 'pm_init' ||
       i.type === 'pm_update' ||
       i.type === 'pm_delete' ||
+      (i.type === 'work_order_update' && i.payload.inspection) ||
       (i.type === 'work_order_create' && i.payload.hasPM),
   );
 }
@@ -51,6 +54,7 @@ export function invalidateOfflineSyncQueries(queryClient: QueryClient, items: Of
       queryClient.invalidateQueries({ queryKey: ['workOrders', orgId] });
       queryClient.invalidateQueries({ queryKey: ['work-orders-filtered-optimized', orgId] });
       queryClient.invalidateQueries({ queryKey: ['team-based-work-orders', orgId] });
+      queryClient.invalidateQueries({ queryKey: ['equipment-work-orders', orgId] });
       queryClient.invalidateQueries({ queryKey: ['work-order-notes-with-images'] });
       queryClient.invalidateQueries({ queryKey: ['work-order-images'] });
     }
@@ -73,11 +77,10 @@ export function invalidateOfflineSyncQueries(queryClient: QueryClient, items: Of
       queryClient.invalidateQueries({ queryKey: ['work-order-costs-subtotal'] });
     }
     if (items.some(i => INVENTORY_ITEM_TYPES.has(i.type))) {
-      queryClient.invalidateQueries({ queryKey: ['inventory', orgId] });
-      queryClient.invalidateQueries({ queryKey: ['inventory-item', orgId] });
-      queryClient.invalidateQueries({ queryKey: ['inventory-transactions', orgId] });
+      refreshStockViews(queryClient, orgId);
     }
     queryClient.invalidateQueries({ queryKey: organization(orgId).dashboardStats() });
     queryClient.invalidateQueries({ queryKey: ['dashboardStats', orgId] });
+    queryClient.invalidateQueries({ predicate: ({ queryKey }) => isDashboardQuery(queryKey, orgId) });
   }
 }

@@ -28,12 +28,14 @@ const inventoryHookMocks = useInventoryModule as typeof useInventoryModule & {
 };
 
 const mockNavigate = vi.fn();
+const query = vi.hoisted(() => ({ value: '' }));
 
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom');
   return {
     ...actual,
     useNavigate: () => mockNavigate,
+    useSearchParams: () => [new URLSearchParams(query.value), vi.fn()],
   };
 });
 
@@ -193,20 +195,57 @@ describe('InventoryList — mobile', () => {
     } as unknown as ReturnType<typeof useInventoryModule.useInventoryItems>));
   });
 
+  it('keeps a create deep link closed for a consumer', () => {
+    vi.mocked(usePermissionsModule.usePermissions, { partial: true }).mockReturnValue({
+      canManageInventory: () => false,
+      canManagePartsManagers: () => false,
+    });
+    query.value = 'create=true';
+    try {
+      renderUntilCatalogVisible();
+      expect(screen.queryByTestId('inventory-item-form')).toBeNull();
+    } finally {
+      query.value = '';
+    }
+  });
+
+  it('makes quick filters reachable from an unfiltered mobile list', async () => {
+    renderUntilCatalogVisible();
+    fireEvent.click(screen.getByRole('button', { name: /open filters/i }));
+    const chip = await screen.findByRole('button', { name: /^out of stock,/i });
+    fireEvent.click(chip);
+    expect(chip).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('renders mobile search, personalization, and filter controls', () => {
     renderUntilCatalogVisible();
 
     const search = screen.getByRole('textbox', { name: /search inventory by name, sku, or id/i });
-    expect(search).toHaveAttribute('placeholder', 'Search by name, SKU, or ID…');
+    expect(search).toHaveAttribute('placeholder', 'Name, SKU or ID');
     expect(screen.getByRole('button', { name: /open personalization/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /open filters/i })).toBeInTheDocument();
+  });
+
+  it('counts only drawer filters and keeps the mobile search when those filters are cleared', () => {
+    renderUntilCatalogVisible();
+    const search = screen.getByRole('textbox', { name: /search inventory by name, sku, or id/i });
+    fireEvent.change(search, { target: { value: 'Part' } });
+    const trigger = screen.getByRole('button', { name: 'Open filters' });
+    fireEvent.click(trigger);
+    const clear = screen.getByRole('button', { name: /clear all filters/i });
+    expect(clear).toBeDisabled();
+    fireEvent.click(screen.getByRole('switch', { name: /low stock including zero/i }));
+    expect(trigger).toHaveAttribute('aria-label', 'Open filters, 1 active');
+    fireEvent.click(clear);
+    expect(trigger).toHaveAttribute('aria-label', 'Open filters');
+    expect(search).toHaveValue('Part');
   });
 
   it('toggles low stock filter from the filter sheet', async () => {
     renderUntilCatalogVisible();
 
     fireEvent.click(screen.getByRole('button', { name: /open filters/i }));
-    fireEvent.click(screen.getByRole('switch', { name: /low stock only/i }));
+    fireEvent.click(screen.getByRole('switch', { name: /low stock including zero/i }));
 
     await waitFor(() => {
       expect(screen.queryByText('Healthy Part')).not.toBeInTheDocument();
@@ -260,6 +299,26 @@ describe('InventoryList — mobile', () => {
 });
 
 describe('InventoryList — desktop table', () => {
+  it('shows a retry in place of zero totals when metadata fails', () => {
+    const retry = vi.fn();
+    vi.mocked(useInventoryModule.useInventoryListMetadata, { partial: true })
+      .mockReturnValue({ isError: true, refetch: retry });
+    renderUntilCatalogVisible();
+    expect(screen.queryByLabelText('Inventory health summary')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(retry).toHaveBeenCalled();
+  });
+
+  it('keeps desktop quick filters visible and removable on a phone', () => {
+    const { rerender } = render(<InventoryList />);
+    fireEvent.click(screen.getByRole('button', { name: /^out of stock,/i }));
+    vi.mocked(useIsMobile).mockReturnValue(true);
+    rerender(<InventoryList />);
+    expect(screen.getByRole('button', { name: /^out of stock,/i })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: /clear quick filters/i }));
+    expect(screen.getByText('Healthy Part')).toBeInTheDocument();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(usePermissionsModule.usePermissions).mockImplementation(() => ({
@@ -307,10 +366,10 @@ describe('InventoryList — desktop table', () => {
     renderUntilCatalogVisible();
 
     const addButton = screen.getByRole('button', { name: /add item/i });
-    await openMenuItem(addButton, /add single item/i);
+    await openMenuItem(addButton, /add one part/i);
     expect(screen.getByTestId('inventory-item-form')).toBeInTheDocument();
 
-    await openMenuItem(addButton, /bulk add \/ edit/i);
+    await openMenuItem(addButton, /bulk edit existing items/i);
     expect(mockNavigate).toHaveBeenCalledWith('/dashboard/inventory/bulk');
   });
 

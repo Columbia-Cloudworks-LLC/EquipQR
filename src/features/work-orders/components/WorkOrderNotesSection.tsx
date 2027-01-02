@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { MessageSquare } from 'lucide-react';
 import { WorkOrderNoteTimelineEntry } from '@/features/work-orders/components/WorkOrderNoteTimelineEntry';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -45,8 +45,10 @@ import { createNoteMutationHandlers } from '@/components/common/noteMutationHand
 
 interface WorkOrderNotesSectionProps {
   workOrderId: string;
+  workOrderTitle: string;
   workOrderTeamId?: string;
   canAddNotes: boolean;
+  readOnly: boolean;
   composerLockMessage?: string;
   showPrivateNotes: boolean;
   /** Hide labor hours on notes from customer-facing roles (requestor/viewer) */
@@ -65,8 +67,10 @@ interface WorkOrderNotesSectionProps {
 
 const WorkOrderNotesSection: React.FC<WorkOrderNotesSectionProps> = ({
   workOrderId,
+  workOrderTitle,
   workOrderTeamId,
   canAddNotes,
+  readOnly,
   composerLockMessage,
   showPrivateNotes,
   showLaborHours = false,
@@ -77,7 +81,6 @@ const WorkOrderNotesSection: React.FC<WorkOrderNotesSectionProps> = ({
   openFormTrigger,
   openCaptureTrigger,
 }) => {
-  const offlinePhotoMessage = 'Photos need a connection. Text notes can still be saved offline.';
   const { formatDate } = useFormatTimestamp();
   const { user } = useAuth();
   const { currentOrganization } = useOrganization();
@@ -104,9 +107,7 @@ const WorkOrderNotesSection: React.FC<WorkOrderNotesSectionProps> = ({
   }, [openCaptureTrigger]);
   const [noteContent, setNoteContent] = useState('');
   const { attachedImages, handleImagesAdd, handleImageRemove, clearAttachedImages } =
-    useAttachedNoteImages({
-      onAddWhileOffline: () => toast.error(offlinePhotoMessage),
-    });
+    useAttachedNoteImages({ allowOffline: true });
 
   // Fetch notes with images
   const { data: serverNotes = [], isLoading } = useQuery({
@@ -118,7 +119,7 @@ const WorkOrderNotesSection: React.FC<WorkOrderNotesSectionProps> = ({
   // Merge server notes with any pending offline note items
   const notes = useOfflineMergedNotes(serverNotes, 'work_order', workOrderId);
 
-  // Create note mutation — supports offline (text only; images when online)
+  // The offline service stages attachments before clearing the form.
   const createNoteMutation = useMutation({
     mutationFn: (input: NoteCreateMutationInput) =>
       runOfflineAwareNoteCreate<unknown>({
@@ -153,7 +154,7 @@ const WorkOrderNotesSection: React.FC<WorkOrderNotesSectionProps> = ({
       }),
     ...createNoteCreateMutationCallbacks({
       onQueuedOffline: (hadImages) => {
-        showQueuedNoteCreateToasts(hadImages, { photoWarningMessage: offlinePhotoMessage });
+        showQueuedNoteCreateToasts(hadImages);
         offlineCtx?.refresh();
       },
       onOnlineSuccess: () => {
@@ -180,23 +181,13 @@ const WorkOrderNotesSection: React.FC<WorkOrderNotesSectionProps> = ({
       });
     }
     
-    let submitData = data;
-    if (!navigator.onLine && data.images.length > 0) {
-      toast.error(offlinePhotoMessage);
-      clearAttachedImages();
-      if (!data.content.trim()) {
-        return;
-      }
-      submitData = { ...data, images: [] };
-    }
-
     const userName = user?.email?.split('@')[0] || 'User';
-    const finalContent = resolveNoteContentFromSubmit(submitData, userName, 'filenames');
-    if (import.meta.env.DEV && finalContent && !submitData.content.trim() && submitData.images.length > 0) {
+    const finalContent = resolveNoteContentFromSubmit(data, userName, 'filenames');
+    if (import.meta.env.DEV && finalContent && !data.content.trim() && data.images.length > 0) {
       logger.debug('Auto-generated note content', { finalContent });
     }
     
-    if (!finalContent && submitData.images.length === 0) {
+    if (!finalContent && data.images.length === 0) {
       if (import.meta.env.DEV) {
         logger.debug('No content or images provided for note creation');
       }
@@ -208,9 +199,9 @@ const WorkOrderNotesSection: React.FC<WorkOrderNotesSectionProps> = ({
       await createNoteMutation.mutateAsync({
         content: finalContent,
         hoursWorked: 0,
-        isPrivate: showPrivateNotes ? (submitData.isPrivate || false) : false,
-        images: submitData.images,
-        machineHours: submitData.machineHours
+        isPrivate: showPrivateNotes ? (data.isPrivate || false) : false,
+        images: data.images,
+        machineHours: data.machineHours
       });
       
       if (import.meta.env.DEV) {
@@ -240,19 +231,23 @@ const WorkOrderNotesSection: React.FC<WorkOrderNotesSectionProps> = ({
     queryClient.invalidateQueries({ queryKey: workOrderMetrics.imageCount(workOrderId) });
   };
 
+  const resolvePermissions = (note: WorkOrderNoteListItem) =>
+    readOnly
+      ? { canEdit: false, canDelete: false, canToggleVisibility: false, canManageImages: false }
+      : resolveNoteActionPermissions({
+          note,
+          currentUserId: user?.id,
+          isOrgAdmin,
+          isTeamManager,
+          isViewerOrRequestor,
+          editWindowHours,
+        });
+
   const { handleEditNote, handleDeleteNote, handleToggleVisibility } = createNoteMutationHandlers<WorkOrderNoteListItem>({
     organizationId: currentOrganization?.id,
     setMutatingNoteId,
     invalidateNotes,
-    resolvePermissions: (note) =>
-      resolveNoteActionPermissions({
-        note,
-        currentUserId: user?.id,
-        isOrgAdmin,
-        isTeamManager,
-        isViewerOrRequestor,
-        editWindowHours,
-      }),
+    resolvePermissions,
     updateNote: (note, updates) =>
       updateWorkOrderNote(currentOrganization!.id, workOrderId, note.id, updates),
     deleteNote: (note) => deleteWorkOrderNote(currentOrganization!.id, workOrderId, note.id),
@@ -264,17 +259,18 @@ const WorkOrderNotesSection: React.FC<WorkOrderNotesSectionProps> = ({
   });
 
   const userDisplayName = user?.user_metadata?.name || user?.email?.split('@')[0] || 'User';
-  const showTimestampEditor = isHistorical && canEditNoteTimestamps;
+  const showTimestampEditor = !readOnly && isHistorical && canEditNoteTimestamps;
 
   if (isLoading) {
-    return <NotesLoadingSkeleton cardClassName="shadow-elevation-2" />;
+    return <NotesLoadingSkeleton />;
   }
 
   return (
     <div className="space-y-6 overflow-x-hidden" data-clarity-mask="true">
       {/* Add Note Form - Always show if no notes exist or explicitly requested */}
       <NotesTabAddNoteSection
-        noteCount={visibleNotes.length}
+        subject={workOrderTitle}
+        noteCount={baseVisibleNotes.length}
         showForm={showForm}
         canAddNotes={canAddNotes}
         lockedMessage={composerLockMessage}
@@ -294,14 +290,13 @@ const WorkOrderNotesSection: React.FC<WorkOrderNotesSectionProps> = ({
         disabled={createNoteMutation.isPending}
         isSubmitting={createNoteMutation.isPending}
         userDisplayName={userDisplayName}
-        cardClassName="shadow-elevation-2"
         requestAttachTrigger={attachRequestId}
         hideInlineAddButton={hideInlineAddButton}
       />
 
       {/* Empty State - Show when no notes, no form, and user cannot add notes */}
-      {visibleNotes.length === 0 && !showForm && !canAddNotes && (
-        <Card className="shadow-elevation-2">
+      {baseVisibleNotes.length === 0 && !showForm && !canAddNotes && !composerLockMessage && (
+        <Card>
           <CardContent className="p-6">
             <div className="text-center text-muted-foreground">
               <MessageSquare className="h-12 w-12 mx-auto mb-3 opacity-50" />
@@ -311,56 +306,54 @@ const WorkOrderNotesSection: React.FC<WorkOrderNotesSectionProps> = ({
         </Card>
       )}
 
-      {/* Notes List - Only show when there are notes */}
-      {visibleNotes.length > 0 && (
-        <Card className="shadow-elevation-2">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <MessageSquare className="h-5 w-5" />
-              Notes & Updates
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {baseVisibleNotes.length > 0 ? (
-              <div className="mb-4 flex justify-end">
-                <NotesVisibilityFilter value={visibilityFilter} onChange={setVisibilityFilter} />
-              </div>
-            ) : null}
-            <NoteCardList
-              notes={visibleNotes}
-              formatDate={formatDate}
-              currentUserId={user?.id}
-              isOrgAdmin={isOrgAdmin}
-              isTeamManager={isTeamManager}
-              isViewerOrRequestor={isViewerOrRequestor}
-              editWindowHours={editWindowHours}
-              mutatingNoteId={mutatingNoteId}
-              onEdit={handleEditNote}
-              onDelete={handleDeleteNote}
-              onToggleVisibility={handleToggleVisibility}
-              showLaborHours={showLaborHours}
-              metaClassName="text-[13px] text-muted-foreground"
-              contentClassName="prose prose-sm max-w-none dark:prose-invert"
-              contentTextClassName="whitespace-pre-wrap text-[15px] text-foreground/90 leading-relaxed"
-              renderNote={(note, card) =>
-                showTimestampEditor ? (
-                  <WorkOrderNoteTimelineEntry
-                    key={note.id}
-                    note={note}
-                    workOrderId={workOrderId}
-                    formatDate={formatDate}
-                    canEditTimestamp
-                    metaClassName="text-[13px] text-muted-foreground"
-                    contentClassName="prose prose-sm max-w-none dark:prose-invert"
-                    contentTextClassName="whitespace-pre-wrap text-[15px] text-foreground/90 leading-relaxed"
-                  />
-                ) : (
-                  card
-                )
-              }
-            />
-          </CardContent>
-        </Card>
+      {/* Keep the filter available when the selected visibility has no matches. */}
+      {baseVisibleNotes.length > 0 && (
+        <section>
+          <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold">
+            <MessageSquare className="h-5 w-5" />
+            Notes &amp; Updates
+          </h2>
+          <NotesVisibilityFilter
+            className="mb-4"
+            value={visibilityFilter}
+            onChange={setVisibilityFilter}
+            noMatches={visibleNotes.length === 0}
+          />
+          <NoteCardList
+            notes={visibleNotes}
+            resolvePermissions={resolvePermissions}
+            formatDate={formatDate}
+            currentUserId={user?.id}
+            isOrgAdmin={isOrgAdmin}
+            isTeamManager={isTeamManager}
+            isViewerOrRequestor={isViewerOrRequestor}
+            editWindowHours={editWindowHours}
+            mutatingNoteId={mutatingNoteId}
+            onEdit={handleEditNote}
+            onDelete={handleDeleteNote}
+            onToggleVisibility={handleToggleVisibility}
+            showLaborHours={showLaborHours}
+            metaClassName="text-[13px] text-muted-foreground"
+            contentClassName="prose prose-sm max-w-none dark:prose-invert"
+            contentTextClassName="whitespace-pre-wrap text-[15px] text-foreground/90 leading-relaxed"
+            renderNote={(note, card) =>
+              showTimestampEditor ? (
+                <WorkOrderNoteTimelineEntry
+                  key={note.id}
+                  note={note}
+                  workOrderId={workOrderId}
+                  formatDate={formatDate}
+                  canEditTimestamp
+                  metaClassName="text-[13px] text-muted-foreground"
+                  contentClassName="prose prose-sm max-w-none dark:prose-invert"
+                  contentTextClassName="whitespace-pre-wrap text-[15px] text-foreground/90 leading-relaxed"
+                />
+              ) : (
+                card
+              )
+            }
+          />
+        </section>
       )}
     </div>
   );

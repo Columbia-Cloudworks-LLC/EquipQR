@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { EquipmentService } from '@/features/equipment/services/EquipmentService';
 import { pmChecklistTemplatesService } from '@/features/pm-templates/services/pmChecklistTemplatesService';
 import { equipment as equipmentKeys, queryKeys } from '@/lib/queryKeys';
@@ -199,14 +199,10 @@ export async function downloadEquipmentForOffline(
   scope: DownloadScope,
   isStillWanted: () => boolean = () => true,
 ): Promise<boolean> {
-  const [summaries, records, templates, pickerSummaries] = await Promise.all([
+  const [summaries, records, templates] = await Promise.all([
     EquipmentService.getSummaries(organizationId, scope),
     EquipmentService.getAllFullRecords(organizationId, scope),
     pmChecklistTemplatesService.listTemplates(organizationId).catch(() => null),
-    // The work order form and other pickers ask for the list without a team
-    // scope, which is a different cache entry. For an admin it is the same
-    // rows, so only other roles need the extra request.
-    scope.isOrgAdmin ? null : EquipmentService.getSummaries(organizationId),
   ]);
 
   if (!isStillWanted()) return false;
@@ -216,11 +212,6 @@ export async function downloadEquipmentForOffline(
       ['equipment', organizationId, 'summaries', scope.userTeamIds, scope.isOrgAdmin],
       summaries.data,
     );
-  }
-
-  const pickerRows = scope.isOrgAdmin ? summaries.data : pickerSummaries?.data;
-  if (pickerRows) {
-    queryClient.setQueryData(['equipment', organizationId, 'summaries', undefined, undefined], pickerRows);
   }
 
   if (records.success && records.data) {
@@ -239,7 +230,7 @@ export async function downloadEquipmentForOffline(
     queryClient.setQueryData(queryKeys.pmTemplates.list(organizationId), templates);
   }
 
-  return Boolean(summaries.success && records.success && templates && pickerRows);
+  return Boolean(summaries.success && records.success && templates && summaries.data);
 }
 
 /** Wait this long before trying again after a download that did not finish. */
@@ -270,6 +261,27 @@ export function useOfflineEquipmentDownload(
   // Team ids arrive as a new array on every render; key the effect on their
   // content. Their order is kept: it is part of the equipment list's cache key.
   const teamIdsKey = options.userTeamIds ? options.userTeamIds.join(',') : null;
+  // Pinned manuals have a separate seven-day lifetime. Refresh them on
+  // reconnect and focus even if the six-hour equipment download is still fresh.
+  useQuery({
+    queryKey: ['pinned-manuals', userId, organizationId, isOrgAdmin, teamIdsKey],
+    enabled: enabled && isOnline && !!userId && !!organizationId,
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+    refetchOnReconnect: true,
+    refetchOnWindowFocus: true,
+    refetchInterval: 5 * 60 * 1000,
+    queryFn: async ({ signal }) => {
+      if (!userId || !organizationId) return null;
+      const { refreshPinnedPdfs } = await import('@/features/equipment/manuals/offlineManuals');
+      const teamScope = teamAccessQueryScope(isOrgAdmin, options.userTeamIds);
+      const known = queryClient.getQueryData<{ id: string }[]>(offlineSavedKeys.equipmentList(organizationId, teamScope));
+      await refreshPinnedPdfs(userId, organizationId, known ?? [], signal);
+      return null;
+    },
+  });
+
   const [retry, setRetry] = useState(0);
   const [refreshCheck, setRefreshCheck] = useState(0);
   // Signal drops and session refreshes preserve progress. An explicit

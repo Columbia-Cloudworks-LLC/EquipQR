@@ -30,9 +30,9 @@ interface CookieConsentContextValue {
   decision: CookieConsentDecision | null;
   needsConsent: boolean;
   canUsePreferences: boolean;
-  /** Opt-in analytics (Google Analytics 4) and session replay (Microsoft Clarity) decision. */
+  /** Opt-in decision for analytics, performance and session replay. */
   telemetryDecision: TelemetryConsentDecision | null;
-  /** True when a Clarity project id or GA4 measurement id is configured for this build. */
+  /** True when an optional telemetry provider is configured. */
   telemetryAvailable: boolean;
   canUseTelemetry: boolean;
   /** Banner "Accept" / "Accept All": preferences + telemetry (when available). */
@@ -53,6 +53,9 @@ export const CookieConsentProvider: React.FC<{ children: React.ReactNode }> = ({
     () => getTelemetryConsentDecision(),
   );
   const telemetryAvailable = isTelemetryAvailable();
+  // Never treat a failed write as consent, or trap the visitor behind the banner.
+  const [dismissed, setDismissed] = useState(false);
+  const [telemetryBlocked, setTelemetryBlocked] = useState(false);
 
   useEffect(() => {
     const syncFromStorage = () => {
@@ -84,50 +87,40 @@ export const CookieConsentProvider: React.FC<{ children: React.ReactNode }> = ({
     };
   }, []);
 
-  const accept = useCallback(() => {
-    // Only the first-visit notice decides preference storage. A user who already
-    // answered it (Accept or Reject) and is now asked only about diagnostics
-    // keeps that earlier choice.
+  const respond = useCallback((choice: CookieConsentDecision) => {
+    // A diagnostics-only prompt must preserve an earlier preference decision.
     if (decision === null) {
-      if (!applyCookieConsentDecision('accepted')) {
-        toast.error('Could not save your cookie preference. Please try again.');
+      if (!applyCookieConsentDecision(choice)) {
+        setDismissed(true);
+        setTelemetryBlocked(true);
+        toast.error('Your browser could not save this choice. Optional storage and analytics will stay off for this visit.');
         return;
       }
-      setDecision('accepted');
+      setDecision(choice);
     }
     if (telemetryAvailable) {
-      if (!setTelemetryConsentDecision('accepted')) {
-        toast.error('Could not save your diagnostics preference. Please try again.');
+      if (!setTelemetryConsentDecision(choice)) {
+        setDismissed(true);
+        setTelemetryBlocked(true);
+        toast.error('Your browser could not save this choice. Analytics will stay off for this visit.');
         return;
       }
-      setTelemetryDecision('accepted');
+      setTelemetryBlocked(false);
+      setTelemetryDecision(choice);
     }
   }, [decision, telemetryAvailable]);
 
-  const reject = useCallback(() => {
-    // Same rule as accept: an earlier preference choice is never changed here.
-    if (decision === null) {
-      if (!applyCookieConsentDecision('rejected')) {
-        toast.error('Could not save your cookie preference. Please try again.');
-        return;
-      }
-      setDecision('rejected');
-    }
-    if (telemetryAvailable) {
-      if (!setTelemetryConsentDecision('rejected')) {
-        toast.error('Could not save your diagnostics preference. Please try again.');
-        return;
-      }
-      setTelemetryDecision('rejected');
-    }
-  }, [decision, telemetryAvailable]);
+  const accept = useCallback(() => respond('accepted'), [respond]);
+  const reject = useCallback(() => respond('rejected'), [respond]);
 
   const setTelemetryConsent = useCallback((enabled: boolean) => {
     const next: TelemetryConsentDecision = enabled ? 'accepted' : 'rejected';
     if (!setTelemetryConsentDecision(next)) {
-      toast.error('Could not save your diagnostics preference. Please try again.');
+      setTelemetryBlocked(true);
+      toast.error('Unable to save this choice. Analytics are off for this visit.');
       return false;
     }
+    setTelemetryBlocked(false);
     setTelemetryDecision(next);
     return true;
   }, []);
@@ -137,16 +130,16 @@ export const CookieConsentProvider: React.FC<{ children: React.ReactNode }> = ({
   const value = useMemo<CookieConsentContextValue>(
     () => ({
       decision,
-      needsConsent: decision === null || (telemetryAvailable && telemetryDecision === null),
+      needsConsent: !dismissed && (decision === null || (telemetryAvailable && telemetryDecision === null)),
       canUsePreferences: decision === 'accepted',
       telemetryDecision,
       telemetryAvailable,
-      canUseTelemetry: telemetryAvailable && telemetryDecision === 'accepted',
+      canUseTelemetry: !telemetryBlocked && telemetryAvailable && telemetryDecision === 'accepted',
       accept,
       reject,
       setTelemetryConsent,
     }),
-    [accept, decision, reject, setTelemetryConsent, telemetryAvailable, telemetryDecision],
+    [accept, decision, dismissed, reject, setTelemetryConsent, telemetryAvailable, telemetryBlocked, telemetryDecision],
   );
 
   return (

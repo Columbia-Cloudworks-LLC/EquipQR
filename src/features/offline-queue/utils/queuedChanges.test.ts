@@ -3,6 +3,8 @@ import type { OfflineQueueItem } from '@/services/offlineQueueService';
 import type { WorkOrder } from '@/features/work-orders/types/workOrder';
 import type { InventoryItem } from '@/features/inventory/types/inventory';
 import type { EquipmentWithTeam } from '@/features/equipment/services/EquipmentService';
+import type { PreventativeMaintenance } from '@/features/pm-templates/services/preventativeMaintenanceService';
+import { applyQueuedPmUpdates } from './queuedPm';
 import { applyQueuedWorkOrderChanges } from './queuedWorkOrderChanges';
 import { findQueuedPartUse, mergeQueuedPartUseCosts } from './queuedPartUse';
 import type { WorkOrderCost } from '@/features/work-orders/types/workOrderCosts';
@@ -55,6 +57,68 @@ const workOrder = {
 } as WorkOrder;
 
 describe('work order changes waiting in the offline queue', () => {
+  const order = { ...workOrder, has_pm: true };
+  const pm: PreventativeMaintenance = {
+    id: 'pm', work_order_id: order.id, equipment_id: 'eq', status: 'pending',
+    updated_at: 'pm-v1', checklist_data: [{ id: 'old' }],
+    organization_id: ORG, created_at: 'pm-v1', created_by: USER, created_by_name: null,
+    completed_at: null, completed_by: null, completed_by_name: null, template_id: 'old', notes: null,
+    equipment_working_hours_at_completion: null, historical_completion_date: null,
+    historical_notes: null, is_historical: false,
+  };
+  const removal = { workOrderId: order.id, data: { title: 'Done' }, inspection: {
+    action: 'remove' as const, id: pm.id, version: pm.updated_at, status: 'pending',
+  } };
+
+  it.each(['pending', 'processing'] as const)('projects a %s removal into the order and its PM without mutating either', status => {
+    const items = [queued('work_order_update', removal, status)];
+    expect(applyQueuedWorkOrderChanges(order, items)).toMatchObject({
+      title: 'Done', has_pm: false, updated_at: order.updated_at,
+    });
+    expect(applyQueuedPmUpdates(pm, items)).toBeNull();
+    expect(order.has_pm).toBe(true);
+    expect(applyQueuedPmUpdates(pm, [])).toBe(pm);
+  });
+
+  it('leaves failed changes, other work orders and unrelated inspections alone', () => {
+    const items = [queued('work_order_update', removal, 'failed'),
+      queued('work_order_update', { ...removal, workOrderId: 'other' })];
+    expect(applyQueuedWorkOrderChanges(order, items)).toBe(order);
+    expect(applyQueuedPmUpdates(pm, items)).toBe(pm);
+    const other = { ...pm, id: 'other' };
+    expect(applyQueuedPmUpdates(other, [queued('work_order_update', removal)])).toBe(other);
+  });
+
+  const template = { templateId: 'new', equipmentId: 'eq', items: [
+    { id: 'filter', title: 'Filter', section: 'Engine', required: true, condition: null },
+  ] };
+
+  it('shows a queued replacement as pending and applies later answers in order', () => {
+    const swapped = queued('work_order_update', { workOrderId: order.id, data: {}, inspection: {
+      ...template, action: 'replace', id: pm.id, version: pm.updated_at,
+    } });
+    const signed = { ...pm, status: 'completed', completed_by: USER, completed_at: 'old' };
+    expect(applyQueuedPmUpdates(signed, [swapped])).toMatchObject({
+      id: pm.id, checklist_data: template.items, template_id: 'new', status: 'pending',
+      completed_by: null, completed_at: null, updated_at: 'pm-v1',
+    });
+    expect(applyQueuedPmUpdates(signed, [swapped, queued('pm_update', {
+      pmId: pm.id, notes: 'Changed filter', status: 'completed',
+    })])).toMatchObject({ notes: 'Changed filter', status: 'completed' });
+  });
+
+  it('projects an inspection created on a saved order with no cached PM data', () => {
+    const add = queued('work_order_update', { workOrderId: order.id, data: {}, inspection: {
+      ...template, action: 'create',
+    } });
+    const items = [queued('work_order_update', removal), add];
+    expect(applyQueuedWorkOrderChanges(order, items).has_pm).toBe(true);
+    expect(applyQueuedPmUpdates(null, items, order.id, 'eq')).toMatchObject({
+      id: 'offline-pm-' + add.id, template_id: 'new', status: 'pending', checklist_data: template.items,
+    });
+    expect(applyQueuedPmUpdates(null, items, order.id, 'other')).toBeNull();
+  });
+
   it('shows the latest queued status so the next step can be taken offline', () => {
     const started = [queued('work_order_status', { workOrderId: 'wo-1', newStatus: 'in_progress' })];
     expect(applyQueuedWorkOrderChanges(workOrder, started).status).toBe('in_progress');
@@ -93,7 +157,21 @@ describe('work order changes waiting in the offline queue', () => {
       names,
     );
     expect(unassigned.assignee_id).toBeNull();
+    expect(unassigned.acceptance_date).toBeNull();
     expect(unassigned.assigneeName).toBeUndefined();
+  });
+
+  it('shows Leave Unassigned on acceptance without losing the acceptance date', () => {
+    const accepted = queued('work_order_status', {
+      workOrderId: workOrder.id, newStatus: 'accepted', acceptance: { expectedAssigneeId: 'tech-1' },
+    });
+    const submitted: WorkOrder = { ...workOrder, status: 'submitted' };
+    const result = applyQueuedWorkOrderChanges(submitted, [accepted]);
+    expect(result.assignee_id).toBeNull();
+    expect(result.assigneeName).toBeUndefined();
+    expect(result.assignee_name).toBeNull();
+    expect(result.acceptance_date).toBe(new Date(accepted.timestamp).toISOString());
+    expect(result.updated_at).toBe(workOrder.updated_at);
   });
 
   it('ignores other work orders and changes that failed to sync', () => {
@@ -198,6 +276,21 @@ describe('inventory waiting in the offline queue', () => {
     );
     expect(item.quantity_on_hand).toBe(1);
     expect(item.isLowStock).toBe(true);
+  });
+
+  it('keeps non-replenished items off the low stock list during offline creation and edits', () => {
+    const disabled = { quantity_on_hand: 0, low_stock_threshold: 0 };
+    const items = mergeQueuedInventory(
+      [saved],
+      [
+        queued('inventory_create', { itemId: 'salvage', formData: { ...form, ...disabled } }),
+        queued('inventory_update', { itemId: saved.id, formData: { low_stock_threshold: 0 } }),
+        queued('inventory_adjust', { itemId: saved.id, delta: -3, reason: 'Used' }),
+      ],
+      ORG,
+    );
+    expect(items).toHaveLength(2);
+    for (const item of items) expect(item).toMatchObject({ ...disabled, isLowStock: false });
   });
 
   it('lists an item created offline, with the edits and stock changes made to it since', () => {

@@ -15,8 +15,9 @@ export async function uploadFilesToNoteImageBucket<TImage extends { id: string; 
   bucket: StorageBucket;
   imagesTable: 'equipment_note_images' | 'work_order_images';
   images: File[];
-  buildObjectKey: (file: File) => string;
-  insertImageRecord: (file: File, storedPath: string) => Promise<TImage | null>;
+  buildObjectKey: (file: File, index: number) => string;
+  photoIds?: string[];
+  insertImageRecord: (file: File, storedPath: string, photoId?: string) => Promise<TImage | null>;
   signDisplayUrls: (paths: string[]) => Promise<Array<string | null>>;
   /**
    * Rethrow the first upload or record failure instead of skipping that file.
@@ -32,10 +33,13 @@ export async function uploadFilesToNoteImageBucket<TImage extends { id: string; 
 }): Promise<TImage[]> {
   const insertedRecords: UploadedNoteImageRecord<TImage>[] = [];
 
-  for (const file of params.images) {
+  for (const [index, file] of params.images.entries()) {
     try {
-      const storedPath = await uploadImageToStorage(params.bucket, params.buildObjectKey(file), file);
-      const imageRecord = await params.insertImageRecord(file, storedPath);
+      const id = params.photoIds?.[index];
+      const key = params.buildObjectKey(file, index);
+      const storedPath = id ? await uploadImageToStorage(params.bucket, key, file, { resumeNotePhoto: true })
+        : await uploadImageToStorage(params.bucket, key, file);
+      const imageRecord = await params.insertImageRecord(file, storedPath, id);
       if (!imageRecord) {
         if (params.throwOnFailure) throw new Error(`Failed to save photo record for ${file.name}`);
         continue;

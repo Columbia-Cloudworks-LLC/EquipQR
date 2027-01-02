@@ -17,9 +17,11 @@ export function DsrEvidencePanel({
   onRetry,
   disabled,
 }: DsrEvidencePanelProps) {
-  const status = (exportArtifacts?.status as string | undefined) ?? 'none';
+  const reported = exportArtifacts?.status ?? 'none';
   const version = exportArtifacts?.version as number | undefined;
   const checksum = exportArtifacts?.checksum_sha256 as string | undefined;
+  const validDigest = typeof checksum === 'string' && /^[0-9a-f]{64}$/i.test(checksum);
+  const status = reported === 'ready' && !validDigest ? 'regenerate required' : String(reported);
   const actionsDisabled = disabled || !canManageDsr;
 
   return (
@@ -33,13 +35,14 @@ export function DsrEvidencePanel({
           <Badge variant={status === 'failed' ? 'destructive' : 'outline'}>{status}</Badge>
         </div>
         {version ? <p className="text-xs text-muted-foreground">Version: {version}</p> : null}
-        {checksum ? <p className="text-xs text-muted-foreground break-all">Checksum: {checksum}</p> : null}
+        <p className="text-sm text-muted-foreground">Download a private JSON snapshot of this case, checklist and timeline. Keep it in a secure location.</p>
+        {validDigest ? <p className="text-xs text-muted-foreground break-all">Checksum: {checksum}</p> : null}
         {canManageDsr ? (
           <div className="flex flex-wrap gap-2">
             <Button size="sm" onClick={onGenerate} disabled={actionsDisabled}>
-              Generate
+              Generate and download
             </Button>
-            <Button size="sm" variant="secondary" onClick={onRetry} disabled={actionsDisabled || status !== 'failed'}>
+            <Button size="sm" variant="secondary" onClick={onRetry} disabled={actionsDisabled || status !== 'failed' || Number(exportArtifacts?.retry_count) >= 3}>
               Retry
             </Button>
           </div>

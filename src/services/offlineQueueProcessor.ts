@@ -15,8 +15,9 @@
 
 import type { QueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { addInventoryItemToGroup } from '@/features/inventory/services/partAlternatesService';
 import { WorkOrderService } from '@/features/work-orders/services/workOrderService';
-import { syncWorkOrderOfflineUpdate } from './offlineQueueWorkOrderUpdate';
+import { editOrderInspection, syncWorkOrderOfflineUpdate, writeOrderStatus } from './offlineQueueWorkOrderUpdate';
 import { logger } from '@/utils/logger';
 import { getErrorMessage } from '@/utils/errorHandling';
 import { invalidateOfflineSyncQueries } from './offlineQueueInvalidation';
@@ -38,6 +39,7 @@ import type {
   OfflineQueuePMDeleteItem,
   OfflineQueueEquipmentScanItem,
   OfflineQueueTeamCreateItem,
+  MeterReceipt,
   OfflineQueueInventoryCreateItem,
   OfflineQueueInventoryUpdateItem,
   OfflineQueueInventoryAdjustItem,
@@ -46,7 +48,7 @@ import type {
 } from './offlineQueueService';
 import { recordCharge } from './workOrderCharge';
 import {
-  adjustInventoryQuantity,
+  adjustInventoryWithReceipt,
   createInventoryItem,
   deleteInventoryItem,
   updateInventoryItem,
@@ -54,6 +56,7 @@ import {
 import { OfflineQueueService } from './offlineQueueService';
 import { EquipmentService } from '@/features/equipment/services/EquipmentService';
 import { updateEquipmentWorkingHours } from '@/features/equipment/services/equipmentWorkingHoursService';
+import { SyncConflictError } from './SyncConflictError';
 import {
   createEquipmentNoteWithImages,
   uploadEquipmentNoteImage,
@@ -68,10 +71,8 @@ import {
   isPMTemplateReset,
   updatePM,
   deletePM,
-  defaultForkliftChecklist,
-  type PMChecklistItem,
 } from '@/features/pm-templates/services/preventativeMaintenanceService';
-import { pmChecklistTemplatesService } from '@/features/pm-templates/services/pmChecklistTemplatesService';
+import { initialChecklist } from '@/features/pm-templates/services/initialChecklist';
 import { requireAuthClaims } from '@/lib/authClaims';
 import { insertOfflineScan } from '@/features/equipment/services/equipmentQRPermissions';
 import { OfflineReplayContext } from './offlineQueueReplayContext';
@@ -148,14 +149,16 @@ function persistSyncedEquipmentId(
   item: EquipmentCreateQueueItem,
   serverId: string,
   queueService: OfflineQueueService,
+  revision: string,
 ): void {
-  const persisted = queueService.updateSyncedEquipmentId(item.id, serverId);
+  const persisted = queueService.updateSyncedEquipmentId(item.id, serverId, revision);
   if (!persisted) {
     throw new Error(
       'Equipment was created on the server but the offline idempotency marker could not be saved. Retry sync after refreshing the page.',
     );
   }
   item.syncedEquipmentId = serverId;
+  item.syncedEquipmentRevision = revision;
 }
 
 // ─── Resumable photo replay ──────────────────────────────────────────────────
@@ -171,10 +174,10 @@ function savePhotoProgress(
   queueService: OfflineQueueService,
   progress: Partial<PhotoQueueItem['payload']>,
 ): void {
-  Object.assign(item.payload, progress);
   if (!queueService.updatePayload(item.id, progress, { syncBookkeeping: true })) {
-    logger.warn('Could not persist offline photo sync progress', { queueItemId: item.id });
+    throw new Error('Could not persist offline photo progress. Retry when space is available.');
   }
+  Object.assign(item.payload, progress);
 }
 
 /** Create the note once; a retried replay reuses the note it already made. */
@@ -197,13 +200,16 @@ async function ensureSyncedNote(
 async function uploadPendingPhotos(
   item: PhotoQueueItem,
   queueService: OfflineQueueService,
-  uploadOne: (file: File) => Promise<{ id: string }>,
+  uploadOne: (file: File, photoId: string) => Promise<{ id: string }>,
 ): Promise<void> {
   const uploaded = new Set(item.payload.uploadedBlobKeys ?? []);
-  for (const ref of item.payload.imageRefs ?? []) {
+  const refs = item.payload.imageRefs ?? [];
+  const ids = item.payload.photoIds ?? refs.map(() => crypto.randomUUID());
+  if (refs.length && !item.payload.photoIds) savePhotoProgress(item, queueService, { photoIds: ids });
+  for (const [index, ref] of refs.entries()) {
     if (uploaded.has(ref.blobKey)) continue;
     const [file] = await loadQueueItemImageFiles(item.userId, item.organizationId, [ref]);
-    const image = await uploadOne(file);
+    const image = await uploadOne(file, ids[index]);
     uploaded.add(ref.blobKey);
     savePhotoProgress(item, queueService, {
       uploadedBlobKeys: [...uploaded],
@@ -218,6 +224,37 @@ async function uploadPendingPhotos(
 // whether another matching ledger entry was ours could silently drop a sale.
 const REVIEW_LEGACY_STOCK = 'An earlier app version may have changed stock. Check the ledger and work order before removing this change.';
 
+// Part creation already has a server receipt. A retry must also reuse the
+// group id and membership if the response was lost after either write.
+async function replayPartGroup(item: OfflineQueueInventoryCreateItem): Promise<void> {
+  const { pendingGroupId, itemId, formData } = item.payload;
+  if (!pendingGroupId) return;
+
+  const { data: group, error } = await supabase.from('part_alternate_groups')
+    .select('id, name, created_by')
+    .eq('organization_id', item.organizationId)
+    .eq('id', pendingGroupId)
+    .maybeSingle();
+  if (error) throw error;
+
+  if (formData.alternateGroupMode === 'new' && formData.newAlternateGroupName) {
+    const name = formData.newAlternateGroupName.trim();
+    if (group && (group.created_by !== item.userId || group.name !== name)) {
+      throw new Error('The alternate group changed. Review the part before retrying.');
+    }
+    if (!group) {
+      const { error: createError } = await supabase.from('part_alternate_groups').insert({
+        id: pendingGroupId, organization_id: item.organizationId, created_by: item.userId,
+        name, status: 'unverified',
+      });
+      if (createError) throw createError;
+    }
+  } else if (formData.alternateGroupMode !== 'existing' || !group || group.id !== formData.alternateGroupId) {
+    throw new Error('The selected alternate group is unavailable. Review the part before retrying.');
+  }
+  await addInventoryItemToGroup(pendingGroupId, itemId);
+}
+
 async function replayCharge(item: OfflineCharge, replay: OfflineReplayContext, queue: OfflineQueueService) {
   if (item.type === 'work_order_part_use' &&
       (item.payload.stockDeducted || item.payload.lastMovementBeforeReplay !== undefined)) {
@@ -226,10 +263,10 @@ async function replayCharge(item: OfflineCharge, replay: OfflineReplayContext, q
   if (!item.payload.submitted && !queue.updatePayload(item.id, { submitted: true }, { syncBookkeeping: true })) {
     throw new Error('Unable to record pending charge');
   }
-  await recordCharge(item.organizationId, {
+  const stock = await recordCharge(item.organizationId, {
     ...item.payload, workOrderId: replay.resolveWorkOrderId(item.payload.workOrderId),
   });
-  return { success: true };
+  return { success: true, stock };
 }
 
 
@@ -251,8 +288,37 @@ type QueueItemHandler<T extends OfflineQueueItem = OfflineQueueItem> = (
   success: boolean;
   conflict?: ConflictInfo;
   followUpItems?: OfflineQueueEnqueueInput[];
-  pmRevision?: string;
+  revision?: string;
+  meter?: MeterReceipt;
+  inspection?: Awaited<ReturnType<typeof editOrderInspection>>;
+  stock?: Pick<MeterReceipt, 'previousRevision' | 'savedRevision'>;
 }>;
+
+const syncEquipmentCreate: QueueItemHandler<OfflineQueueEquipmentCreateItem | OfflineQueueEquipmentCreateFullItem> =
+  async (item, replay, queueService) => {
+    const existingId = getSyncedEquipmentId(item);
+    if (existingId) {
+      replay.registerEquipment(item.id, existingId, queueService, item.syncedEquipmentRevision);
+      return { success: true };
+    }
+    const create = () => {
+      if (item.type === 'equipment_create') {
+        const { requestId, ...payload } = item.payload;
+        return EquipmentService.createQuick(item.organizationId, payload, requestId ?? item.id);
+      }
+      const { requestId, ...payload } = item.payload;
+      return EquipmentService.create(item.organizationId, payload, requestId ?? item.id);
+    };
+    const result = await create();
+    if (!result.success || !result.data) throw new Error(result.error || 'Sync failed: equipment create');
+    const serverId = String(result.data.id);
+    // Both timestamps default to the same transaction time on insert. On
+    // duplicate delivery updated_at may belong to a later, unrelated edit.
+    const revision = result.data.created_at ?? result.data.updated_at;
+    persistSyncedEquipmentId(item, serverId, queueService, revision);
+    replay.registerEquipment(item.id, serverId, queueService, revision);
+    return { success: true };
+  };
 
 function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<never>> {
   return {
@@ -273,6 +339,7 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
       }
 
       const response = await service.create({
+        id: payload.requestId ?? item.id,
         title: payload.title,
         description: payload.description,
         equipment_id: resolvedEquipmentId,
@@ -291,11 +358,9 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
       }
 
       workOrderId = response.data.id;
-      replay.registerWorkOrder(item.id, workOrderId, queueService);
-      queueService.updatePayload(item.id, { syncedWorkOrderId: workOrderId }, { syncBookkeeping: true });
-      item.payload.syncedWorkOrderId = workOrderId;
-    } else {
-      replay.registerWorkOrder(item.id, workOrderId, queueService);
+      savePhotoProgress(item, queueService, {
+        syncedWorkOrderId: workOrderId, creationRevision: response.data.updated_at,
+      });
     }
 
     if (payload.imageRefs?.length && !payload.creationImagesSynced) {
@@ -308,50 +373,28 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
           false,
           [],
           item.organizationId,
+          undefined, item.payload.noteRequestId ?? item.id,
         ),
       );
-      await uploadPendingPhotos(item, queueService, (file) =>
-        uploadWorkOrderNoteImage(creationWorkOrderId, noteId, file, item.organizationId),
+      await uploadPendingPhotos(item, queueService, (file, photoId) =>
+        uploadWorkOrderNoteImage(creationWorkOrderId, noteId, file, item.organizationId, photoId),
       );
-      if (item.payload.creationPrimaryImageId) {
-        await setWorkOrderPrimaryImage(
-          creationWorkOrderId,
-          item.organizationId,
-          item.payload.creationPrimaryImageId,
-        );
-      }
-      savePhotoProgress(item, queueService, { creationImagesSynced: true });
+      const revision = item.payload.creationPrimaryImageId
+        ? await setWorkOrderPrimaryImage(
+            creationWorkOrderId, item.organizationId, item.payload.creationPrimaryImageId, payload.creationRevision,
+          )
+        : undefined;
+      savePhotoProgress(item, queueService, {
+        creationImagesSynced: true, creationRevision: revision ?? payload.creationRevision,
+      });
     }
+    // Keep dependents on the placeholder until the primary image write is acknowledged.
+    replay.registerWorkOrder(item.id, workOrderId, queueService, payload.creationRevision);
 
-    // Initialize the PM record alongside the work order. This used to be a
-    // logged-and-skipped no-op; without it, queued work orders with
-    // `hasPM: true` would sync the work order but leave technicians without
-    // a PM checklist to fill out, which is the field-critical path. Pull
-    // the template's checklist if one was provided, otherwise fall back to
-    // the default forklift checklist (matching the online path's behavior
-    // in `useInitializePMChecklist.ts`).
+    // A template failure retries the checklist without creating the order twice.
     if (payload.hasPM && resolvedEquipmentId) {
       try {
-        let checklistData: PMChecklistItem[] = defaultForkliftChecklist;
-        let notes = 'PM checklist initialized from queued offline work order.';
-
-        if (payload.pmTemplateId) {
-          try {
-            const template = await pmChecklistTemplatesService.getTemplate(payload.pmTemplateId);
-            if (template && Array.isArray(template.template_data)) {
-              const items = template.template_data as unknown as PMChecklistItem[];
-              checklistData = items.map((checklistItem) => ({
-                ...checklistItem,
-                condition: null,
-                notes: '',
-              }));
-              notes = `PM checklist initialized from template: ${template.name}`;
-            }
-          } catch (templateError) {
-            logger.warn('Failed to fetch PM template during offline sync; using default', templateError);
-          }
-        }
-
+        const { checklistData, notes } = await initialChecklist(item.organizationId, payload.pmTemplateId);
         const pmRecord = await createPM({
           workOrderId,
           equipmentId: resolvedEquipmentId,
@@ -359,10 +402,10 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
           checklistData,
           notes,
           templateId: payload.pmTemplateId,
-        });
+        }, item.id);
 
         if (pmRecord?.id) {
-          replay.registerPm(item.id, pmRecord.id, queueService, pmRecord.updated_at);
+          replay.registerPm(item.id, pmRecord.id, queueService, pmRecord.created_at ?? pmRecord.updated_at);
         }
 
         if (!pmRecord) {
@@ -418,69 +461,57 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
   }) as QueueItemHandler<never>,
 
   work_order_update: (async (item: OfflineQueueUpdateItem, replay) => {
-    const { workOrderId, data, changedFields, serverUpdatedAt, serverSnapshot } = item.payload;
+    const { workOrderId, data, changedFields, serverUpdatedAt, serverSnapshot, inspection } = item.payload;
+    if (inspection) {
+      const saved = await editOrderInspection(item.organizationId, replay.resolveWorkOrderId(workOrderId),
+        data, serverUpdatedAt, inspection, item.payload.requestId ?? item.id);
+      return { success: true, revision: saved.updated_at, inspection: saved };
+    }
     return syncWorkOrderOfflineUpdate(
       item.organizationId,
       replay.resolveWorkOrderId(workOrderId),
       data,
       {
-      changedFields,
-      serverUpdatedAt,
-      serverSnapshot,
-    });
+        changedFields,
+        serverUpdatedAt,
+        serverSnapshot,
+        requestId: item.payload.requestId ?? item.id,
+      },
+    );
   }) as QueueItemHandler<never>,
 
   work_order_status: (async (item: OfflineQueueStatusItem, replay) => {
-    const { workOrderId, newStatus, assigneeId, serverUpdatedAt } = item.payload;
-    const resolvedWorkOrderId = replay.resolveWorkOrderId(workOrderId);
+    const { workOrderId, newStatus, assigneeId, serverUpdatedAt, acceptance } = item.payload;
+    const id = replay.resolveWorkOrderId(workOrderId);
+    const conflict = {
+      success: false,
+      conflict: { workOrderId: id, type: 'status_conflict' as const,
+        details: 'Work order status or assignment changed. Review before retrying.' },
+    };
+    if (!serverUpdatedAt || serverUpdatedAt === 'unknown') return conflict;
+    const fields = buildWorkOrderStatusUpdatePayload(newStatus, assigneeId, {
+      queuedAt: item.payload.occurredAt ?? item.timestamp, acceptingRequest: !!acceptance,
+    });
+    const changed = await writeOrderStatus(item.organizationId, id, serverUpdatedAt,
+      item.payload.requestId ?? item.id, fields, acceptance);
+    if (changed) return { success: true, revision: changed.updated_at };
 
-    // ── Server-wins conflict detection for status ──
-    // If the server status changed while we were offline, server wins.
-    if (serverUpdatedAt) {
-      const { data: current, error: fetchErr } = await supabase
-        .from('work_orders')
-        .select('status, updated_at')
-        .eq('id', resolvedWorkOrderId)
-        .eq('organization_id', item.organizationId)
-        .single();
-
-      if (fetchErr) throw fetchErr;
-
-      if (current && current.updated_at !== serverUpdatedAt) {
-        // Server state changed — check if status is still compatible
-        const serverStatus = current.status;
-
-        // If the server already moved past our intended status, skip
-        // e.g., we wanted to mark "in_progress" but it's already "completed"
-        const terminalStatuses = ['completed', 'cancelled'];
-        if (terminalStatuses.includes(serverStatus) && !terminalStatuses.includes(newStatus)) {
-          logger.warn(`Status conflict: WO ${resolvedWorkOrderId} is already ${serverStatus}, skipping offline ${newStatus}`);
-          return {
-            success: true,
-            conflict: {
-              workOrderId: resolvedWorkOrderId,
-              type: 'status_conflict' as const,
-              details: `Work order is already "${serverStatus}" on the server. Your offline "${newStatus}" change was skipped.`,
-            },
-          };
-        }
-
-        // If server is in same or earlier state, apply our change
-        logger.info(`Applying offline status ${newStatus} to WO ${resolvedWorkOrderId} (server: ${serverStatus})`);
+    // An older, pre-receipt PATCH may have committed before an upgrade. Confirm
+    // its exact event time and every intended field, never just the status.
+    // Do not pass a revision from this read to later edits. Someone else
+    // may have changed the record since the interrupted write.
+    if (!item.payload.requestId && item.interruptedWrite && (fields.acceptance_date || fields.completed_date)) {
+      let check = supabase.from('work_orders').select('id')
+        .eq('id', id).eq('organization_id', item.organizationId).eq('status', newStatus);
+      for (const key of ['assignee_id', 'acceptance_date', 'completed_date'] as const) {
+        const value = fields[key];
+        if (value !== undefined) check = value === null ? check.is(key, null) : check.eq(key, value);
       }
+      const { data: saved, error: readError } = await check.maybeSingle();
+      if (readError) throw readError;
+      if (saved) return { success: true };
     }
-
-    // Apply status change
-    const { error } = await supabase
-      .from('work_orders')
-      .update(buildWorkOrderStatusUpdatePayload(newStatus, assigneeId))
-      .eq('id', resolvedWorkOrderId)
-      .eq('organization_id', item.organizationId)
-      .select()
-      .single();
-
-    if (error) throw error;
-    return { success: true };
+    return conflict;
   }) as QueueItemHandler<never>,
 
   work_order_note: (async (item: OfflineQueueWorkOrderNoteItem, replay, queueService) => {
@@ -497,66 +528,43 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
         [],
         item.organizationId,
         machineHours,
+        item.payload.noteRequestId ?? item.id,
       ),
     );
-    await uploadPendingPhotos(item, queueService, (file) =>
-      uploadWorkOrderNoteImage(resolvedWorkOrderId, noteId, file, item.organizationId),
+    await uploadPendingPhotos(item, queueService, (file, photoId) =>
+      uploadWorkOrderNoteImage(resolvedWorkOrderId, noteId, file, item.organizationId, photoId),
     );
     return { success: true };
   }) as QueueItemHandler<never>,
 
-  equipment_create: (async (item: OfflineQueueEquipmentCreateItem, replay, queueService) => {
-    // Idempotent replay: if this exact queue item already created a row in a
-    // prior attempt, reuse the server id instead of creating a duplicate.
-    const existingId = getSyncedEquipmentId(item);
-    if (existingId) {
-      replay.registerEquipment(item.id, existingId, queueService);
-      return { success: true };
-    }
-    const result = await EquipmentService.createQuick(item.organizationId, item.payload);
-    if (!result.success || !result.data) {
-      throw new Error(result.error || 'Sync failed: equipment create');
-    }
-    const serverId = String(result.data.id);
-    persistSyncedEquipmentId(item, serverId, queueService);
-    replay.registerEquipment(item.id, serverId, queueService);
-    return { success: true };
-  }) as QueueItemHandler<never>,
-
-  equipment_create_full: (async (item: OfflineQueueEquipmentCreateFullItem, replay, queueService) => {
-    const existingId = getSyncedEquipmentId(item);
-    if (existingId) {
-      replay.registerEquipment(item.id, existingId, queueService);
-      return { success: true };
-    }
-    const result = await EquipmentService.create(item.organizationId, item.payload);
-    if (!result.success || !result.data) {
-      throw new Error(result.error || 'Sync failed: equipment create (full)');
-    }
-    const serverId = String(result.data.id);
-    persistSyncedEquipmentId(item, serverId, queueService);
-    replay.registerEquipment(item.id, serverId, queueService);
-    return { success: true };
-  }) as QueueItemHandler<never>,
+  equipment_create: syncEquipmentCreate,
+  equipment_create_full: syncEquipmentCreate,
 
   equipment_update: (async (item: OfflineQueueEquipmentUpdateItem, replay) => {
-    const { equipmentId, data } = item.payload;
+    const { equipmentId, data, serverUpdatedAt } = item.payload;
+    if (!serverUpdatedAt) throw new SyncConflictError('Missing equipment revision. Review this edit.');
     const result = await EquipmentService.update(
-      item.organizationId,
-      replay.resolveEquipmentId(equipmentId),
-      data,
+      item.organizationId, replay.resolveEquipmentId(equipmentId), data, serverUpdatedAt, item.payload.requestId ?? item.id,
     );
     if (!result.success || !result.data) {
+      if (result.error?.includes('Equipment changed or unavailable')) throw new SyncConflictError(result.error);
       throw new Error(result.error || 'Sync failed: equipment update');
     }
-    return { success: true };
+    return { success: true, revision: result.savedRevision };
   }) as QueueItemHandler<never>,
 
   equipment_hours: (async (item: OfflineQueueEquipmentHoursItem, replay) => {
-    await updateEquipmentWorkingHours({
-      ...item.payload,
+    const receipt = await updateEquipmentWorkingHours({
+      ...item.payload, requestId: item.payload.requestId ?? item.id,
       equipmentId: replay.resolveEquipmentId(item.payload.equipmentId),
-    });
+    }, item.organizationId);
+    if (receipt && typeof receipt.previousRevision === 'string' && typeof receipt.savedRevision === 'string' &&
+        (typeof receipt.previousHours === 'number' || receipt.previousHours === null) &&
+        typeof receipt.savedHours === 'number') {
+      const { previousRevision, savedRevision, previousHours, savedHours } = receipt;
+      return { success: true, meter: { previousRevision, savedRevision, previousHours, savedHours } };
+    }
+    // Legacy receipts only confirm success. Never infer the version from a later read.
     return { success: true };
   }) as QueueItemHandler<never>,
 
@@ -574,10 +582,11 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
         [],
         item.organizationId,
         machineHours,
+        item.payload.noteRequestId ?? item.id,
       ),
     );
-    await uploadPendingPhotos(item, queueService, (file) =>
-      uploadEquipmentNoteImage(resolvedEquipmentId, noteId, file, item.organizationId),
+    await uploadPendingPhotos(item, queueService, (file, photoId) =>
+      uploadEquipmentNoteImage(resolvedEquipmentId, noteId, file, item.organizationId, photoId),
     );
     return { success: true };
   }) as QueueItemHandler<never>,
@@ -596,34 +605,20 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
       );
     }
 
-    let resolvedChecklist: PMChecklistItem[] = checklistData ?? defaultForkliftChecklist;
-    let resolvedNotes = notes ?? 'PM checklist initialized from queued offline session.';
-
-    if (!checklistData && templateId) {
-      try {
-        const template = await pmChecklistTemplatesService.getTemplate(templateId);
-        if (template && Array.isArray(template.template_data)) {
-          const items = template.template_data as unknown as PMChecklistItem[];
-          resolvedChecklist = items.map((checklistItem) => ({
-            ...checklistItem,
-            condition: null,
-            notes: '',
-          }));
-          resolvedNotes = `PM checklist initialized from template: ${template.name}`;
-        }
-      } catch (templateError) {
-        logger.warn('Failed to fetch PM template during pm_init sync; using default', templateError);
-      }
-    }
+    // Older queue entries could contain default forklift items for a selected template.
+    const hasSnapshot = checklistData?.length && !(templateId && notes?.includes('default forklift'));
+    const resolved = hasSnapshot
+      ? { checklistData, notes }
+      : await initialChecklist(item.organizationId, templateId);
 
     const pmRecord = await createPM({
       workOrderId: resolvedWorkOrderId,
       equipmentId: resolvedEquipmentId,
       organizationId: item.organizationId,
-      checklistData: resolvedChecklist,
-      notes: resolvedNotes,
+      checklistData: resolved.checklistData,
+      notes: resolved.notes,
       templateId,
-    });
+    }, item.payload.requestId ?? placeholderParentId ?? item.id);
 
     if (!pmRecord) {
       throw new Error(`Sync failed: PM init returned null for work order ${resolvedWorkOrderId}`);
@@ -632,7 +627,7 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
     if (pmRecord.id) {
       // Queued checklist edits address the PM as `offline-pm-<work order create id>`,
       // so a retried init must resolve that same placeholder.
-      replay.registerPm(placeholderParentId ?? item.id, pmRecord.id, queueService, pmRecord.updated_at);
+      replay.registerPm(placeholderParentId ?? item.id, pmRecord.id, queueService, pmRecord.created_at ?? pmRecord.updated_at);
     }
 
     return { success: true };
@@ -705,7 +700,7 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
       throw new Error(`Sync failed: PM update returned null for ${resolvedPmId}`);
     }
 
-    return { success: true, pmRevision: updated.updated_at };
+    return { success: true, revision: updated.updated_at };
   }) as QueueItemHandler<never>,
 
   pm_delete: (async (item: OfflineQueuePMDeleteItem, replay) => {
@@ -719,9 +714,10 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
       );
     }
 
-    const deleted = await deletePM(resolvedPmId, item.organizationId);
+    if (!item.payload.reviewed) throw new SyncConflictError('Review the current inspection before deleting it.');
+    const deleted = await deletePM(resolvedPmId, item.organizationId, item.payload.reviewed);
     if (!deleted) {
-      throw new Error(`Sync failed: PM delete returned false for ${resolvedPmId}`);
+      throw new SyncConflictError('Inspection changed or unavailable. Review before removing it.');
     }
 
     return { success: true };
@@ -738,38 +734,11 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
   team_create: (async (item: OfflineQueueTeamCreateItem) => {
     const { team, creatorId } = item.payload;
 
-    // The id was generated on the device. If an earlier attempt already
-    // created the team (the answer was lost, or only the membership failed),
-    // do not create it again.
-    const { data: existing, error: lookupError } = await supabase
-      .from('teams')
-      .select('id')
-      .eq('id', team.id)
-      .eq('organization_id', item.organizationId)
-      .maybeSingle();
-    if (lookupError) throw lookupError;
-
-    if (!existing) {
-      const { error: teamError } = await supabase
-        .from('teams')
-        .insert({ ...team, organization_id: item.organizationId });
-      if (teamError) throw teamError;
-    }
-
-    const { data: membership, error: membershipLookupError } = await supabase
-      .from('team_members')
-      .select('id')
-      .eq('team_id', team.id)
-      .eq('user_id', creatorId)
-      .maybeSingle();
-    if (membershipLookupError) throw membershipLookupError;
-
-    if (!membership) {
-      const { error: memberError } = await supabase
-        .from('team_members')
-        .insert({ team_id: team.id, user_id: creatorId, role: 'manager' });
-      if (memberError) throw memberError;
-    }
+    if (creatorId !== item.userId) throw new Error('Team creator changed.');
+    const { error } = await supabase.rpc('create_team_with_manager', {
+      p_team: { ...team, organization_id: item.organizationId },
+    });
+    if (error) throw error;
     return { success: true };
   }) as QueueItemHandler<never>,
 
@@ -783,32 +752,12 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
       queueService.updatePayload(item.id, { createAttempted: true }, { syncBookkeeping: true });
     }
 
-    // Same idempotency rule as team_create: the id comes from the device.
-    const { data: existing, error: lookupError } = await supabase
-      .from('inventory_items')
-      .select('id')
-      .eq('id', itemId)
-      .eq('organization_id', item.organizationId)
-      .maybeSingle();
-    if (lookupError) throw lookupError;
-
-    if (!existing) {
-      await createInventoryItem(item.organizationId, formData, item.userId, itemId);
-      return { success: true };
-    }
-
-    // An earlier attempt created the item but may have been cut off before
-    // linking its equipment or saving its compatibility rules. Both are
-    // "replace with this list", so setting them again is safe.
-    const { compatibleEquipmentIds, compatibilityRules } = formData;
-    if (compatibleEquipmentIds?.length || compatibilityRules?.length) {
-      await updateInventoryItem(item.organizationId, itemId, {
-        name: formData.name,
-        compatibleEquipmentIds,
-        compatibilityRules,
-      });
-    }
-    return { success: true };
+    // The server receipt includes opening stock, equipment links and rules.
+    const created = await createInventoryItem(item.organizationId, formData, item.userId, itemId);
+    await replayPartGroup(item);
+    // The creation RPC returns the current row on retry. Only its insert
+    // timestamp represents the revision the offline editor actually saw.
+    return { success: true, revision: created.created_at ?? created.updated_at };
   }) as QueueItemHandler<never>,
 
   inventory_delete: (async (item: OfflineQueueInventoryDeleteItem) => {
@@ -818,17 +767,18 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
   }) as QueueItemHandler<never>,
 
   inventory_update: (async (item: OfflineQueueInventoryUpdateItem) => {
-    await updateInventoryItem(item.organizationId, item.payload.itemId, item.payload.formData);
-    return { success: true };
+    const updated = await updateInventoryItem(item.organizationId, item.payload.itemId, item.payload.formData,
+      item.payload.version, item.payload.requestId ?? item.id);
+    return { success: true, revision: updated.updated_at };
   }) as QueueItemHandler<never>,
 
   inventory_adjust: (async (item: OfflineQueueInventoryAdjustItem, replay) => {
     const { requestId, lastMovementBeforeReplay, workOrderId, ...adjustment } = item.payload;
     if (lastMovementBeforeReplay !== undefined) throw new Error(REVIEW_LEGACY_STOCK);
-    await adjustInventoryQuantity(item.organizationId, workOrderId
+    const { revision } = await adjustInventoryWithReceipt(item.organizationId, workOrderId
       ? { ...adjustment, workOrderId: replay.resolveWorkOrderId(workOrderId) }
       : adjustment, requestId ?? item.id);
-    return { success: true };
+    return { success: true, stock: revision };
   }) as QueueItemHandler<never>,
 
   work_order_part_use: replayCharge,
@@ -945,9 +895,43 @@ export class OfflineQueueProcessor {
       // A retrying or rejected reset still owns the checklist its edits expect.
       for (const earlier of this.queueService.getAll()) {
         if (earlier.id === item.id) break;
+        if (earlier.type === 'work_order_update' && earlier.payload.inspection?.id === item.payload.pmId) return earlier;
         if (earlier.type === 'pm_update' && earlier.payload.pmId === item.payload.pmId &&
             earlier.payload.serverUpdatedAt === item.payload.serverUpdatedAt &&
             isPMTemplateReset(earlier.payload)) return earlier;
+      }
+    }
+    if (item.type === 'equipment_update' || item.type === 'equipment_hours') {
+      for (const earlier of this.queueService.getAll()) {
+        if (earlier.id === item.id) break;
+        if ((earlier.type === 'equipment_hours' || earlier.type === 'equipment_update') &&
+            earlier.payload.equipmentId === item.payload.equipmentId) {
+          return earlier;
+        }
+      }
+    }
+    if (item.type === 'inventory_update' || item.type === 'inventory_adjust' || item.type === 'work_order_part_use') {
+      // New parts already have real UUIDs, so placeholder detection alone
+      // cannot keep a dependent edit or stock movement behind a failed create.
+      for (const earlier of this.queueService.getAll()) {
+        if (earlier.id === item.id) break;
+        if (earlier.type === 'inventory_create' && earlier.payload.itemId === item.payload.itemId) return earlier;
+        if (item.type !== 'inventory_update' || !item.payload.version) continue;
+        if ((earlier.type === 'inventory_adjust' || earlier.type === 'work_order_part_use') &&
+            earlier.payload.itemId === item.payload.itemId) return earlier;
+        if (earlier.type === 'inventory_update' && earlier.payload.itemId === item.payload.itemId &&
+            earlier.payload.version === item.payload.version) return earlier;
+      }
+    }
+    // Keep edits and status changes in order on the same baseline, in either direction.
+    if (item.type === 'work_order_update' || (item.type === 'work_order_status' && !item.payload.acceptance)) {
+      for (const earlier of this.queueService.getAll()) {
+        if (earlier.id === item.id) break;
+        if (item.type === 'work_order_update' && earlier.type === 'pm_update' &&
+            item.payload.inspection?.id === earlier.payload.pmId) return earlier;
+        if ((earlier.type === 'work_order_status' || earlier.type === 'work_order_update') &&
+            earlier.payload.workOrderId === item.payload.workOrderId &&
+            earlier.payload.serverUpdatedAt === item.payload.serverUpdatedAt) return earlier;
       }
     }
     // A close locks charges. Don't let it jump a rejected part or labor line.
@@ -984,7 +968,7 @@ export class OfflineQueueProcessor {
 
     // The run works through a list taken when it started. While earlier
     // items were being sent, the user may have changed this one or removed
-    // it (a pending part, an item cleared from the pending banner). Send
+    // it (for example, a pending part). Send
     // what is stored now, and nothing if it is gone.
     const item = this.queueService.getById(listed.id);
     if (!item || item.status !== 'pending') {
@@ -1015,26 +999,18 @@ export class OfflineQueueProcessor {
         this.queueService.updateStatus(item.id, 'failed', result.conflict.details);
         return { outcome: 'failed', conflict: result.conflict };
       }
-      if (item.type === 'pm_update' && result.pmRevision) {
-        this.queueService.acknowledgePM(item, result.pmRevision);
+      if (result.stock && (item.type === 'inventory_adjust' || item.type === 'work_order_part_use')) {
+        this.queueService.acknowledgeRevision(item, result.stock.savedRevision, result.stock);
+      } else if (result.meter && item.type === 'equipment_hours') {
+        this.queueService.acknowledgeMeter(item, result.meter);
+      } else if (result.revision &&
+          (item.type === 'pm_update' || item.type === 'work_order_status' ||
+           item.type === 'work_order_update' || item.type === 'inventory_create' ||
+           item.type === 'inventory_update' || item.type === 'equipment_update')) {
+        this.queueService.acknowledgeRevision(item, result.revision, result.inspection);
       } else if (result.followUpItems?.length) {
-        try {
-          this.queueService.replaceWithFollowUps(item.id, result.followUpItems);
-        } catch (replaceErr) {
-          logger.error('Failed to atomically replace queue item with follow-ups', replaceErr);
-          try {
-            this.queueService.remove(item.id);
-          } catch (removeErr) {
-            logger.error('Failed to remove processed queue item after follow-up failure', removeErr);
-          }
-          for (const followUp of result.followUpItems) {
-            try {
-              this.queueService.enqueue(followUp);
-            } catch (enqueueErr) {
-              logger.error('Failed to enqueue follow-up item after primary handler succeeded', enqueueErr);
-            }
-          }
-        }
+        // Never acknowledge or evict the only durable copy when storage is full.
+        this.queueService.replaceWithFollowUps(item.id, result.followUpItems);
       } else {
         this.queueService.remove(item.id);
       }
@@ -1060,7 +1036,7 @@ export class OfflineQueueProcessor {
       }
 
       const newRetryCount = item.retryCount + 1;
-      if (newRetryCount >= item.maxRetries || getErrorMessage(error) === REVIEW_LEGACY_STOCK) {
+      if (error instanceof SyncConflictError || newRetryCount >= item.maxRetries || getErrorMessage(error) === REVIEW_LEGACY_STOCK) {
         try {
           this.queueService.updateStatus(item.id, 'failed', getErrorMessage(error));
         } catch (persistErr) {

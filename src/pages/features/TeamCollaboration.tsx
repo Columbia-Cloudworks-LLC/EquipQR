@@ -3,7 +3,6 @@ import { TeamRolesPermissionsSection } from '@/components/landing/features/TeamR
 import {
   benefits,
   content,
-  heroIcon,
   showcases,
   steps,
 } from './data/teamCollaborationData';
@@ -15,7 +14,6 @@ const TeamCollaborationFeature = () => (
     benefits={benefits}
     steps={steps}
     showcases={showcases}
-    heroIcon={heroIcon}
     afterSteps={<TeamRolesPermissionsSection />}
   />
 );

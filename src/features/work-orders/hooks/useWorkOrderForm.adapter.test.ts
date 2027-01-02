@@ -41,6 +41,8 @@ function workOrder(overrides: Partial<WorkOrder> = {}): WorkOrder {
     historical_start_date: null,
     invoice_balance_cents: null,
     invoice_due_date: null,
+    invoice_last_attempt_at: null,
+    invoice_last_checked_at: null,
     invoice_last_synced_at: null,
     invoice_paid_at: null,
     invoice_sent_at: null,
@@ -145,7 +147,7 @@ describe('useWorkOrderForm', () => {
 
       await act(async () => result.current.form.setValue('title', 'x'.repeat(101)));
 
-      await waitFor(() => expect(result.current.form.errors).toEqual({ title: 'Title must be less than 100 characters' }));
+      await waitFor(() => expect(result.current.form.errors).toEqual({ title: 'Use at most 100 characters for the title.' }));
       expect(result.current.form.isValid).toBe(false);
     });
 

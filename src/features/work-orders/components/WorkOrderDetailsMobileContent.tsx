@@ -9,7 +9,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { ChevronDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -42,14 +41,13 @@ import type {
   PreventativeMaintenance,
   UpdatePMData,
 } from '@/features/pm-templates/services/preventativeMaintenanceService';
-import type { PMChecklistStats } from '@/features/work-orders/utils/pmChecklistStats';
+import { getPMActionLabel, type PMChecklistStats } from '@/features/work-orders/utils/pmChecklistStats';
 import type {
   AssigneeNameSummary,
   MobileAssigneeSummary,
   TeamSummary,
 } from '@/features/work-orders/utils/workOrderDetailsViewModel';
 import { WorkOrderPMManagementActions } from '@/features/work-orders/components/WorkOrderPMManagementActions';
-import { MOBILE_WO_FAB_AVOIDANCE_INSET_CLASS } from '@/features/work-orders/utils/workOrderDetailsViewModel';
 import { WorkOrderDetailsStatusLockWarning } from '@/features/work-orders/components/WorkOrderDetailsStatusLockWarning';
 import type { WorkOrderLike } from '@/features/work-orders/utils/workOrderTypeConversion';
 
@@ -88,7 +86,9 @@ export interface WorkOrderDetailsMobileContentProps {
   shouldAutoOpenNoteForm: boolean;
   openNoteFormTrigger: number;
   openCaptureTrigger: number;
-  showMobileActionFooter: boolean;
+  jobTools?: React.ReactNode;
+  isActionPending?: boolean;
+  onParts?: () => void;
   footerRoleEligible: boolean;
   syncState: {
     isOnline: boolean;
@@ -139,7 +139,9 @@ export function WorkOrderDetailsMobileContent({
   shouldAutoOpenNoteForm,
   openNoteFormTrigger,
   openCaptureTrigger,
-  showMobileActionFooter,
+  jobTools,
+  isActionPending,
+  onParts,
   footerRoleEligible,
   syncState,
   teamSummary,
@@ -301,11 +303,49 @@ export function WorkOrderDetailsMobileContent({
 
   return (
     <>
+      <div {...stagger(0)}>
+        <MobileWorkOrderFieldNextAction
+          workOrder={{
+            id: workOrder.id,
+            status: workOrder.status,
+            assignee_id: workOrder.assignee_id,
+            has_pm: workOrder.has_pm ?? false,
+            updated_at: workOrder.updated_at,
+          }}
+          pm={{
+            status: pmData?.status,
+            progress: pmChecklist.progress,
+            total: pmChecklist.total,
+          }}
+          permissions={{
+            canAddNotes,
+            canUpload,
+            canWork:
+              canChangeStatus &&
+              (permissionLevels.isManager || permissionLevels.isTechnician),
+          }}
+          sync={syncState}
+          isActionPending={isActionPending}
+          onParts={onParts}
+          onAcceptWorkOrder={onAcceptWorkOrder}
+          onStartWork={onStartWork}
+          onResumeWork={onResumeWork}
+          onContinueChecklist={onContinueChecklist}
+          onAddNote={onAddNote}
+          onAddPhoto={onAddPhoto}
+          onComplete={onComplete}
+          onRetrySync={onRetrySync}
+        />
+      </div>
+
+      {jobTools}
+
       <MobileWorkOrderCompactSummary
         workOrder={{
           id: workOrder.id,
           status: workOrder.status,
           priority: workOrder.priority,
+          completed_date: workOrder.completed_date,
           due_date: workOrder.due_date ?? undefined,
           due_date_has_time: workOrder.due_date_has_time ?? false,
           assignee_id: workOrder.assignee_id,
@@ -313,10 +353,10 @@ export function WorkOrderDetailsMobileContent({
           equipment_id: workOrder.equipment_id,
           organization_id: workOrder.organization_id,
           equipmentTeamId: equipment?.team_id,
-          invoice_status: (workOrder.invoiceStatus ?? workOrder.invoice_status) as QuickBooksInvoiceStatus | null,
-          quickbooks_invoice_number: workOrder.quickbooks_invoice_number,
-          invoice_balance_cents: workOrder.invoice_balance_cents,
-          invoice_paid_at: workOrder.invoice_paid_at,
+          invoice_status: canViewWorkOrderCosts ? (workOrder.invoiceStatus ?? workOrder.invoice_status) as QuickBooksInvoiceStatus | null : null,
+          quickbooks_invoice_number: canViewWorkOrderCosts ? workOrder.quickbooks_invoice_number : null,
+          invoice_balance_cents: canViewWorkOrderCosts ? workOrder.invoice_balance_cents : null,
+          invoice_paid_at: canViewWorkOrderCosts ? workOrder.invoice_paid_at : null,
         }}
         assignee={assigneeNameSummary}
         organizationId={currentOrganization.id}
@@ -330,7 +370,17 @@ export function WorkOrderDetailsMobileContent({
         open={showStatusSheet}
         onOpenChange={setShowStatusSheet}
         currentStatus={workOrder.status}
-        actions={statusActions}
+        actions={statusActions.map(action =>
+          action.label === 'Complete' && action.disabled && workOrder.has_pm && pmData?.status !== 'completed'
+            ? {
+                ...action,
+                label: getPMActionLabel(pmChecklist),
+                disabled: false,
+                description: 'Complete the checklist before finishing this work order.',
+                action: onContinueChecklist,
+              }
+            : action,
+        )}
         isPending={updateStatusMutation.isPending || acceptanceMutation.isPending}
       />
 
@@ -355,42 +405,9 @@ export function WorkOrderDetailsMobileContent({
         </AlertDialogContent>
       </AlertDialog>
 
-      <div {...stagger(0)}>
-        <MobileWorkOrderFieldNextAction
-          workOrder={{
-            id: workOrder.id,
-            status: workOrder.status,
-            assignee_id: workOrder.assignee_id,
-            has_pm: workOrder.has_pm ?? false,
-            updated_at: workOrder.updated_at,
-          }}
-          pm={{
-            status: pmData?.status,
-            progress: pmChecklist.progress,
-            total: pmChecklist.total,
-          }}
-          permissions={{
-            canAddNotes,
-            canUpload,
-            canWork:
-              footerRoleEligible &&
-              (permissionLevels.isManager || permissionLevels.isTechnician),
-          }}
-          sync={syncState}
-          hideCaptureActions={showMobileActionFooter}
-          onAcceptWorkOrder={onAcceptWorkOrder}
-          onStartWork={onStartWork}
-          onResumeWork={onResumeWork}
-          onContinueChecklist={onContinueChecklist}
-          onAddNote={onAddNote}
-          onAddPhoto={onAddPhoto}
-          onComplete={onComplete}
-          onRetrySync={onRetrySync}
-        />
-      </div>
-
       <WorkOrderDetailsStatusLockWarning
         workOrder={workOrder}
+        pmStatus={pmData?.status}
         isWorkOrderLocked={isWorkOrderLocked}
         baseCanAddNotes={baseCanAddNotes}
         isAdmin={permissionLevels.isManager}
@@ -438,23 +455,21 @@ export function WorkOrderDetailsMobileContent({
 
       {workOrder.has_pm && (permissionLevels.isManager || permissionLevels.isTechnician) && (
         <div {...stagger(2)}>
-          <div className={MOBILE_WO_FAB_AVOIDANCE_INSET_CLASS}>
-            <div ref={pmSectionRef}>
-              {pmData && (
-                <PMChecklistComponent
-                  pm={pmData}
-                  onUpdate={onPMUpdate ?? (() => undefined)}
-                  readOnly={isWorkOrderLocked || (!permissionLevels.isManager && !permissionLevels.isTechnician)}
-                  isAdmin={permissionLevels.isManager}
-                  workOrder={workOrder}
-                  equipment={equipment}
-                  team={teamSummary}
-                  organization={currentOrganization}
-                  assignee={mobileAssigneeSummary}
-                />
-              )}
-              {pmLoading && <WorkOrderPMChecklistLoadingCard />}
-            </div>
+          <div ref={pmSectionRef} className="scroll-mt-20">
+            {pmData && (
+              <PMChecklistComponent
+                pm={pmData}
+                onUpdate={onPMUpdate ?? (() => undefined)}
+                readOnly={isWorkOrderLocked || !canManagePM}
+                isAdmin={permissionLevels.isManager}
+                workOrder={workOrder}
+                equipment={equipment}
+                team={teamSummary}
+                organization={currentOrganization}
+                assignee={mobileAssigneeSummary}
+              />
+            )}
+            {pmLoading && <WorkOrderPMChecklistLoadingCard />}
           </div>
         </div>
       )}
@@ -470,53 +485,48 @@ export function WorkOrderDetailsMobileContent({
       </div>
 
       <div {...stagger(4)}>
-        <div className={MOBILE_WO_FAB_AVOIDANCE_INSET_CLASS}>
-          <div ref={notesSectionRef}>
-            <WorkOrderNotesSection
-              workOrderId={workOrder.id}
-              workOrderTeamId={workOrder.equipmentTeamId ?? undefined}
-              canAddNotes={canAddNotes}
-              composerLockMessage={noteComposerLockMessage}
-              showPrivateNotes={canUsePrivateNotes}
-              showLaborHours={canViewWorkOrderCosts}
-              isHistorical={Boolean(workOrder.is_historical)}
-              canEditNoteTimestamps={permissionLevels.isManager}
-              hideInlineAddButton={hideInlineNoteAddButton}
-              autoOpenForm={shouldAutoOpenNoteForm}
-              openFormTrigger={openNoteFormTrigger}
-              openCaptureTrigger={openCaptureTrigger}
-            />
-          </div>
+        <div ref={notesSectionRef} className="scroll-mt-20">
+          <WorkOrderNotesSection
+            workOrderId={workOrder.id}
+            workOrderTitle={workOrder.title}
+            workOrderTeamId={workOrder.equipmentTeamId ?? undefined}
+            canAddNotes={canAddNotes}
+            readOnly={isWorkOrderLocked}
+            composerLockMessage={noteComposerLockMessage}
+            showPrivateNotes={canUsePrivateNotes}
+            showLaborHours
+            isHistorical={Boolean(workOrder.is_historical)}
+            canEditNoteTimestamps={permissionLevels.isManager}
+            hideInlineAddButton={hideInlineNoteAddButton}
+            autoOpenForm={shouldAutoOpenNoteForm}
+            openFormTrigger={openNoteFormTrigger}
+            openCaptureTrigger={openCaptureTrigger}
+          />
         </div>
       </div>
 
-      {canViewWorkOrderCosts && (
-        <div {...stagger(5)} ref={costsSectionRef}>
-          <div className={MOBILE_WO_FAB_AVOIDANCE_INSET_CLASS}>
-            <WorkOrderCostsSection
-              workOrderId={workOrder.id}
-              canAddCosts={canAddCosts && !isWorkOrderLocked}
-              canEditCosts={canEditCosts && !isWorkOrderLocked}
-              primaryEquipmentId={workOrder.equipment_id}
-              variant="mobileField"
-            />
-          </div>
+        <div {...stagger(5)} ref={costsSectionRef} className="scroll-mt-20">
+          <WorkOrderCostsSection
+            hidePrices={!canViewWorkOrderCosts}
+            workOrderId={workOrder.id}
+            workOrderTitle={workOrder.title}
+            canAddCosts={canAddCosts && !isWorkOrderLocked}
+            canEditCosts={canEditCosts && !isWorkOrderLocked}
+            primaryEquipmentId={workOrder.equipment_id}
+            variant="mobileField"
+          />
         </div>
-      )}
 
       <div {...stagger(6)}>
-        <Card className="shadow-elevation-2">
+        <section className="border-t pt-2">
           <Collapsible open={mobileReviewOpen} onOpenChange={onMobileReviewOpenChange}>
-            <CardHeader>
+            <h2>
               <CollapsibleTrigger asChild>
                 <button
                   type="button"
-                  className={cn(
-                    'flex min-h-11 w-full items-center justify-between gap-3 text-left',
-                    MOBILE_WO_FAB_AVOIDANCE_INSET_CLASS,
-                  )}
+                  className="flex min-h-11 w-full items-center justify-between gap-3 text-left"
                 >
-                  <CardTitle className="text-lg">Events & Times</CardTitle>
+                  <span className="text-lg font-semibold">Events &amp; Times</span>
                   <ChevronDown
                     className={cn(
                       'h-5 w-5 text-muted-foreground transition-transform',
@@ -526,9 +536,9 @@ export function WorkOrderDetailsMobileContent({
                   />
                 </button>
               </CollapsibleTrigger>
-            </CardHeader>
+            </h2>
             <CollapsibleContent>
-              <CardContent className="space-y-4 pt-0">
+              <div className="space-y-4 pt-2">
                 <WorkOrderDetailsPMInfo
                   workOrder={{ has_pm: workOrder.has_pm }}
                   pmData={pmData}
@@ -544,10 +554,10 @@ export function WorkOrderDetailsMobileContent({
                 {permissionLevels.isManager && (
                   <WorkOrderAuditLogLink workOrderId={workOrder.id} />
                 )}
-              </CardContent>
+              </div>
             </CollapsibleContent>
           </Collapsible>
-        </Card>
+        </section>
       </div>
     </>
   );

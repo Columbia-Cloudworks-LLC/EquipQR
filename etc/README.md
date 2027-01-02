@@ -8,3 +8,4 @@ This folder holds configs we already load by explicit path.
 
 - `root-layout.json` is the allowlist enforced by `npm run verify:root-layout`.
 - `lint/` is the lint catalog consumed by `dev/lint-catalog.mjs`.
+- `vale/` holds the Vale configuration and the EquipQR prose rules that enforce the documentation style guide.

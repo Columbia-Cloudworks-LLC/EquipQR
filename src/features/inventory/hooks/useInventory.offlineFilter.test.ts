@@ -23,6 +23,14 @@ const items = [
 const names = (result: InventoryItem[]) => result.map((entry) => entry.name);
 
 describe('filterInventoryOffline', () => {
+  it('matches normalized package markings in saved and queued rows', () => {
+    const saved = item({ id: 'part', name: 'Pump', sku: 'CAT-1R-0749', part_identifiers: [{ norm_value: 'FIX-007' }] });
+    for (const search of ['1R0749', 'fix 007', 'FIX-007']) {
+      expect(filterInventoryOffline([...items, saved], { search })).toEqual([saved]);
+    }
+    expect(filterInventoryOffline([saved], { search: '...' })).toEqual([]);
+  });
+
   it('sorts by name ascending by default, like the server', () => {
     expect(names(filterInventoryOffline(items, {}))).toEqual(['Air filter', 'Belt', 'Oil filter']);
   });
@@ -48,7 +56,8 @@ describe('filterInventoryOffline', () => {
   it('searches name, SKU and external id, and filters by location and low stock', () => {
     expect(names(filterInventoryOffline(items, { search: 'ext-9' }))).toEqual(['Belt']);
     expect(names(filterInventoryOffline(items, { search: 'filter' }))).toEqual(['Air filter', 'Oil filter']);
-    expect(names(filterInventoryOffline(items, { location: 'shelf a' }))).toEqual(['Air filter']);
+    expect(names(filterInventoryOffline(items, { location: 'Shelf A' }))).toEqual(['Air filter']);
+    expect(names(filterInventoryOffline(items, { location: 'Shelf' }))).toEqual([]);
     expect(names(filterInventoryOffline(items, { lowStockOnly: true }))).toEqual(['Oil filter']);
   });
 

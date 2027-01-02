@@ -6,6 +6,8 @@
  */
 
 import React from 'react';
+import { formatDistance } from 'date-fns';
+import { toast } from 'sonner';
 import { Copy, Check, Inbox, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -23,6 +25,7 @@ export interface AuditLogDetailPanelProps {
   entry: FormattedAuditEntry | null;
   /** When provided, renders a close affordance that clears the selection. */
   onClearSelection?: () => void;
+  onFilterActor?: (id: string, name: string) => void;
 }
 
 function getActionBadgeVariant(action: AuditAction) {
@@ -38,7 +41,27 @@ function getActionBadgeVariant(action: AuditAction) {
   }
 }
 
-/** Small labeled copy button with a transient "copied" state. */
+function useAuditCopy() {
+  const [copied, setCopied] = React.useState(false);
+  const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  React.useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
+
+  const copy = async (value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setCopied(false);
+      toast.error('Could not copy. Check clipboard permissions and try again.');
+    }
+  };
+  return { copied, copy };
+}
+
 function CopyContentButton({
   label,
   getContent,
@@ -48,39 +71,14 @@ function CopyContentButton({
   getContent: () => string;
   testId?: string;
 }) {
-  const [copied, setCopied] = React.useState(false);
-  const copiedTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  React.useEffect(
-    () => () => {
-      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
-    },
-    []
-  );
-
-  const handleCopy = () => {
-    if (!navigator.clipboard?.writeText) return;
-    navigator.clipboard
-      .writeText(getContent())
-      .then(() => {
-        setCopied(true);
-        if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
-        copiedTimerRef.current = setTimeout(() => {
-          setCopied(false);
-          copiedTimerRef.current = null;
-        }, 1500);
-      })
-      .catch(() => {
-        // Silent fail when clipboard write is denied.
-      });
-  };
+  const { copied, copy } = useAuditCopy();
 
   return (
     <Button
       variant="outline"
       size="sm"
       className="h-6 px-2 text-[11px]"
-      onClick={handleCopy}
+      onClick={() => copy(getContent())}
       data-testid={testId}
     >
       {copied ? (
@@ -94,20 +92,7 @@ function CopyContentButton({
 }
 
 function CopyableValue({ value }: { value: string }) {
-  const [copied, setCopied] = React.useState(false);
-
-  const handleCopy = () => {
-    if (!navigator.clipboard?.writeText) return;
-    navigator.clipboard
-      .writeText(value)
-      .then(() => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
-      })
-      .catch(() => {
-        // Silent fail when clipboard write is denied.
-      });
-  };
+  const { copied, copy } = useAuditCopy();
 
   return (
     <div className="flex items-center gap-1.5 min-w-0">
@@ -118,7 +103,7 @@ function CopyableValue({ value }: { value: string }) {
         variant="ghost"
         size="icon"
         className="h-5 w-5 shrink-0 text-muted-foreground hover:text-foreground"
-        onClick={handleCopy}
+        onClick={() => copy(value)}
         aria-label="Copy to clipboard"
       >
         {copied ? (
@@ -140,7 +125,7 @@ interface PropertyRowProps {
 function PropertyRow({ label, children, className }: PropertyRowProps) {
   return (
     <div
-      className={cn('grid grid-cols-[120px_1fr] gap-2 items-start py-1.5', className)}
+      className={cn('grid @md:grid-cols-[120px_minmax(0,1fr)] gap-1 items-start py-1.5 wrap-anywhere', className)}
     >
       <span className="text-xs font-medium text-muted-foreground">{label}</span>
       <div className="min-w-0">{children}</div>
@@ -148,7 +133,12 @@ function PropertyRow({ label, children, className }: PropertyRowProps) {
   );
 }
 
-export function AuditLogDetailPanel({ entry, onClearSelection }: AuditLogDetailPanelProps) {
+export function AuditLogDetailPanel({ entry, onClearSelection, onFilterActor }: AuditLogDetailPanelProps) {
+  const [now, setNow] = React.useState(Date.now);
+  React.useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
   if (!entry) {
     return (
       <div
@@ -165,10 +155,11 @@ export function AuditLogDetailPanel({ entry, onClearSelection }: AuditLogDetailP
     );
   }
 
+  const relativeTime = formatDistance(new Date(entry.created_at), now, { addSuffix: true });
   const hasMetadata = entry.metadata && Object.keys(entry.metadata).length > 0;
 
   return (
-    <div className="h-full flex flex-col" data-testid="audit-detail-panel">
+    <div className="@container h-full flex flex-col overflow-y-auto" data-testid="audit-detail-panel">
       <div className="px-5 pt-4 pb-3 border-b shrink-0">
         <div className="flex items-start gap-2">
           <h2 className="text-sm font-semibold leading-tight truncate flex-1 min-w-0">
@@ -186,7 +177,7 @@ export function AuditLogDetailPanel({ entry, onClearSelection }: AuditLogDetailP
             </Button>
           )}
         </div>
-        <div className="flex items-center gap-2 mt-1.5">
+        <div className="flex flex-wrap items-center gap-2 mt-1.5">
           <Badge variant="outline" className="text-xs">
             {entry.entityTypeLabel}
           </Badge>
@@ -194,10 +185,10 @@ export function AuditLogDetailPanel({ entry, onClearSelection }: AuditLogDetailP
             {entry.actionLabel}
           </Badge>
           <span className="text-xs text-muted-foreground ml-auto tabular-nums">
-            {entry.relativeTime}
+            {relativeTime}
           </span>
         </div>
-        <div className="flex items-center gap-1.5 mt-2">
+        <div className="flex flex-wrap items-center gap-1.5 mt-2">
           <CopyContentButton
             label="Copy Markdown"
             getContent={() => formatAuditEntryMarkdown(entry)}
@@ -211,15 +202,15 @@ export function AuditLogDetailPanel({ entry, onClearSelection }: AuditLogDetailP
         </div>
       </div>
 
-      <Tabs defaultValue="overview" className="flex-1 flex flex-col min-h-0">
-        <TabsList className="mx-5 mt-3 self-start h-8">
-          <TabsTrigger value="overview" className="text-xs px-3 py-1 h-6">
+      <Tabs defaultValue="overview" className="flex-1 flex flex-col min-h-40">
+        <TabsList className="mx-2 mt-3 self-start h-8">
+          <TabsTrigger value="overview" className="text-xs px-2 py-1 h-6">
             Overview
           </TabsTrigger>
-          <TabsTrigger value="changes" className="text-xs px-3 py-1 h-6">
+          <TabsTrigger value="changes" className="text-xs px-2 py-1 h-6">
             Changes
           </TabsTrigger>
-          <TabsTrigger value="json" className="text-xs px-3 py-1 h-6">
+          <TabsTrigger value="json" className="text-xs px-2 py-1 h-6">
             JSON
           </TabsTrigger>
         </TabsList>
@@ -238,7 +229,7 @@ export function AuditLogDetailPanel({ entry, onClearSelection }: AuditLogDetailP
                         {formatIsoZulu(entry.created_at)}
                       </code>
                       <span className="text-xs text-muted-foreground">
-                        {entry.relativeTime}
+                        {relativeTime}
                       </span>
                     </div>
                   </PropertyRow>
@@ -261,6 +252,12 @@ export function AuditLogDetailPanel({ entry, onClearSelection }: AuditLogDetailP
                   <PropertyRow label="Changed By">
                     <div className="flex flex-col">
                       <span className="text-sm">{entry.actor_name}</span>
+                      {entry.actor_id && onFilterActor && (
+                        <Button variant="link" size="sm" className="h-auto self-start p-0 text-xs"
+                          onClick={() => { if (entry.actor_id) onFilterActor(entry.actor_id, entry.actor_name); }}>
+                          Filter by this person
+                        </Button>
+                      )}
                       {entry.actor_email && (
                         <span className="text-xs text-muted-foreground">
                           {entry.actor_email}

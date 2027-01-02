@@ -1,4 +1,5 @@
 import React from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, fireEvent, waitFor } from '@vitest-harness/utils/test-utils';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import InvitationAccept from './InvitationAccept';
@@ -6,13 +7,20 @@ import * as useAuthModule from '@/hooks/useAuth';
 
 // Mock router hooks
 const mockNavigate = vi.fn();
+let mockRouteToken = 'valid-token';
+const mockPending = vi.fn();
+const mockRefresh = vi.fn();
+
+vi.mock('@/hooks/useSession', () => ({
+  useSession: () => ({ isLoading: false, refreshSession: mockRefresh }),
+}));
 
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom');
   return {
     ...actual,
     useNavigate: () => mockNavigate,
-    useParams: () => ({ token: 'valid-token' })
+    useParams: () => ({ token: mockRouteToken })
   };
 });
 
@@ -25,14 +33,22 @@ vi.mock('@/hooks/useAuth', () => ({
 
 // Mock Supabase client
 const mockRpc = vi.fn();
+const mockMembership = vi.fn();
 const mockUpdate = vi.fn(() => ({
-  eq: vi.fn(() => Promise.resolve({ error: null }))
+  eq: vi.fn().mockReturnThis(),
+  select: vi.fn().mockReturnThis(),
+  single: vi.fn().mockResolvedValue({ data: {id:'inv-1'}, error: null }),
 }));
 
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
     rpc: (...args: unknown[]) => mockRpc(...args),
     from: () => ({
+      select: (columns: string) => ({
+        eq: vi.fn().mockReturnThis(),
+        gt: vi.fn().mockReturnThis(),
+        maybeSingle: columns === 'invitation_token' ? mockPending : mockMembership,
+      }),
       update: mockUpdate
     })
   }
@@ -70,7 +86,9 @@ const mockInvitation = {
 
 describe('InvitationAccept Page', () => {
   beforeEach(() => {
+    mockRouteToken = 'valid-token';
     mockNavigate.mockClear();
+    mockRefresh.mockClear();
     mockRpc.mockClear();
     mockUpdate.mockClear();
     vi.mocked(useAuthModule.useAuth).mockReturnValue({
@@ -78,6 +96,38 @@ describe('InvitationAccept Page', () => {
     } as ReturnType<typeof useAuthModule.useAuth>);
     sessionStorage.clear();
     localStorage.clear();
+  });
+
+  it('retries a failed fresh-tab lookup and resumes without auto-accepting', async () => {
+    mockRouteToken = 'pending';
+    vi.mocked(useAuthModule.useAuth, { partial: true }).mockReturnValue({
+      user: {
+        id: 'user-1',
+        email: 'test@test.com',
+        app_metadata: {},
+        aud: 'authenticated',
+        created_at: '2026-01-01T00:00:00Z',
+        user_metadata: { invited_organization_id: '00000000-0000-4000-8000-000000000001' },
+      },
+      isLoading: false,
+    });
+    mockPending.mockResolvedValueOnce({ data: null, error: { message: 'offline' } })
+      .mockRejectedValueOnce(new Error('unavailable'))
+      .mockResolvedValueOnce({ data: { invitation_token: 'verified-invite' }, error: null });
+    mockRpc.mockResolvedValueOnce({ data: [mockInvitation], error: null });
+    render(<InvitationAccept />);
+    fireEvent.click(await screen.findByRole('button', { name: /try again/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /try again/i }));
+    expect(await screen.findByRole('button', { name: /accept invitation/i })).toBeVisible();
+    expect(mockRpc).toHaveBeenCalledWith('get_invitation_by_token_secure', { p_token: 'verified-invite' });
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers manual recovery when the current account has no invitation hint', async () => {
+    mockRouteToken = 'pending';
+    render(<InvitationAccept />);
+    expect(await screen.findByRole('heading', { name: /reopen your invitation/i })).toBeVisible();
+    expect(mockRpc).not.toHaveBeenCalled();
   });
 
   describe('Loading State', () => {
@@ -91,15 +141,18 @@ describe('InvitationAccept Page', () => {
   });
 
   describe('Error States', () => {
-    it('shows error when invitation is not found', async () => {
+    it('covers expired, used and mismatched links when the secure lookup returns no rows', async () => {
       mockRpc.mockResolvedValue({ data: [], error: null });
 
       render(<InvitationAccept />);
 
       await waitFor(() => {
-        expect(screen.getByText('Invalid Invitation')).toBeInTheDocument();
+        expect(screen.getByText('Can’t open invitation')).toBeInTheDocument();
       });
       expect(screen.getByText(/Invitation not found/)).toBeInTheDocument();
+      expect(screen.getByText(/invited email address/)).toBeInTheDocument();
+      expect(screen.getByText(/expired or was already used/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /switch accounts/i })).toBeEnabled();
     });
 
     it('shows error when supabase returns an error', async () => {
@@ -108,7 +161,7 @@ describe('InvitationAccept Page', () => {
       render(<InvitationAccept />);
 
       await waitFor(() => {
-        expect(screen.getByText('Invalid Invitation')).toBeInTheDocument();
+        expect(screen.getByText('Can’t open invitation')).toBeInTheDocument();
       });
     });
   });
@@ -174,42 +227,30 @@ describe('InvitationAccept Page', () => {
     });
   });
 
-  describe('Expired Invitation', () => {
-    it('shows expired message for expired invitations', async () => {
-      const expiredInvitation = {
-        ...mockInvitation,
-        expires_at: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString() // Yesterday
-      };
-
-      mockRpc.mockResolvedValue({ data: [expiredInvitation], error: null });
-
-      render(<InvitationAccept />);
-
-      await waitFor(() => {
-        expect(screen.getByText('Invitation Expired')).toBeInTheDocument();
-      });
-    });
-  });
-
-  describe('Already Processed Invitation', () => {
-    it('shows message for already accepted invitations', async () => {
-      const acceptedInvitation = {
-        ...mockInvitation,
-        status: 'accepted'
-      };
-
-      mockRpc.mockResolvedValue({ data: [acceptedInvitation], error: null });
-
-      render(<InvitationAccept />);
-
-      await waitFor(() => {
-        expect(screen.getByText('Invitation Already Processed')).toBeInTheDocument();
-      });
-    });
+  it.each([
+    { expires_at: new Date(0).toISOString() },
+    { expires_at: 'invalid' },
+    { status: 'accepted' },
+  ])('blocks actions on stale invitation data %o', async (changes) => {
+    mockRpc.mockResolvedValue({ data: [{ ...mockInvitation, ...changes }], error: null });
+    render(<InvitationAccept />);
+    expect(await screen.findByText(/expired or was already used/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /accept|decline/i })).not.toBeInTheDocument();
   });
 
   describe('Accept Invitation Flow', () => {
-    it('calls accept RPC when accept button is clicked', async () => {
+    it('replaces the cached organization list only for the joining user before opening the dashboard', async () => {
+      const client = new QueryClient();
+      const roster = ['simple-organizations', 'user-1'];
+      const pending = ['my-invitations', 'user-1'];
+      const other = ['simple-organizations', 'user-2'];
+      client.setQueryData(roster, [{ id: 'org-old' }]);
+      client.setQueryData(pending, [mockInvitation]);
+      client.setQueryData(other, [{ id: 'org-other' }]);
+      let selectionAtRefresh: string | null = null;
+      mockRefresh.mockImplementationOnce(async () => {
+        selectionAtRefresh = localStorage.getItem('equipqr_current_organization');
+      });
       mockRpc.mockImplementation((fnName: string) => {
         if (fnName === 'get_invitation_by_token_secure') {
           return Promise.resolve({ data: [mockInvitation], error: null });
@@ -227,21 +268,30 @@ describe('InvitationAccept Page', () => {
         return Promise.resolve({ data: null, error: null });
       });
 
-      render(<InvitationAccept />);
+      render(<QueryClientProvider client={client}><InvitationAccept /></QueryClientProvider>);
 
-      await waitFor(() => {
-        expect(screen.getByRole('button', { name: /accept invitation/i })).toBeInTheDocument();
-      });
-
-      const acceptButton = screen.getByRole('button', { name: /accept invitation/i });
+      const acceptButton = await screen.findByRole('button', { name: /accept invitation/i });
       fireEvent.click(acceptButton);
 
-      await waitFor(() => {
-        expect(mockRpc).toHaveBeenCalledWith('accept_invitation_atomic', {
-          p_invitation_token: 'valid-token',
-        });
-      });
+      await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/dashboard', { replace: true }));
+      expect(mockRpc).toHaveBeenCalledWith('accept_invitation_atomic', { p_invitation_token: 'valid-token' });
+      expect(mockRefresh).toHaveBeenCalledWith(true);
+      expect(selectionAtRefresh).toBe('org-1');
+      expect(client.getQueryData(roster)).toBeUndefined();
+      expect(client.getQueryData(pending)).toBeUndefined();
+      expect(client.getQueryData(other)).toEqual([{ id: 'org-other' }]);
+      client.clear();
     });
+  });
+
+  it('does not claim a revoked Google Workspace seat is active', async () => {
+    mockRpc.mockResolvedValueOnce({ data: [mockInvitation], error: null })
+      .mockResolvedValueOnce({ data: { success: false, error: 'User is already a member of this organization' }, error: null });
+    mockMembership.mockResolvedValue({ data: { status: 'inactive', access_source: 'google_workspace' } });
+    render(<InvitationAccept />);
+    fireEvent.click(await screen.findByRole('button', { name: /accept invitation/i }));
+    expect(await screen.findByText(/membership is inactive/i)).toBeInTheDocument();
+    expect(mockUpdate).not.toHaveBeenCalled();
   });
 
   describe('Decline Invitation Flow', () => {
@@ -279,7 +329,8 @@ describe('InvitationAccept Page', () => {
 
       const navigateCall = mockNavigate.mock.calls[0][0];
       expect(navigateCall).toContain('/auth');
-      expect(navigateCall).toContain('tab=signup');
+      expect(navigateCall).toBe('/auth?tab=signup');
+      expect(mockNavigate.mock.calls[0][1].state.invitation.email).toBe(mockInvitation.email);
     });
 
     it('stores pending redirect in session storage', async () => {
@@ -306,4 +357,3 @@ describe('InvitationAccept Page', () => {
     });
   });
 });
-

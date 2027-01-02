@@ -1,3 +1,4 @@
+import { normalized } from './inventorySearch';
 import type { AlternateGroupTableSortField } from '@/features/inventory/components/alternateGroupTableColumns';
 import type {
   AlternateGroupMemberDetail,
@@ -40,19 +41,13 @@ function formatUnitCostDisplay(value: number | null): string {
   return `$${Number(value).toFixed(2)}`;
 }
 
-function formatLowStockDisplay(
-  quantityOnHand: number | null,
-  lowStockThreshold: number | null,
-): string {
+function formatLowStockDisplay(quantityOnHand: number | null, lowStockThreshold: number | null): string {
   const isLowStock = isAlternateGroupMemberLowStock(quantityOnHand, lowStockThreshold);
   if (isLowStock == null) return '—';
   return isLowStock ? 'Yes' : 'No';
 }
 
-export function memberDetailMatchesSearch(
-  member: AlternateGroupMemberDetail,
-  needle: string,
-): boolean {
+export function memberDetailMatchesSearch(member: AlternateGroupMemberDetail, needle: string): boolean {
   const values = [
     member.item_name,
     member.item_sku,
@@ -62,7 +57,11 @@ export function memberDetailMatchesSearch(
     member.identifier_type,
   ];
 
-  return values.some((value) => value?.toLowerCase().includes(needle));
+  const key = normalized(needle);
+  return (
+    values.some((value) => value?.toLowerCase().includes(needle)) ||
+    (!!key && [member.item_sku, member.identifier_value].some((v) => normalized(v).includes(key)))
+  );
 }
 
 export function groupMatchesSearch(group: PartAlternateGroup, needle: string): boolean {
@@ -72,9 +71,7 @@ export function groupMatchesSearch(group: PartAlternateGroup, needle: string): b
   return (group.member_details ?? []).some((member) => memberDetailMatchesSearch(member, needle));
 }
 
-export function flattenAlternateGroupsToTableRows(
-  groups: PartAlternateGroup[],
-): AlternateGroupTableRow[] {
+export function flattenAlternateGroupsToTableRows(groups: PartAlternateGroup[]): AlternateGroupTableRow[] {
   return groups.flatMap((group) =>
     (group.member_details ?? []).map((member) => ({
       row_id: `${group.id}-${member.id}`,
@@ -94,13 +91,13 @@ export function flattenAlternateGroupsToTableRows(
       identifier_type: member.identifier_type,
       identifier_value: member.identifier_value,
       identifier_manufacturer: member.identifier_manufacturer,
-    })),
+    }))
   );
 }
 
 export function filterAlternateGroupTableRows(
   rows: AlternateGroupTableRow[],
-  search: string,
+  search: string
 ): AlternateGroupTableRow[] {
   const needle = search.trim().toLowerCase();
   if (!needle) return rows;
@@ -117,13 +114,17 @@ export function filterAlternateGroupTableRows(
       row.identifier_type,
     ];
 
-    return values.some((value) => value?.toLowerCase().includes(needle));
+    const key = normalized(needle);
+    return (
+      values.some((value) => value?.toLowerCase().includes(needle)) ||
+      (!!key && [row.item_sku, row.identifier_value].some((v) => normalized(v).includes(key)))
+    );
   });
 }
 
 export function isAlternateGroupMemberLowStock(
   quantityOnHand: number | null,
-  lowStockThreshold: number | null,
+  lowStockThreshold: number | null
 ): boolean | null {
   if (quantityOnHand == null || lowStockThreshold == null) return null;
   return quantityOnHand <= lowStockThreshold;
@@ -131,7 +132,7 @@ export function isAlternateGroupMemberLowStock(
 
 export function getAlternateGroupTableCellDisplayValue(
   row: AlternateGroupTableRow,
-  sortField: AlternateGroupTableSortField,
+  sortField: AlternateGroupTableSortField
 ): string {
   switch (sortField) {
     case 'group_status':
@@ -164,7 +165,7 @@ export function getAlternateGroupTableCellDisplayValue(
 export function sortAlternateGroupTableRows(
   rows: AlternateGroupTableRow[],
   sortBy: AlternateGroupTableSortField,
-  sortOrder: 'asc' | 'desc',
+  sortOrder: 'asc' | 'desc'
 ): AlternateGroupTableRow[] {
   const direction = sortOrder === 'asc' ? 1 : -1;
   const sorted = [...rows];
@@ -180,10 +181,7 @@ export function sortAlternateGroupTableRows(
         comparison = compareStrings(left.group_name, right.group_name);
         break;
       case 'identifier_manufacturer':
-        comparison = compareNullableStrings(
-          left.identifier_manufacturer,
-          right.identifier_manufacturer,
-        );
+        comparison = compareNullableStrings(left.identifier_manufacturer, right.identifier_manufacturer);
         break;
       case 'item_name':
         comparison = compareNullableStrings(left.item_name, right.item_name);
@@ -202,12 +200,8 @@ export function sortAlternateGroupTableRows(
         break;
       case 'low_stock':
         comparison =
-          lowStockSortRank(
-            isAlternateGroupMemberLowStock(left.quantity_on_hand, left.low_stock_threshold),
-          ) -
-          lowStockSortRank(
-            isAlternateGroupMemberLowStock(right.quantity_on_hand, right.low_stock_threshold),
-          );
+          lowStockSortRank(isAlternateGroupMemberLowStock(left.quantity_on_hand, left.low_stock_threshold)) -
+          lowStockSortRank(isAlternateGroupMemberLowStock(right.quantity_on_hand, right.low_stock_threshold));
         break;
       case 'location':
         comparison = compareNullableStrings(left.location, right.location);

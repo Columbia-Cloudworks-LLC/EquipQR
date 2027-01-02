@@ -1,68 +1,56 @@
-import { test, expect, type Locator } from '@playwright/test';
-import { evidencePause, evidenceScreenshot } from './shared/evidence-helpers';
+import { test, expect } from '@playwright/test';
+import { evidenceScreenshot } from './shared/evidence-helpers';
 
-test.use({ storageState: { cookies: [], origins: [] }, reducedMotion: 'no-preference' });
+test.use({ storageState: { cookies: [], origins: [] } });
 
-async function expectLoadedPhoto(photo: Locator) {
-  await photo.scrollIntoViewIfNeeded();
-  await expect(photo).toBeVisible();
-  await expect.poll(() => photo.evaluate((element: HTMLImageElement) => (
-    element.complete && element.naturalWidth > 0
-  ))).toBe(true);
-  await expect(photo).toHaveAttribute('src', /^\/images\/landing\/stock\//);
-}
-
-test('stock photography connects marketing discovery to signup @pr-evidence', async ({ page }) => {
+test('shop walkthrough and product images lead to signup @pr-evidence', async ({ page }) => {
   const failures: string[] = [];
-  page.on('response', (response) => {
-    if (response.url().includes('/images/landing/stock/') && response.status() >= 400) {
-      failures.push(`${response.status()} ${response.url()}`);
+  page.on('response', response => {
+    if (response.url().includes('/images/landing/') && response.status() >= 400) {
+      failures.push(response.url());
     }
   });
-  await page.goto('/', { waitUntil: 'domcontentloaded' });
-  const accept = page.getByRole('button', { name: /^accept$/i });
-  if (await accept.isVisible()) await accept.click();
-
-  const hero = page.getByRole('region', { name: 'EquipQR workflow gallery' });
+  await page.goto('/');
+  const hero = page.getByRole('region', { name: /ditch the paper work orders/i });
   await expect(hero).toBeVisible();
-  await expect(page.getByTestId('static-hero-composite')).toHaveCount(0);
-  await evidencePause(page, 3200);
-  await evidenceScreenshot(page, '01-existing-animation', { target: hero });
-
-  const yard = page.getByRole('img', { name: /tracked excavators and loaders/i });
-  await expectLoadedPhoto(yard);
-  await evidenceScreenshot(page, '02-homepage-audience-photo', { target: yard });
-  const repairLink = page.getByRole('link', { name: 'Explore repair-shop workflows' });
-  await evidenceScreenshot(page, '03-homepage-repair-link', { target: repairLink });
-  await repairLink.click();
-  await expect(page).toHaveURL(/\/solutions\/repair-shops$/);
-  await expect(page.getByRole('heading', { name: 'Built for Repair Shops', exact: true })).toBeVisible();
-  await expectLoadedPhoto(yard);
-  await evidenceScreenshot(page, '04-repair-shop-photo', { target: yard });
-
-  const signup = page.getByRole('link', { name: /get started free/i }).first();
-  await evidenceScreenshot(page, '05-repair-shop-signup', { target: signup });
-  await signup.click();
+  const reject = page.getByRole('button', { name: /^(reject|essential only)$/i });
+  if (await reject.isVisible()) await reject.click();
+  const tag = hero.getByRole('link', { name: /try the EX-014 repair/i });
+  const photo = hero.getByRole('img', { name: /mechanic checks/i });
+  await expect.poll(() => photo.evaluate(node => node instanceof HTMLImageElement && node.naturalWidth > 0)).toBe(true);
+  await expect(tag).toBeVisible();
+  await evidenceScreenshot(page, '01-ex014-hero', { target: hero });
+  await hero.getByRole('button', { name: 'View scanned record' }).click();
+  const dialog = page.getByRole('dialog');
+  const images = dialog.getByRole('img', { name: /EX-014.*4,812/ });
+  await expect(images).toHaveCount(1);
+  await expect.poll(() => images.evaluateAll(nodes =>
+    nodes.every(img => img instanceof HTMLImageElement && img.naturalWidth > 0)
+  )).toBe(true);
+  await evidenceScreenshot(page, '02-scanned-record', { target: dialog });
+  await page.keyboard.press('Escape');
+  await tag.click();
+  await expect(page).toHaveURL(/\/#how-it-works$/);
+  await page.getByRole('button', { name: /open sample ticket/i }).click();
+  await page.getByLabel('Labor (hours)').selectOption('2');
+  await page.getByLabel('Hoses used').selectOption('3');
+  await page.getByRole('button', { name: /log labor and parts/i }).click();
+  await expect(page.getByText('Qty 3')).toBeVisible();
+  await expect(page.getByText('2 hr', { exact: true })).toBeVisible();
+  await evidenceScreenshot(page, '03-repair-walkthrough', { target: page.locator('.shop-ticket') });
+  await page.goto('/how-it-works#how-it-works');
+  await expect(page.getByRole('heading', { name: /EX-014.*Cat 336F/ })).toBeVisible();
+  await expect(page.getByRole('img', { name: /EX-014.*4,812/ })).toBeAttached();
+  await page.goto('/solutions/repair-shops');
+  await page.getByRole('main').getByRole('link', { name: /start free/i }).first().click();
   await expect(page).toHaveURL(/\/auth\?tab=signup/);
   await expect(page.getByRole('button', { name: 'Sign up with email', exact: true })).toBeVisible();
-
   await page.goto('/features/inventory');
   const workbench = page.getByRole('img', { name: /sockets, a ratchet/i });
-  await expectLoadedPhoto(workbench);
-  await evidenceScreenshot(page, '06-inventory-workshop-photo', { target: workbench });
-  const workshopTitle = page.getByRole('heading', { name: 'Keep the workbench working' });
-  await evidenceScreenshot(page, '07-inventory-workflow-copy', { target: workshopTitle });
-  // Product screenshots remain the feature proof below the contextual photograph.
-  const productImage = page.locator('img[src*="inventory-list-2026-04.webp"]').first();
-  await productImage.scrollIntoViewIfNeeded();
-  await expect(productImage).toBeVisible();
-  await evidenceScreenshot(page, '08-inventory-product-proof', { target: productImage });
-
+  await workbench.scrollIntoViewIfNeeded();
+  await expect(workbench).toBeVisible();
+  await expect(page.locator('img[src*="inventory-list-2026-04.webp"]').first()).toBeVisible();
   await page.getByRole('link', { name: 'Add the first parts', exact: true }).last().click();
   await expect(page).toHaveURL(/\/auth\?tab=signup/);
   expect(failures).toEqual([]);
-
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('/');
-  await expect(page.getByTestId('static-hero-composite')).toBeVisible();
 });

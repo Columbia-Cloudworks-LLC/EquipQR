@@ -165,10 +165,6 @@ export default {
 				'success': 'var(--shadow-success)',
 				'warning': 'var(--shadow-warning)',
 				'destructive': 'var(--shadow-destructive)',
-				// Card states
-				'card': 'var(--shadow-card)',
-				'card-hover': 'var(--shadow-card-hover)',
-				'card-active': 'var(--shadow-card-active)',
 			},
 			zIndex: {
 				'dropdown': 'var(--z-dropdown)',

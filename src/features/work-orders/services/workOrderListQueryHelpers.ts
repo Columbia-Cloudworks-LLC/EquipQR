@@ -60,7 +60,6 @@ export function requiresEquipmentInnerJoin(teamScope: WorkOrderTeamScope): boole
 export function requiresContractEquipmentInnerJoin(contract: WorkOrderListContract): boolean {
   return (
     contract.access.kind === 'teams' ||
-    contract.team.kind !== 'all' ||
-    contract.assignee.kind === 'unassigned'
+    contract.team.kind !== 'all'
   );
 }

@@ -4,82 +4,34 @@
  * dashboard grid as a collapsible widget (#1166).
  */
 
-import React from 'react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
-import { useAuditStats } from '@/hooks/useAuditLog';
+import type { AuditLogTimelineRow } from '@/types/audit';
 
-export function AuditStatsCards({ organizationId }: { organizationId: string }) {
-  const { data: stats, isLoading } = useAuditStats(organizationId);
+interface Props {
+  totalCount: number;
+  timeline?: AuditLogTimelineRow[];
+}
 
-  if (isLoading) {
-    return (
-      <div className="grid gap-4 md:grid-cols-4">
-        {[1, 2, 3, 4].map((i) => (
-          <Card key={i}>
-            <CardHeader className="pb-2">
-              <Skeleton className="h-4 w-24" />
-            </CardHeader>
-            <CardContent>
-              <Skeleton className="h-8 w-16" />
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+export function AuditStatsCards({ totalCount, timeline }: Props) {
+  const counts = [{ label: 'Total Entries', count: totalCount }];
+  if (timeline) {
+    const countFor = (action: string) => timeline.reduce(
+      (total, row) => total + (row.action === action ? Number(row.count) : 0), 0,
+    );
+    counts.push(
+      { label: 'Create events', count: countFor('INSERT') },
+      { label: 'Update events', count: countFor('UPDATE') },
+      { label: 'Delete events', count: countFor('DELETE') },
     );
   }
 
-  if (!stats) return null;
-
-  const createdCount = stats.byAction?.INSERT || 0;
-  const updatedCount = stats.byAction?.UPDATE || 0;
-  const deletedCount = stats.byAction?.DELETE || 0;
-
   return (
-    <div className="grid gap-4 md:grid-cols-4" data-testid="audit-stats-cards">
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-medium text-muted-foreground">
-            Total Entries
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="text-2xl font-bold">{stats.totalEntries.toLocaleString()}</div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-medium text-muted-foreground">
-            Records Created
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="text-2xl font-bold text-success">{createdCount.toLocaleString()}</div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-medium text-muted-foreground">
-            Records Updated
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="text-2xl font-bold text-info">{updatedCount.toLocaleString()}</div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-medium text-muted-foreground">
-            Records Deleted
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="text-2xl font-bold text-destructive">{deletedCount.toLocaleString()}</div>
-        </CardContent>
-      </Card>
-    </div>
+    <dl className="@container grid h-full grid-cols-[repeat(auto-fit,minmax(min(100%,114px),1fr))] items-center gap-x-3 gap-y-2" data-testid="audit-stats-cards">
+      {counts.map(({ label, count }, index) => (
+        <div key={label} className="flex min-w-0 flex-col gap-1 @2xl:pl-3">
+          <dt className="text-xs text-muted-foreground @2xl:text-sm">{label}</dt>
+          <dd className={index === 0 ? 'text-xl font-bold tabular-nums @2xl:text-2xl' : 'text-lg font-semibold tabular-nums @2xl:text-xl'}>{count.toLocaleString()}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }

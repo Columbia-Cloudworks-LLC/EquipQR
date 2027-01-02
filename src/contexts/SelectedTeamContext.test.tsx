@@ -7,6 +7,7 @@ import { useSelectedTeam } from '@/hooks/useSelectedTeam';
 import type { TeamMembership } from '@/contexts/team-context';
 
 const mockOrganization = vi.hoisted(() => ({
+  role: 'member',
   organizationId: 'org-1' as string | null,
 }));
 
@@ -16,7 +17,7 @@ const mockTeam = vi.hoisted(() => ({
 }));
 
 vi.mock('@/contexts/OrganizationContext', () => ({
-  useOrganization: () => ({ organizationId: mockOrganization.organizationId }),
+  useOrganization: () => ({ currentOrganization: { userRole: mockOrganization.role }, organizationId: mockOrganization.organizationId }),
 }));
 
 vi.mock('@/features/teams/hooks/useTeam', () => ({
@@ -24,6 +25,10 @@ vi.mock('@/features/teams/hooks/useTeam', () => ({
     teamMemberships: mockTeam.teamMemberships,
     isLoading: mockTeam.isLoading,
   }),
+}));
+
+vi.mock('@/features/teams/hooks/useTeams', () => ({
+  useTeams: () => ({ teams: [{ id: 'other', name: 'Other team' }], isLoading: false }),
 }));
 
 const Probe: React.FC = () => {
@@ -42,6 +47,7 @@ describe('SelectedTeamProvider', () => {
   beforeEach(() => {
     localStorage.clear();
     localStorage.setItem('equipqr:cookie-consent', 'accepted');
+    mockOrganization.role = 'member';
     mockOrganization.organizationId = 'org-1';
     mockTeam.teamMemberships = [];
     mockTeam.isLoading = true;
@@ -96,9 +102,24 @@ describe('SelectedTeamProvider', () => {
     expect(localStorage.getItem(STORAGE_KEY)).toBe('team-A');
   });
 
+  it('resolves a team shortcut for an owner without a personal membership', () => {
+    mockOrganization.role = 'owner';
+    localStorage.setItem(STORAGE_KEY, 'other');
+    render(<SelectedTeamProvider><Probe /></SelectedTeamProvider>);
+    expect(screen.getByTestId('selected-team-name').textContent).toBe('Other team');
+  });
+
+  it('clears an administrator-only filter for a member', () => {
+    mockTeam.isLoading = false;
+    localStorage.setItem(STORAGE_KEY, UNASSIGNED_TEAM_ID);
+    render(<SelectedTeamProvider><Probe /></SelectedTeamProvider>);
+    expect(screen.getByTestId('selected-team-id').textContent).toBe('null');
+  });
+
   it('preserves the UNASSIGNED_TEAM_ID sentinel through the membership-validation effect', () => {
     // The 'unassigned' sentinel does not correspond to any membership row;
     // the auto-clear effect must NOT wipe it just because no membership matches.
+    mockOrganization.role = 'admin';
     localStorage.setItem(STORAGE_KEY, UNASSIGNED_TEAM_ID);
     mockTeam.isLoading = false;
     mockTeam.teamMemberships = [
@@ -117,6 +138,7 @@ describe('SelectedTeamProvider', () => {
   });
 
   it('hydrates the UNASSIGNED_TEAM_ID sentinel from localStorage on mount', () => {
+    mockOrganization.role = 'admin';
     localStorage.setItem(STORAGE_KEY, UNASSIGNED_TEAM_ID);
     mockTeam.isLoading = true;
     mockTeam.teamMemberships = [];

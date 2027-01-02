@@ -4,6 +4,7 @@ import { CompatibilityRulesCardShell } from '@/components/common/CompatibilityRu
 import { CompatibilityManufacturerSelect } from '@/components/common/CompatibilityManufacturerSelect';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import {
   Select,
   SelectContent,
@@ -389,7 +390,9 @@ export const CompatibilityRulesEditor: React.FC<CompatibilityRulesEditorProps> =
                     {/* Optional notes input */}
                     {rule.status === 'verified' && (
                       <div className="pt-1">
-                        <Input
+                        <Textarea
+                          rows={2}
+                          aria-label="Verification notes"
                           value={rule.notes || ''}
                           onChange={(e) => handleRuleChange(index, { notes: e.target.value || null })}
                           placeholder="Verification notes (optional)..."

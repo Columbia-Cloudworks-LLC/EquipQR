@@ -5,7 +5,6 @@ import {
   ListChecks,
   History,
   Settings2,
-  Warehouse,
 } from 'lucide-react';
 import { landingImage } from '@/lib/landingImage';
 import type { Benefit, Capability, FeaturePageContent, ImageScreenshot, Step } from './featurePageTypes';
@@ -13,16 +12,14 @@ import type { Benefit, Capability, FeaturePageContent, ImageScreenshot, Step } f
 export type { Benefit, Capability, Step } from './featurePageTypes';
 export type Screenshot = ImageScreenshot;
 
-export const heroIcon = Warehouse;
-
 export const content: FeaturePageContent = {
   benefitsTitle: 'Parts on hand before the job starts',
   benefitsDescription:
-    'Track stock, receipts, and issues. Link parts to machines so techs pull the right item on the work order.',
+    'Track what each location has on hand and which parts a technician used on a job.',
   capabilitiesTitle: 'What inventory tracks',
   capabilitiesDescription:
     'Catalog, transactions, compatibility, and low-stock alerts in one place.',
-  stepsTitle: 'How it works',
+  stepsTitle: 'Record a parts issue',
   stepsDescription:
     'Receive parts, issue them on a work order, and reorder when stock drops.',
   stepsClassName: 'bg-muted/30',
@@ -31,13 +28,12 @@ export const content: FeaturePageContent = {
   ctaTitle: 'Add the first parts',
   ctaDescription:
     'Create a free account and start tracking stock on the next job.',
-  ctaPrimaryText: 'Add the first parts',
 };
 
 export const capabilities: Capability[] = [
   {
     name: 'Parts Catalog',
-    description: 'Maintain a central catalog of parts and supplies with part numbers, descriptions, and preferred vendors.',
+    description: 'Record each part’s SKU, description, shelf location and default unit cost.',
     icon: ListChecks,
   },
   {
@@ -52,7 +48,7 @@ export const capabilities: Capability[] = [
   },
   {
     name: 'Low Stock Alerts',
-    description: 'Set minimum quantities and get notified when stock falls below threshold. Reorder before the next job stalls.',
+    description: 'Set a low-stock threshold for each item. Check the flags in the inventory list before placing an order.',
     icon: AlertTriangle,
   },
   {
@@ -65,33 +61,21 @@ export const capabilities: Capability[] = [
 export const benefits: Benefit[] = [
   {
     icon: PackageCheck,
-    iconColor: 'success',
-    title: 'What is on the shelf',
-    subtitle: 'Receipts, issues, and current qty',
+    title: 'Check a shelf count',
     description:
-      'Track quantities across locations with every receipt, issue, and adjustment recorded. View current stock at a glance and drill into transaction history for any item.',
-    benefits: ['Live quantity updates', 'Transaction audit trail', 'Multi-location support'],
-    benefitColor: 'success',
+      'The transaction history shows receipts, issues, and adjustments for each item.',
   },
   {
     icon: AlertTriangle,
-    iconColor: 'warning',
-    title: 'Low Stock Alerts',
-    subtitle: 'Reorder before the job stalls',
+    title: 'Set a reorder point',
     description:
-      'Set minimum quantities per item and get notified when stock falls below threshold. Reorder before downtime. Hook the alert into your replenishment workflow.',
-    benefits: ['Custom thresholds', 'In-app notifications', 'Reorder visibility'],
-    benefitColor: 'warning',
+      'Choose a threshold for each item. A low-stock flag shows when the count reaches it.',
   },
   {
     icon: Link2,
-    iconColor: 'info',
-    title: 'Which parts fit this machine',
-    subtitle: 'Link parts to equipment',
+    title: 'Check which parts fit',
     description:
-      'Define which parts fit which equipment via compatibility rules. Technicians see only relevant inventory when working on a unit, and work orders can consume linked parts with one click.',
-    benefits: ['Make/model rules', 'Equipment-specific parts', 'Work order integration'],
-    benefitColor: 'info',
+      'Set compatibility by make and model or by unit. Technicians can add a matching part directly to the work order.',
   },
 ];
 
@@ -100,7 +84,7 @@ export const steps: Step[] = [
     number: 1,
     title: 'Add Inventory Items',
     description:
-      'Create items with part numbers, descriptions, and optional min/max quantities. Organize with categories or custom fields to match your catalog structure.',
+      'Enter the part name, SKU and quantity on hand. Add a shelf location and set the low-stock threshold.',
   },
   {
     number: 2,
@@ -118,7 +102,7 @@ export const steps: Step[] = [
     number: 4,
     title: 'Stay Ahead of Stockouts',
     description:
-      'Rely on low-stock alerts to reorder before you run out. View dashboards and reports to analyze usage patterns and plan replenishment.',
+      'Check the inventory list for low-stock items. Review recent issues and receipts to decide how much to reorder.',
   },
 ];
 

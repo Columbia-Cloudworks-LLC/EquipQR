@@ -98,87 +98,51 @@ export const unlinkItemFromEquipment = async (
 export const bulkLinkEquipmentToItem = async (
   organizationId: string,
   itemId: string,
-  equipmentIds: string[]
+  equipmentIds: string[],
+  originalIds: string[],
 ): Promise<{ added: number; removed: number }> => {
   try {
     await verifyInventoryItemInOrganization(organizationId, itemId);
 
-    if (equipmentIds.length === 0) {
-      // If no equipment selected, remove all links
-      // Count existing links before deleting
-      const { count, error: countError } = await supabase
-        .from('equipment_part_compatibility')
-        .select('equipment_id', { count: 'exact', head: true })
-        .eq('inventory_item_id', itemId);
+    // Only modify links the user changed. Preserve links outside their view
+    // and associations made by another operator while the dialog was open.
+    const previous = new Set(originalIds);
+    const selected = new Set(equipmentIds);
+    const toAdd = [...selected].filter(id => !previous.has(id));
+    const toRemove = [...previous].filter(id => !selected.has(id));
+    let added = 0;
+    let removed = 0;
 
-      if (countError) {
-        throw countError;
-      }
+    if (toAdd.length) {
+      const { data, error } = await supabase.from('equipment').select('id')
+        .eq('organization_id', organizationId).in('id', toAdd);
+      if (error) throw error;
+      if (data?.length !== toAdd.length) throw new Error('Equipment not found or access denied');
 
-      const { error: deleteError } = await supabase
-        .from('equipment_part_compatibility')
-        .delete()
-        .eq('inventory_item_id', itemId);
-
-      if (deleteError) {
-        throw deleteError;
-      }
-      
-      return { added: 0, removed: count ?? 0 };
+      // An insert failure must leave all original associations intact.
+      const insert = await supabase.from('equipment_part_compatibility').insert(
+        toAdd.map(equipment_id => ({ equipment_id, inventory_item_id: itemId })),
+        { count: 'exact' },
+      );
+      if (insert.error) throw insert.error;
+      if (insert.count !== toAdd.length) throw new Error('Could not confirm the new links. Reopen the list to check.');
+      added = insert.count;
     }
 
-    // Verify all equipment belong to organization
-    const { data: equipment, error: equipmentError } = await supabase
-      .from('equipment')
-      .select('id')
-      .eq('organization_id', organizationId)
-      .in('id', equipmentIds);
-
-    if (equipmentError) throw equipmentError;
-
-    if (!equipment || equipment.length !== equipmentIds.length) {
-      throw new Error('One or more equipment items not found or access denied');
-    }
-
-    // Get current links
-    const { data: currentLinks, error: currentLinksError } = await supabase
-      .from('equipment_part_compatibility')
-      .select('equipment_id')
-      .eq('inventory_item_id', itemId);
-
-    if (currentLinksError) {
-      throw currentLinksError;
-    }
-    const currentEquipmentIds = (currentLinks || []).map((link: { equipment_id: string }) => link.equipment_id);
-    
-    // Calculate changes
-    const toAdd = equipmentIds.filter(id => !currentEquipmentIds.includes(id));
-    const toRemove = currentEquipmentIds.filter(id => !equipmentIds.includes(id));
-
-    // Remove unselected equipment
-    if (toRemove.length > 0) {
-      await supabase
-        .from('equipment_part_compatibility')
-        .delete()
+    if (toRemove.length) {
+      const deletion = await supabase.from('equipment_part_compatibility')
+        .delete({ count: 'exact' })
         .eq('inventory_item_id', itemId)
         .in('equipment_id', toRemove);
+      if (deletion.error || deletion.count !== toRemove.length) {
+        throw new Error(added
+          ? 'New links were saved. Some removals could not be confirmed. Reopen the list to check.'
+          : 'Some removals could not be confirmed. Reopen the list to check.');
+      }
+      removed = deletion.count;
     }
 
-    // Insert new links
-    if (toAdd.length > 0) {
-      const { error } = await supabase
-        .from('equipment_part_compatibility')
-        .insert(
-          toAdd.map(equipmentId => ({
-            equipment_id: equipmentId,
-            inventory_item_id: itemId
-          }))
-        );
-
-      if (error) throw error;
-    }
-
-    return { added: toAdd.length, removed: toRemove.length };
+    return { added, removed };
   } catch (error) {
     logger.error('Error bulk linking equipment to item:', error);
     throw error;

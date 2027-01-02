@@ -26,25 +26,29 @@ function buildConversionSeedEvents(
     reason: string | null;
     metadata: Record<string, unknown> | null;
   }>,
-): HistoricalTimelineEvent[] {
+): { events: HistoricalTimelineEvent[]; estimatedCount: number } {
   const startDate = workOrder.historical_start_date ?? workOrder.created_date;
 
   if (historyRows.length > 0) {
     const historyEvents = historyRowsToEditorEvents(historyRows, startDate);
     if (validateTimelineEvents(historyEvents).length === 0) {
-      return historyEvents;
+      return { events: historyEvents, estimatedCount: 0 };
     }
   }
   if (!startDate) {
-    return [];
+    return { events: [], estimatedCount: 0 };
   }
 
-  return synthesizeDefaultTimeline({
+  const events = synthesizeDefaultTimeline({
     startDate: new Date(startDate),
     finalStatus: workOrder.status,
     completedDate: workOrder.completed_date ? new Date(workOrder.completed_date) : null,
     assigneeId: workOrder.assignee_id,
   });
+  // The first timestamp comes from the order. Only a recorded completion
+  // supplies a second known time when the history needs to be rebuilt.
+  const recordedEnd = workOrder.completed_date && new Date(workOrder.completed_date) >= new Date(startDate);
+  return { events, estimatedCount: Math.max(0, events.length - (recordedEnd ? 2 : 1)) };
 }
 
 export function WorkOrderHistoricalTimelineSection({
@@ -98,9 +102,10 @@ export function WorkOrderHistoricalTimelineSection({
           historyRows={historyRows}
           historyReady={historyReady}
           mode={editorMode}
-          title="Timeline Editor"
+          title={`Timeline Editor · ${workOrder.title}`}
+          estimatedCount={editorMode === 'convert' ? conversionSeedEvents.estimatedCount : 0}
           historicalStartDate={workOrder.historical_start_date ?? workOrder.created_date ?? null}
-          initialEvents={editorMode === 'convert' ? conversionSeedEvents : undefined}
+          initialEvents={editorMode === 'convert' ? conversionSeedEvents.events : undefined}
         />
       ) : null}
     </>

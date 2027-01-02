@@ -1,0 +1,7 @@
+extends: existence
+message: "Use active voice and name the actor instead of '%s'."
+level: warning
+ignorecase: true
+raw:
+  - '\b(?:am|are|were|being|is|been|was|be)\b\s+(?:\w+ly\s+)?'
+  - '(?:\w+ed|built|chosen|done|drawn|driven|found|given|gone|held|hidden|kept|known|left|lost|made|meant|paid|put|read|run|seen|sent|shown|sold|stored|taken|thrown|told|written|set)\b(?!\s+(?:in|out|up|on)\b)'

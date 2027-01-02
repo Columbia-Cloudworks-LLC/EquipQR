@@ -1,3 +1,5 @@
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import React, { useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -23,7 +25,9 @@ import CreateTeamDialog from '@/features/teams/components/CreateTeamDialog';
 const Teams = () => {
   const navigate = useNavigate();
   const { currentOrganization } = useOrganization();
-  const { teams = [], isLoading } = useTeams();
+  const { teams = [], isLoading, isError, refetch } = useTeams();
+  useDocumentTitle('Teams');
+  const { formatDate } = useFormatTimestamp();
   const { canCreateTeam } = usePermissions();
   const [searchTerm, setSearchTerm] = useState('');
   const [sortBy, setSortBy] = useState<'name-asc' | 'name-desc' | 'members' | 'newest'>('name-asc');
@@ -35,6 +39,7 @@ const Teams = () => {
   const canCreateTeams = canCreateTeam();
 
   const handleTeamCardKeyDown = (event: React.KeyboardEvent<HTMLElement>, teamId: string) => {
+    if (event.target !== event.currentTarget) return;
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       navigate(`/dashboard/teams/${teamId}`);
@@ -44,6 +49,7 @@ const Teams = () => {
   const filteredTeams = teams
     .filter(team =>
       team.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      team.customer_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       team.description?.toLowerCase().includes(searchTerm.toLowerCase())
     )
     .sort((a, b) => {
@@ -96,14 +102,14 @@ const Teams = () => {
       <div data-testid="teams-loading" className="container mx-auto py-6 space-y-6">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-3xl font-bold">Teams</h1>
+            <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Teams</h1>
             <p className="text-muted-foreground mt-1">
-              Manage your organization's teams and members
+              {canCreateTeams ? 'Organize machines and members by department or customer.' : 'Open a team to find its members, machines and work orders.'}
             </p>
           </div>
         </div>
         
-        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {Array.from({ length: 6 }).map((_, i) => (
             <Card key={i} className="animate-pulse">
               <CardHeader>
@@ -124,48 +130,55 @@ const Teams = () => {
   }
 
   return (
-    <div className="container mx-auto min-w-0 py-6 space-y-6">
+    <div className="mx-auto w-full min-w-0 max-w-7xl space-y-5 p-3 sm:p-4 lg:p-6 xl:p-8">
       <div>
-        <h1 className="text-3xl font-bold">Teams</h1>
+        <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Teams</h1>
         <p className="text-muted-foreground mt-1">
-          Manage your organization's teams and members
+          {canCreateTeams ? 'Organize machines and members by department or customer.' : 'Open a team to find its members, machines and work orders.'}
         </p>
       </div>
 
       {/* Search, sort, then Create Team. Stacked below the md breakpoint so phone widths and 200% zoom keep a usable search field. */}
-      <div className="flex w-full min-w-0 flex-col gap-3 md:flex-row md:items-center" data-testid="teams-toolbar">
-        <div className="relative w-full min-w-0 md:flex-1">
-          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Search teams..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-10"
-            aria-label="Search teams by name or description"
-          />
+      {teams.length > 0 && (
+        <div className="flex w-full min-w-0 flex-col gap-3 md:flex-row md:items-center" data-testid="teams-toolbar">
+          <div className="relative w-full min-w-0 md:flex-1">
+            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input
+              placeholder="Search teams or customers…"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="pl-10"
+              aria-label="Search teams by name, description or customer"
+            />
+          </div>
+          <Select value={sortBy} onValueChange={(v) => setSortBy(v as typeof sortBy)}>
+            <SelectTrigger className="w-full md:w-44 md:shrink-0" aria-label="Sort teams">
+              <ArrowUpDown className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" />
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="name-asc">Name A–Z</SelectItem>
+              <SelectItem value="name-desc">Name Z–A</SelectItem>
+              <SelectItem value="members">Most Members</SelectItem>
+              <SelectItem value="newest">Newest First</SelectItem>
+            </SelectContent>
+          </Select>
+          {canCreateTeams && (
+            <Button onClick={() => setShowCreateDialog(true)} className="w-full gap-2 md:w-auto md:shrink-0">
+              <Plus className="h-4 w-4" />
+              Create Team
+            </Button>
+          )}
         </div>
-        <Select value={sortBy} onValueChange={(v) => setSortBy(v as typeof sortBy)}>
-          <SelectTrigger className="w-full md:w-44 md:shrink-0" aria-label="Sort teams">
-            <ArrowUpDown className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" />
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="name-asc">Name A–Z</SelectItem>
-            <SelectItem value="name-desc">Name Z–A</SelectItem>
-            <SelectItem value="members">Most Members</SelectItem>
-            <SelectItem value="newest">Newest First</SelectItem>
-          </SelectContent>
-        </Select>
-        {canCreateTeams && (
-          <Button onClick={() => setShowCreateDialog(true)} className="w-full gap-2 md:w-auto md:shrink-0">
-            <Plus className="h-4 w-4" />
-            Create Team
-          </Button>
-        )}
-      </div>
+      )}
 
       {/* Teams Grid */}
-      {filteredTeams.length === 0 ? (
+      {isError && teams.length === 0 ? (
+        <div role="alert" className="space-y-3 rounded-lg border p-5">
+          <p>Teams couldn’t load. Check your connection and try again.</p>
+          <Button variant="outline" onClick={() => void refetch()}>Retry loading teams</Button>
+        </div>
+      ) : filteredTeams.length === 0 ? (
         <Card className="text-center py-12">
           <CardContent>
             <Users className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
@@ -173,16 +186,17 @@ const Teams = () => {
               <>
                 <h3 className="text-lg font-semibold mb-2">No teams found</h3>
                 <p className="text-muted-foreground">
-                  No teams match your search criteria. Try a different search term.
+                  No teams match your search.
                 </p>
+                <Button variant="outline" onClick={() => setSearchTerm('')}>Clear search</Button>
               </>
             ) : (
               <>
-                <h3 className="text-lg font-semibold mb-2">No teams yet</h3>
+                <h3 className="text-lg font-semibold mb-2">{canCreateTeams ? 'No teams yet' : 'No teams assigned'}</h3>
                 <p className="text-muted-foreground mb-4">
                   {canCreateTeams
                     ? "Get started by creating your first team to organize your maintenance work."
-                    : "No teams have been created yet. Contact your administrator to create teams."
+                    : "Ask an organization administrator to add you to a team."
                   }
                 </p>
                 {canCreateTeams && (
@@ -196,11 +210,11 @@ const Teams = () => {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {filteredTeams.map((team) => (
             <Card 
               key={team.id} 
-              className="hover:shadow-md transition-shadow cursor-pointer group"
+              className="min-w-0 hover:shadow-md transition-shadow cursor-pointer group"
               onClick={() => navigate(`/dashboard/teams/${team.id}`)}
               onKeyDown={(event) => handleTeamCardKeyDown(event, team.id)}
               role="button"
@@ -221,13 +235,14 @@ const Teams = () => {
                               <button
                                 type="button"
                                 className="inline-flex shrink-0 mt-0.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                aria-label={`QuickBooks synced ${new Date(team.quickbooks_synced_at).toLocaleDateString()}`}
+                                onClick={event => event.stopPropagation()}
+                                aria-label={`QuickBooks synced ${formatDate(team.quickbooks_synced_at)}`}
                               >
                                 <Link2 className="h-3.5 w-3.5 text-muted-foreground" />
                               </button>
                             </TooltipTrigger>
                             <TooltipContent>
-                              QB synced {new Date(team.quickbooks_synced_at).toLocaleDateString()}
+                              QB synced {formatDate(team.quickbooks_synced_at)}
                             </TooltipContent>
                           </Tooltip>
                         </TooltipProvider>
@@ -294,18 +309,18 @@ const Teams = () => {
                 {(() => {
                   const stats = listStats?.[team.id];
                   return (
-                    <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted-foreground">
                       <span className="flex items-center gap-1">
                         <Users className="h-3.5 w-3.5" />
-                        {team.member_count}
+                        <span className="sr-only">Members</span>{team.member_count}
                       </span>
                       <span className="flex items-center gap-1">
                         <Forklift className="h-3.5 w-3.5" />
-                        {stats?.equipmentCount ?? '—'}
+                        <span className="sr-only">Machines</span>{stats?.equipmentCount ?? '—'}
                       </span>
                       <span className="flex items-center gap-1">
                         <ClipboardList className="h-3.5 w-3.5" />
-                        {stats?.activeWOs ?? '—'}
+                        <span className="sr-only">Active work orders</span>{stats?.activeWOs ?? '—'}
                       </span>
                       {(stats?.overdueWOs ?? 0) > 0 && (
                         <span className="flex items-center gap-1 text-warning font-medium">
@@ -351,7 +366,7 @@ const Teams = () => {
                     })}
                     {team.members.length > 3 && (
                       <p className="text-xs text-muted-foreground text-center">
-                        +{team.members.length - 3} more members
+                        +{team.members.length - 3} more {team.members.length === 4 ? 'member' : 'members'}
                       </p>
                     )}
                     {team.members.length === 0 && (

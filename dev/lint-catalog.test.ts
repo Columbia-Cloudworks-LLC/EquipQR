@@ -2,6 +2,7 @@ import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import {
   curlDownloadArgs,
+  externalBinAsset,
   matchesFile,
   npxCliCandidates,
   parseCatalog,
@@ -105,6 +106,32 @@ describe('curlDownloadArgs', () => {
     const args = curlDownloadArgs('https://example.invalid/file', path.join(repoRoot, 'file.bin'));
     expect(args).toContain('--max-time');
     expect(args).toContain('--retry');
+  });
+});
+
+describe('externalBinAsset', () => {
+  it('names the actionlint release archive for the platform', () => {
+    expect(externalBinAsset({ name: 'actionlint', version: '1.7.7' }, 'linux', 'x64')).toEqual({
+      file: 'actionlint_1.7.7_linux_amd64.tar.gz',
+      bin: 'actionlint',
+      checksums: 'actionlint_1.7.7_checksums.txt',
+    });
+  });
+
+  it('names the Vale release archive for the platform', () => {
+    expect(externalBinAsset({ name: 'vale', version: '3.29.0' }, 'linux', 'x64').file).toBe(
+      'vale_3.29.0_Linux_64-bit.tar.gz'
+    );
+    expect(externalBinAsset({ name: 'vale', version: '3.29.0' }, 'win32', 'x64')).toEqual({
+      file: 'vale_3.29.0_Windows_64-bit.zip',
+      bin: 'vale.exe',
+      checksums: 'vale_3.29.0_checksums.txt',
+    });
+  });
+
+  it('rejects tools and platforms without a known release layout', () => {
+    expect(() => externalBinAsset({ name: 'unknown', version: '1.0.0' }, 'linux', 'x64')).toThrow(/no release asset naming/);
+    expect(() => externalBinAsset({ name: 'vale', version: '3.29.0' }, 'sunos', 'x64')).toThrow(/unsupported platform/);
   });
 });
 

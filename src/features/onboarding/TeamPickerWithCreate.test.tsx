@@ -66,6 +66,17 @@ describe('TeamPickerWithCreate', () => {
     expect(within(listbox).getByRole('option', { name: /Create new team/i })).toBeInTheDocument();
   });
 
+  it('suspends the parent form until inline team creation is resolved', async () => {
+    const onCreateModeChange = vi.fn();
+    customRender(<TeamPickerWithCreate value="team-1" onChange={mockOnChange} onCreateModeChange={onCreateModeChange} />);
+    fireEvent.click(screen.getByRole('combobox'));
+    fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: /create new team/i }));
+    expect(onCreateModeChange).toHaveBeenLastCalledWith(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onCreateModeChange).toHaveBeenLastCalledWith(false);
+    expect(mockOnChange).not.toHaveBeenCalled();
+  });
+
   it('calls confirm callback when admin selects unassigned', async () => {
     customRender(
       <TeamPickerWithCreate

@@ -14,7 +14,7 @@ describe('Parts forms', () => {
     }), ({ quantity, threshold, name: part }) => {
       const data = { name: part, quantity_on_hand: quantity, low_stock_threshold: threshold };
       expect(inventoryItemFormSchema.safeParse(data).success).toBe(
-        Number.isInteger(quantity) && quantity >= -10000 && Number.isInteger(threshold) && threshold >= 1,
+        Number.isInteger(quantity) && quantity >= -10000 && Number.isInteger(threshold) && threshold >= 0,
       );
     }));
 

@@ -110,6 +110,26 @@ describe('PMTemplateEquipmentAssignmentMenu', () => {
     expect(screen.getByRole('button', { name: /Assigned Equipment \(1\)/i })).toBeInTheDocument();
   });
 
+  it('cannot apply an invisible selection after a change of team', async () => {
+    mockUseEquipmentSummaries.mockReturnValue({
+      data: [
+        makeEquipment({ id: 'eq-1', name: 'Truck 1', team_id: 'team-1' }),
+        makeEquipment({ id: 'eq-2', name: 'Truck 2', team_id: 'team-2' }),
+      ],
+      isLoading: false,
+    });
+    mockUseSelectedTeam.mockReturnValue({ selectedTeamId: 'team-1' });
+    const picker = () => <PMTemplateEquipmentAssignmentMenu templateId="template-1" templateName="PM" />;
+    const { rerender } = render(picker());
+    fireEvent.click(screen.getByRole('button', { name: /apply to equipment/i }));
+    fireEvent.click(await screen.findByRole('checkbox'));
+    expect(screen.getByRole('button', { name: /apply template/i })).toBeEnabled();
+    mockUseSelectedTeam.mockReturnValue({ selectedTeamId: 'team-2' });
+    rerender(picker());
+    expect(await screen.findByText('Truck 2')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /apply template/i })).toBeDisabled();
+  });
+
   it('opens the picker with current-default markers for assigned equipment', async () => {
     mockUseEquipmentSummaries.mockReturnValue({
       data: [

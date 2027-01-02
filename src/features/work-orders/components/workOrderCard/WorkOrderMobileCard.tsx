@@ -1,3 +1,4 @@
+import { getWorkOrderCardNavigationProps } from './workOrderCardNavigation';
 import { resolveWorkOrderAssignment } from '@/features/work-orders/utils/resolveWorkOrderAssignment';
 import React, { memo, useMemo } from 'react';
 import { Card, CardContent, CardTitle } from '@/components/ui/card';
@@ -14,6 +15,7 @@ import {
   formatStatus,
   isOverdue,
   isTerminalStatus,
+  workOrderRecordDateLabel,
 } from '@/features/work-orders/utils/workOrderHelpers';
 import { formatDueDisplay, parseDue } from '@/features/work-orders/calendar';
 import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
@@ -56,7 +58,7 @@ export const WorkOrderMobileCard: React.FC<WorkOrderMobileCardProps> = memo(({
   const initials = useMemo(() => getAssigneeInitials(assigneeName), [assigneeName]);
 
   const isInteractive = Boolean(onNavigate);
-  const isWorkOrderOverdue = isOverdue(dueDateValue, workOrder.status);
+  const isWorkOrderOverdue = isOverdue(dueDateValue, workOrder.status, workOrder.due_date_has_time);
   const statusBorderClass = getWorkOrderStatusBorderWithOverdue(workOrder.status, isWorkOrderOverdue);
   const statusTintClass = getStatusBackgroundTint(workOrder.status, isWorkOrderOverdue);
 
@@ -65,19 +67,26 @@ export const WorkOrderMobileCard: React.FC<WorkOrderMobileCardProps> = memo(({
     formatDay: formatDate,
     formatTimed: formatRelative,
   });
-  const dateLabel = dueLabel
-    ? (isWorkOrderOverdue ? `Overdue ${dueLabel}` : `Due ${dueLabel}`)
-    : formatRelative(createdDateValue);
+  const completedDate = workOrder.status === 'completed' ? workOrder.completed_date : null;
+  const showEntryDate = workOrderRecordDateLabel(workOrder) === 'Entered';
+  const recordDate = showEntryDate
+    ? `Entered ${formatDate(createdDateValue)}`
+    : `Created ${formatRelative(createdDateValue)}`;
+  const dateLabel = completedDate
+    ? `Completed ${formatDate(completedDate)}`
+    : dueLabel
+      ? `${isWorkOrderOverdue ? 'Overdue' : 'Due'} ${dueLabel}`
+      : recordDate;
 
   const isPendingSync = Boolean((workOrder as MergedWorkOrder)._isPendingSync);
   const showInvoiceRow =
-    Boolean(workOrder.invoiceStatus ?? workOrder.invoice_status) || isPendingSync;
+    (canViewCosts && Boolean(workOrder.invoiceStatus ?? workOrder.invoice_status)) || isPendingSync;
 
   const handleQRClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (isPendingSync) {
       toast.info('Pending sync', {
-        description: 'QR codes and printable worksheets are available after the work order syncs.',
+        description: 'The QR code is available after the work order syncs.',
       });
       return;
     }
@@ -90,22 +99,12 @@ export const WorkOrderMobileCard: React.FC<WorkOrderMobileCardProps> = memo(({
         'transition-all duration-normal',
         statusBorderClass,
         statusTintClass,
-        isTerminal && 'opacity-70',
         isInteractive && 'hover:shadow-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
       )}
-      role={isInteractive ? 'button' : undefined}
-      tabIndex={isInteractive ? 0 : undefined}
-      onClick={isInteractive ? () => onNavigate!(workOrder.id) : undefined}
-      onKeyDown={isInteractive ? (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          e.stopPropagation();
-          onNavigate!(workOrder.id);
-        }
-      } : undefined}
+      {...getWorkOrderCardNavigationProps(workOrder.id, onNavigate)}
     >
       <CardContent standalone className="p-2.5">
-        <div className="grid min-w-0 grid-cols-[2.75rem_1fr_auto] gap-x-2.5 gap-y-1">
+        <div className="grid min-w-0 grid-cols-[2.75rem_minmax(0,1fr)_auto] gap-x-2.5 gap-y-1">
           <div className="row-start-1 row-span-2 self-start">
             <WorkOrderEquipmentThumbnail
               imageUrl={workOrder.equipmentImageUrl}
@@ -147,9 +146,9 @@ export const WorkOrderMobileCard: React.FC<WorkOrderMobileCardProps> = memo(({
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-8 w-8 shrink-0 -mr-1 text-muted-foreground hover:text-foreground"
+                className="h-12 w-12 shrink-0 -mr-1 text-muted-foreground hover:text-foreground"
                 onClick={handleQRClick}
-                aria-label={`Show QR code and print options for ${workOrder.title}`}
+                aria-label={`Show QR code for ${workOrder.title}`}
               >
                 <QrCode className="h-4 w-4" aria-hidden />
               </Button>
@@ -165,13 +164,13 @@ export const WorkOrderMobileCard: React.FC<WorkOrderMobileCardProps> = memo(({
             ) : null}
             {showInvoiceRow ? (
               <div className="flex flex-wrap items-center gap-1">
-                <QuickBooksInvoiceStatusBadge
+                {canViewCosts && (<QuickBooksInvoiceStatusBadge
                   status={workOrder.invoiceStatus ?? workOrder.invoice_status}
                   invoiceNumber={workOrder.quickbooksInvoiceNumber ?? workOrder.quickbooks_invoice_number}
                   balanceCents={workOrder.invoiceBalanceCents ?? workOrder.invoice_balance_cents}
                   paidAt={workOrder.invoicePaidAt ?? workOrder.invoice_paid_at}
-                  className="rounded-full px-1.5 py-0 text-[10px]"
-                />
+                  className="max-w-full whitespace-normal wrap-anywhere rounded-md px-1.5 py-0.5 text-[11px]"
+                />)}
                 {isPendingSync ? (
                   <PendingSyncBadge className="shrink-0 text-[10px]" />
                 ) : null}
@@ -216,6 +215,9 @@ export const WorkOrderMobileCard: React.FC<WorkOrderMobileCardProps> = memo(({
                 <Calendar className="h-3 w-3" aria-hidden />
                 {dateLabel}
               </span>
+              {showEntryDate && (completedDate || dueLabel) && (
+                <span className="text-[11px] text-muted-foreground">{recordDate}</span>
+              )}
               {canViewCosts && (
                 <WorkOrderCostSubtotal
                   workOrderId={workOrder.id}
@@ -228,6 +230,8 @@ export const WorkOrderMobileCard: React.FC<WorkOrderMobileCardProps> = memo(({
             <div className="shrink-0 self-end">
               <WorkOrderQuickActions
                 workOrderId={workOrder.id}
+                identity={workOrder}
+                createdBy={workOrder.created_by}
                 workOrderStatus={workOrder.status}
                 equipmentTeamId={workOrder.equipmentTeamId}
                 canDelete={canDelete}

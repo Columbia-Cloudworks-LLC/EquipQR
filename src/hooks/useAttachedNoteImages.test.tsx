@@ -24,6 +24,16 @@ describe('useAttachedNoteImages', () => {
     expect(result.current.attachedImages).toEqual([file]);
   });
 
+  it('keeps offline captures for new notes that queue photos', () => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    const { result } = renderHook(() => useAttachedNoteImages({ allowOffline: true }));
+    const photo = new File(['fixture'], 'repair.png', { type: 'image/png' });
+    act(() => result.current.handleImagesAdd([photo]));
+    expect(result.current.attachedImages).toEqual([photo]);
+    act(() => result.current.handleImageRemove(0));
+    expect(result.current.attachedImages).toEqual([]);
+  });
+
   it('calls onAddWhileOffline and skips attach when offline', () => {
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
     const onAddWhileOffline = vi.fn();

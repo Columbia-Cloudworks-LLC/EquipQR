@@ -22,14 +22,13 @@ const EquipmentToolbar: React.FC<EquipmentToolbarProps> = ({
   onQuickFilter,
   onSortChange,
   filterOptions,
-  hasActiveFilters,
   activeQuickFilter,
   viewMode,
   onViewModeChange,
   canImport = false,
   canExport = false,
   onImportCsv,
-  equipment = [],
+  exportFilters,
   columnPicker,
 }) => {
   // `filters.team` is driven by the global TopBar selection and is intentionally
@@ -48,8 +47,8 @@ const EquipmentToolbar: React.FC<EquipmentToolbarProps> = ({
   return (
     <div className="flex flex-col gap-2">
       {/* Single toolbar row */}
-      <div className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+      <div className="list-toolbar flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2">
+        <div className="flex min-w-0 flex-auto flex-wrap items-center gap-2">
           {/* Search */}
           <ToolbarSearchInput
             value={filters.search}
@@ -83,13 +82,13 @@ const EquipmentToolbar: React.FC<EquipmentToolbarProps> = ({
           {columnPicker}
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {showRightControls && (
             <>
               {canImport && (
                 <EquipmentImportMenu onImportCsv={onImportCsv ?? (() => {})} />
               )}
-              {canExport && <EquipmentDownloadMenu equipment={equipment} />}
+              {canExport && <EquipmentDownloadMenu filters={exportFilters} />}
             </>
           )}
 
@@ -108,7 +107,7 @@ const EquipmentToolbar: React.FC<EquipmentToolbarProps> = ({
       </div>
 
       {/* Active filter badges row -- only when filters are active */}
-      {hasActiveFilters && (
+      {activeFilterCount > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 px-1">
           <span className="text-xs text-muted-foreground">Active:</span>
 

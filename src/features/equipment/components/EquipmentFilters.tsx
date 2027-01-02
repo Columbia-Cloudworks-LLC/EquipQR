@@ -21,7 +21,7 @@ export const EquipmentFilters: React.FC<EquipmentFiltersProps> = ({
   canImport,
   canExport,
   onImportCsv,
-  equipment,
+  exportFilters,
   columnPicker,
 }) => {
   const isMobile = useIsMobile();
@@ -77,7 +77,7 @@ export const EquipmentFilters: React.FC<EquipmentFiltersProps> = ({
       canImport={canImport}
       canExport={canExport}
       onImportCsv={onImportCsv}
-      equipment={equipment}
+      exportFilters={exportFilters}
       columnPicker={columnPicker}
     />
   );

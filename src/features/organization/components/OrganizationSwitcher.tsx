@@ -1,3 +1,4 @@
+import { toast } from 'sonner';
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Check, ChevronsUpDown, Building } from 'lucide-react';
@@ -13,6 +14,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import WorkspaceAvatar from '@/components/layout/WorkspaceAvatar';
 import { useOrganization } from '@/contexts/OrganizationContext';
+import { isShopAdmin, orgLinks } from '@/components/settings/settingsRoutes';
 import { cn } from '@/lib/utils';
 
 /** Helper to format role for display */
@@ -28,20 +30,30 @@ interface OrganizationSwitcherProps {
    * - `topbar` — compact, single-line trigger styled to flow inside the global
    *   breadcrumb in `TopBar` (logo + org name + chevron; no role line).
    */
-  variant?: 'sidebar' | 'topbar';
+  variant?: 'sidebar' | 'topbar' | 'settings';
+  beforeSwitch?: () => boolean;
 }
 
 const OrganizationSwitcher: React.FC<OrganizationSwitcherProps> = ({
   className,
   variant = 'sidebar',
+  beforeSwitch,
 }) => {
   const { currentOrganization, userOrganizations, switchOrganization, isLoading } = useOrganization();
   const navigate = useNavigate();
   const [logoError, setLogoError] = useState(false);
 
   const handleOrganizationSwitch = async (organizationId: string) => {
+    if (currentOrganization?.id === organizationId) return;
+    if (beforeSwitch && !beforeSwitch()) return;
     const switched = await switchOrganization(organizationId);
     if (switched === false) {
+      toast.error('Could not switch organizations. Please try again.');
+      return;
+    }
+    if (variant === 'settings') {
+      const next = userOrganizations.find(item => item.id === organizationId);
+      navigate(isShopAdmin(next ?? null) ? orgLinks.overview : orgLinks.access);
       return;
     }
     navigate('/dashboard');
@@ -123,7 +135,7 @@ const OrganizationSwitcher: React.FC<OrganizationSwitcherProps> = ({
                   {currentOrganization.name}
                 </span>
                 <span className="text-[10px] sm:text-xs text-muted-foreground">
-                  {formatRole(currentOrganization.userRole)}
+                  {currentOrganization.isSupportAccess ? 'Support' : formatRole(currentOrganization.userRole)}
                 </span>
               </div>
             </div>
@@ -131,7 +143,7 @@ const OrganizationSwitcher: React.FC<OrganizationSwitcherProps> = ({
           </Button>
         )}
       </DropdownMenuTrigger>
-      <DropdownMenuContent className="w-56 sm:w-64" align="start" side="bottom">
+      <DropdownMenuContent className="w-56 sm:w-64 max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto overscroll-contain" align="start" side="bottom">
         <DropdownMenuLabel className="text-xs sm:text-sm">Switch Organization</DropdownMenuLabel>
         <DropdownMenuSeparator />
         {userOrganizations.map((organization) => (
@@ -155,7 +167,7 @@ const OrganizationSwitcher: React.FC<OrganizationSwitcherProps> = ({
               </div>
               <div className="flex items-center gap-1 mt-1">
                 <span className="text-[10px] sm:text-xs text-muted-foreground">
-                  {formatRole(organization.userRole)}
+                  {organization.isSupportAccess ? 'Support' : formatRole(organization.userRole)}
                 </span>
                 {organization.userStatus !== 'active' && (
                   <Badge variant="outline" className="text-[10px] sm:text-xs px-1 py-0">

@@ -40,7 +40,7 @@ export async function createQuickForm(input: {
   name: string;
   description?: string | null;
   formData: QuickFormData;
-}): Promise<{ form: QuickForm; rawToken: string }> {
+}): Promise<string> {
   const { data, error } = await supabase.rpc('create_quick_form', {
     p_organization_id: input.organizationId,
     p_name: input.name,
@@ -50,26 +50,17 @@ export async function createQuickForm(input: {
 
   if (error) throw error;
   const row = Array.isArray(data) ? data[0] : data;
-  if (!row?.quick_form_id || !row?.raw_token) {
+  if (!row?.quick_form_id) {
     throw new Error('Quick form creation failed');
   }
 
-  const { data: form, error: fetchError } = await supabase
-    .from('quick_forms')
-    .select('*')
-    .eq('id', row.quick_form_id)
-    .eq('organization_id', input.organizationId)
-    .single();
-
-  if (fetchError) throw fetchError;
-  return {
-    form: mapQuickFormRow(form),
-    rawToken: row.raw_token as string,
-  };
+  // The transaction already committed. A failed list reload must not invite another create.
+  return row.quick_form_id;
 }
 
 export async function updateQuickForm(input: {
   formId: string;
+  expectedUpdatedAt: string;
   organizationId: string;
   name?: string;
   description?: string | null;
@@ -87,21 +78,26 @@ export async function updateQuickForm(input: {
     .update(updateData)
     .eq('id', input.formId)
     .eq('organization_id', input.organizationId)
+    .eq('updated_at', input.expectedUpdatedAt)
     .select()
-    .single();
+    .maybeSingle();
 
   if (error) throw error;
+  if (!data) throw new Error('The form changed or is no longer available.');
   return mapQuickFormRow(data);
 }
 
 export async function deleteQuickForm(formId: string, organizationId: string): Promise<void> {
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('quick_forms')
     .delete()
     .eq('id', formId)
-    .eq('organization_id', organizationId);
+    .eq('organization_id', organizationId)
+    .select('id')
+    .single();
 
   if (error) throw error;
+  if (data?.id !== formId) throw new Error('Could not confirm form deletion.');
 }
 
 export function rotateQuickFormToken(

@@ -11,21 +11,20 @@ export function buildAccessDeniedRedirectUrl(
   error: string,
   userFriendlyError: string,
 ): string {
-  return `${productionUrl}/dashboard/organization?qb_error=${encodeURIComponent(error)}&qb_error_description=${encodeURIComponent(userFriendlyError)}`;
+  return `${productionUrl}/dashboard/organization/integrations?qb_error=${encodeURIComponent(error)}&qb_error_description=${encodeURIComponent(userFriendlyError)}`;
 }
 
 export function buildOAuthErrorRedirectUrl(
   productionUrl: string,
   userMessage: string,
 ): string {
-  return `${productionUrl}/dashboard/organization?qb_error=oauth_failed&qb_error_description=${encodeURIComponent(userMessage)}`;
+  return `${productionUrl}/dashboard/organization/integrations?qb_error=oauth_failed&qb_error_description=${encodeURIComponent(userMessage)}`;
 }
 
 export function buildSuccessRedirectUrl(params: {
   productionUrl: string;
   originUrl: string | null;
   redirectUrl: string | null;
-  realmId: string;
 }): string {
   const isOriginValidRedirect = !!params.originUrl &&
     isValidRedirectUrl(params.originUrl, params.productionUrl);
@@ -39,8 +38,8 @@ export function buildSuccessRedirectUrl(params: {
   const finalBaseUrl = (isOriginValidRedirect ? params.originUrl! : params.productionUrl)
     .replace(/\/+$/, "");
 
-  const defaultRedirectPath = "/dashboard/organization";
-  const connectedParams = `qb_connected=true&realm_id=${params.realmId}`;
+  const defaultRedirectPath = "/dashboard/organization/integrations";
+  const connectedParams = `qb_review=true`;
 
   if (params.redirectUrl) {
     if (!isValidRedirectUrl(params.redirectUrl, params.productionUrl)) {

@@ -1,7 +1,7 @@
+import { Link } from 'react-router-dom';
 import React from 'react';
 import { Card, CardContent } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { FileSpreadsheet, ShieldX, Building2 } from 'lucide-react';
+import { ShieldX, Building2 } from 'lucide-react';
 import Page from '@/components/layout/Page';
 import PageHeader from '@/components/layout/PageHeader';
 
@@ -19,20 +19,10 @@ export const ReportsConsoleState: React.FC<ReportsConsoleStateProps> = ({ varian
     <Page maxWidth="7xl" padding="responsive">
       <div className="space-y-6">
         <PageHeader
-          title="Fleet Export Console"
-          description={
-            isNoOrg
-              ? 'Select an organization to access fleet export modules.'
-              : 'Export detailed reports for your fleet management data.'
-          }
-          meta={
-            <Badge variant="outline" className="font-mono text-[10px] uppercase tracking-wide">
-              Export Console
-            </Badge>
-          }
+          title="Reports"
         />
 
-        <Card className="border-border/60 texture-grain">
+        <Card>
           <CardContent className="py-10">
             <div className="mx-auto max-w-md text-center">
               {isNoOrg ? (
@@ -46,13 +36,11 @@ export const ReportsConsoleState: React.FC<ReportsConsoleStateProps> = ({ varian
               <p className="mt-2 text-sm text-muted-foreground">
                 {isNoOrg
                   ? 'Choose an organization from the header to view available export modules and record counts.'
-                  : 'Only organization owners and admins can export reports. Contact your administrator for access.'}
+                  : 'Fleet exports require an organization owner or admin. Team exports require a requestor or viewer role. Ask your admin for the report you need.'}
               </p>
-              {!isNoOrg && (
-                <div className="mt-4 flex justify-center">
-                  <FileSpreadsheet className="h-5 w-5 text-muted-foreground/50" aria-hidden />
-                </div>
-              )}
+              <Link className="mt-4 inline-flex min-h-11 items-center text-primary underline" to="/dashboard">
+                Back to Home
+              </Link>
             </div>
           </CardContent>
         </Card>

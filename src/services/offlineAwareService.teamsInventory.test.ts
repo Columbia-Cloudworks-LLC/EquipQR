@@ -73,9 +73,20 @@ describe('teams, inventory and equipment edits with no connection', () => {
     expect(queue.getAll().map(item => [item.type, item.payload])).toEqual([
       ['team_create', { team, creatorId: USER }],
       ['inventory_create', { itemId: 'item-device-id', formData: form, createAttempted: false }],
-      ['inventory_update', { itemId: 'item-device-id', formData: { name: 'Oil filter (long)' } }],
+      ['inventory_update', { itemId: 'item-device-id', formData: { name: 'Oil filter (long)' }, requestId: expect.any(String) }],
       ['inventory_adjust', { itemId: 'item-device-id', delta: -1, reason: 'Used' }],
     ]);
+  });
+
+  it('keeps a stable group id with an offline part, including after a lost create response', async () => {
+    setOnline(true);
+    mockCreateItem.mockRejectedValueOnce(new Error('Failed to fetch'));
+    await service.createInventoryItem('part', {
+      ...form, alternateGroupMode: 'new', newAlternateGroupName: 'Filters',
+    });
+    const [saved] = queue.getAll();
+    expect(saved).toMatchObject({ payload: { createAttempted: true, pendingGroupId: expect.any(String) } });
+    expect(new OfflineQueueService(USER, ORG).getAll()).toEqual([saved]);
   });
 
   it('sends them straight to the server when connected, with the id chosen on the device', async () => {
@@ -184,6 +195,7 @@ describe('teams, inventory and equipment edits with no connection', () => {
     await service.createInventoryItem('item-offline', form);
 
     expect(lost.queuedOffline).toBe(true);
+    expect(lost.queuedAt).toBe(queue.getAll()[0].timestamp);
     expect(queue.getAll().map(item => item.payload)).toEqual([
       { itemId: 'item-lost', formData: form, createAttempted: true },
       // Never sent: nothing can be on the server.
@@ -213,6 +225,18 @@ describe('teams, inventory and equipment edits with no connection', () => {
     expect(result.queuedOffline).toBe(true);
     expect(started.queuedOffline).toBe(true);
     expect(queue.getAll().map(item => item.type)).toEqual(['work_order_create', 'work_order_status']);
+  });
+
+  it('keeps the original request for an equipment edit with a lost online reply', async () => {
+    setOnline(true);
+    mockEquipmentUpdate.mockResolvedValueOnce({ success: false, error: 'TypeError: Failed to fetch' });
+    const result = await service.updateEquipment('unit', { location: 'Shop' }, 'v1');
+    expect(result.queuedOffline).toBe(true);
+    const key = mockEquipmentUpdate.mock.calls[0][4];
+    expect(key).toEqual(expect.any(String));
+    expect(queue.getAll()).toMatchObject([{ type: 'equipment_update', payload: {
+      equipmentId: 'unit', data: { location: 'Shop' }, serverUpdatedAt: 'v1', requestId: key,
+    } }]);
   });
 
   it('queues an edit to equipment created offline even when connected, behind its create', async () => {

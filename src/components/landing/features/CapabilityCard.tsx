@@ -1,22 +1,11 @@
-import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import type { LucideIcon } from 'lucide-react';
+import type { Capability } from '@/pages/features/data/featurePageTypes';
 
-interface CapabilityCardProps {
-  icon: LucideIcon;
-  name: string;
-  description: string;
-}
-
-export const CapabilityCard = ({ icon: Icon, name, description }: CapabilityCardProps) => {
-  return (
-    <Card className="border-border bg-card hover:bg-card/80 transition-colors">
-      <CardHeader>
-        <div className="flex items-center gap-3 mb-2">
-          <Icon className="h-6 w-6 text-primary" />
-          <CardTitle className="text-lg">{name}</CardTitle>
-        </div>
-        <CardDescription>{description}</CardDescription>
-      </CardHeader>
-    </Card>
-  );
-};
+export const CapabilityCard = ({ icon: Icon, name, description }: Capability) => (
+  <div className="grid gap-2 py-4 md:grid-cols-[2fr_3fr] md:gap-8">
+    <dt className="flex items-center gap-3 font-semibold">
+      <Icon className="h-5 w-5 shrink-0 text-primary" aria-hidden />
+      {name}
+    </dt>
+    <dd className="text-muted-foreground">{description}</dd>
+  </div>
+);

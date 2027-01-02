@@ -18,6 +18,8 @@ import {
 import { requireOperatorCheckinAssignmentToken } from "../_shared/operator-checkin-public-auth.ts";
 import { isTurnstileRequired, verifyTurnstile } from "../_shared/turnstile-gate.ts";
 import {
+  formatCheckinCoordinates,
+  hashToken,
   normalizeTextValue,
   parseTemplateData,
   resolveEquipmentSnapshotValue,
@@ -39,13 +41,13 @@ interface LoadRequest {
 
 interface SubmitRequest {
   action: "submit";
+  revision: string;
   token: string;
   operatorFieldValues: Record<string, unknown>;
   checklistAnswers: OperatorChecklistAnswer[];
   clientTimezone?: string | null;
   latitude?: number | null;
   longitude?: number | null;
-  location?: string | null;
   captchaToken?: string;
   requestFingerprint?: string | null;
 }
@@ -59,7 +61,6 @@ function buildClientFieldValues(
     clientTimezone?: string | null;
     latitude?: number | null;
     longitude?: number | null;
-    location?: string | null;
     locationEnabled: boolean;
   },
 ): CapturedFieldValue[] {
@@ -74,11 +75,7 @@ function buildClientFieldValues(
     } else if (key === "browser_timezone") {
       value = normalizeTextValue(input.clientTimezone, 100);
     } else if (key === "gps_location" && input.locationEnabled) {
-      if (typeof input.latitude === "number" && typeof input.longitude === "number") {
-        value = input.location ?? `${input.latitude}, ${input.longitude}`;
-      } else {
-        value = "Not provided";
-      }
+      value = formatCheckinCoordinates(input.latitude, input.longitude);
     }
 
     captured.push({
@@ -169,39 +166,47 @@ Deno.serve(withCorrelationId(async (req, _ctx) => {
     (field) => field.source === "client_context" && field.clientKey === "gps_location",
   );
 
+  const equipmentFieldValues = equipment
+    ? buildEquipmentFieldValues(templateData.dataFields, equipment)
+    : [];
+
+  const templateSnapshot = {
+    id: template.id,
+    name: template.name,
+    description: null,
+    checklistItems: templateData.checklistItems,
+    dataFields: templateData.dataFields,
+  };
+
+  const revision = await hashToken(JSON.stringify([settings.id, equipment?.id, templateSnapshot, equipmentFieldValues, locationEnabled && gpsFieldSelected]));
+
   if (body.action === "load") {
     const captchaRequired = isTurnstileRequired();
-    const settingsId = typeof settings.id === "string" ? settings.id : null;
-    let alreadySubmittedToday = false;
-    let lastSubmittedAt: string | null = null;
-    if (settingsId) {
-      const dayStart = new Date();
-      dayStart.setUTCHours(0, 0, 0, 0);
-      // Public QR callers are unauthenticated and lack org-member SELECT permissions
-      // on operator_checkin_submissions. Token-scoped verification is already completed above
-      // via requireOperatorCheckinAssignmentToken, authorizing service-role lookup for settings_id.
-      const { data: existing } = await createAdminSupabaseClient()
-        .from("operator_checkin_submissions")
-        .select("submitted_at")
-        .eq("settings_id", settingsId)
-        .gte("submitted_at", dayStart.toISOString())
-        .order("submitted_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      if (existing && typeof existing.submitted_at === "string") {
-        alreadySubmittedToday = true;
-        lastSubmittedAt = existing.submitted_at;
-      }
+    if (typeof settings.id !== "string" || !settings.id) {
+      return createErrorResponse("Check-in is not available", 503, { req });
     }
+    const dayStart = new Date();
+    dayStart.setUTCHours(0, 0, 0, 0);
+    // Token verification above authorizes this service-role lookup only for
+    // the resolved assignment. Unknown daily status must not start a new form.
+    const { data: existing, error: lookupError } = await createAdminSupabaseClient()
+      .from("operator_checkin_submissions")
+      .select("submitted_at")
+      .eq("settings_id", settings.id)
+      .gte("submitted_at", dayStart.toISOString())
+      .order("submitted_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (lookupError) {
+      console.error("[OPERATOR-CHECKIN] Daily status unavailable:", lookupError.code);
+      return createErrorResponse("Check-in is not available", 503, { req });
+    }
+    const lastSubmittedAt = existing?.submitted_at ?? null;
+    const alreadySubmittedToday = lastSubmittedAt !== null;
     return createJsonResponse({
-      template: {
-        id: template.id,
-        name: template.name,
-        description: template.description,
-        checklistItems: templateData.checklistItems,
-        dataFields: templateData.dataFields,
-      },
-      equipmentPreviewFields: equipment ? buildEquipmentFieldValues(templateData.dataFields, equipment) : [],
+      revision,
+      template: templateSnapshot,
+      equipmentPreviewFields: equipmentFieldValues,
       locationCollectionEnabled: locationEnabled && gpsFieldSelected,
       captchaRequired,
       alreadySubmittedToday,
@@ -213,6 +218,18 @@ Deno.serve(withCorrelationId(async (req, _ctx) => {
 
   if (body.action !== "submit") {
     return createErrorResponse("Unsupported action", 400, { req });
+  }
+
+  if (body.revision !== revision) {
+    return createErrorResponse("Check-in is not available", 412, { req });
+  }
+  if (!body.operatorFieldValues || typeof body.operatorFieldValues !== "object" || Array.isArray(body.operatorFieldValues)) {
+    return createErrorResponse("Required fields missing", 400, { req });
+  }
+  if (!Array.isArray(body.checklistAnswers) || body.checklistAnswers.some((a) =>
+    !a || typeof a.item_id !== "string" || typeof a.passed !== "boolean"
+  )) {
+    return createErrorResponse("Checklist incomplete", 400, { req });
   }
 
   const captchaOk = await verifyTurnstile(body.captchaToken, "operator_check_in");
@@ -227,7 +244,7 @@ Deno.serve(withCorrelationId(async (req, _ctx) => {
     body.operatorFieldValues ?? {},
   );
   if (!operatorValidation.isComplete) {
-    return createErrorResponse(operatorValidation.errors[0] ?? "Required fields missing", 400, { req });
+    return createErrorResponse("Required fields missing", 400, { req });
   }
 
   const checklistValidation = validateOperatorChecklistAnswers(
@@ -235,7 +252,7 @@ Deno.serve(withCorrelationId(async (req, _ctx) => {
     body.checklistAnswers ?? [],
   );
   if (!checklistValidation.isComplete) {
-    return createErrorResponse(checklistValidation.errors[0] ?? "Checklist incomplete", 400, { req });
+    return createErrorResponse("Checklist incomplete", 400, { req });
   }
 
   const sanitizedChecklistAnswers = sanitizeOperatorChecklistAnswers(
@@ -250,33 +267,20 @@ Deno.serve(withCorrelationId(async (req, _ctx) => {
     clientTimezone: body.clientTimezone,
     latitude: body.latitude,
     longitude: body.longitude,
-    location: body.location,
     locationEnabled: locationEnabled && gpsFieldSelected,
   });
-  const equipmentFieldValues = equipment
-    ? buildEquipmentFieldValues(templateData.dataFields, equipment)
-    : [];
-
-  const templateSnapshot = {
-    id: template.id,
-    name: template.name,
-    description: template.description,
-    checklistItems: templateData.checklistItems,
-    dataFields: templateData.dataFields,
-  };
-
   const { data: inserted, error: insertError } = await createAdminSupabaseClient().rpc(
     "submit_operator_checkin_public",
     {
       p_token_hash: tokenHash,
-    p_operator_field_values: operatorFieldValues,
-    p_client_field_values: clientFieldValues,
-    p_equipment_field_values: equipmentFieldValues,
-    p_checklist_answers: sanitizedChecklistAnswers,
-    p_template_snapshot: templateSnapshot,
-    p_is_complete: true,
-    p_required_item_count: checklistValidation.requiredItemCount,
-    p_answered_required_count: checklistValidation.answeredRequiredCount,
+      p_operator_field_values: operatorFieldValues,
+      p_client_field_values: clientFieldValues,
+      p_equipment_field_values: equipmentFieldValues,
+      p_checklist_answers: sanitizedChecklistAnswers,
+      p_template_snapshot: templateSnapshot,
+      p_is_complete: true,
+      p_required_item_count: checklistValidation.requiredItemCount,
+      p_answered_required_count: checklistValidation.answeredRequiredCount,
       p_request_fingerprint:
         typeof body.requestFingerprint === "string"
           ? body.requestFingerprint.slice(0, 128)

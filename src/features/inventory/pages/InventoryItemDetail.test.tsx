@@ -8,8 +8,15 @@ import * as useInventoryModule from '@/features/inventory/hooks/useInventory';
 import * as inventoryEquipmentLinkMutations from '@/features/inventory/hooks/inventoryEquipmentLinkMutations';
 import { useIsMobile } from '@/hooks/use-mobile';
 
+// Fixture represents legacy catalog stock without a tracked receipt.
+vi.mock('@/features/inventory/receiving/client', () => ({
+  command: async (_org: string, _job: string, action: string) =>
+    action === 'pick_sources' ? { unit: null, bins: [], sources: [] } : [],
+}));
+
 const mockNavigate = vi.fn();
 let mockSearchParams = new URLSearchParams();
+let mockOrgRole: 'admin' | 'member' = 'member';
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual('react-router-dom');
   return {
@@ -25,6 +32,7 @@ vi.mock('@/contexts/OrganizationContext', () => ({
     currentOrganization: {
       id: 'org-1',
       name: 'Test Org',
+      userRole: mockOrgRole,
       inventoryDefaultLocationName: 'Main Shop',
       inventoryDefaultLocationAddress: '500 Org Default St',
       inventoryDefaultLocationCity: 'Austin',
@@ -232,16 +240,16 @@ vi.mock('@/features/inventory/hooks/useAlternateGroups', () => ({
   useAddInventoryItemToGroup: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
 }));
 
-const setupMocks = (options: { rules?: PartCompatibilityRule[]; itemLoading?: boolean } = {}) => {
+const setupMocks = (options: { rules?: PartCompatibilityRule[]; itemLoading?: boolean; retry?: () => void } = {}) => {
   const rules = options.rules ?? mockRules;
   const itemLoading = options.itemLoading ?? false;
 
   vi.mocked(useInventoryModule.useInventoryItem).mockReturnValue({
-    data: itemLoading ? null : mockItem,
+    data: itemLoading || options.retry ? null : mockItem,
     isLoading: itemLoading,
-    isError: false,
-    error: null,
-    refetch: vi.fn(),
+    isError: !!options.retry,
+    error: options.retry ? new Error('Unable to load item') : null,
+    refetch: options.retry ?? vi.fn(),
   } as unknown as ReturnType<typeof useInventoryModule.useInventoryItem>);
 
   vi.mocked(useInventoryModule.useInventoryTransactions).mockReturnValue({
@@ -344,6 +352,10 @@ describe('InventoryItemDetail - Compatibility Rules', () => {
   it('shows skeleton while loading', () => {
     setupMocks({ itemLoading: true });
     renderDetail();
+    expect(useInventoryModule.useCompatibleEquipmentForItem).toHaveBeenCalledWith(undefined, 'item-1');
+    expect(useInventoryModule.useCompatibilityRulesForItem).toHaveBeenCalledWith(undefined, 'item-1');
+    expect(useInventoryModule.useEquipmentMatchingItemRules).toHaveBeenCalledWith(undefined, 'item-1');
+    expect(useInventoryModule.useInventoryTransactions).toHaveBeenCalledWith(undefined, 'item-1', expect.anything());
     const skeletons = document.querySelectorAll('[class*="animate-shimmer"], .bg-muted.rounded-md');
     expect(skeletons.length).toBeGreaterThan(0);
   });
@@ -463,6 +475,23 @@ describe('InventoryItemDetail - Quantity Adjustment', () => {
     expect(screen.getByRole('heading', { name: /adjust quantity/i })).toBeInTheDocument();
   });
 
+  it('identifies the part and previews negative stock before submitting', async () => {
+    renderDetail();
+    fireEvent.click(screen.getByRole('button', { name: /adjust/i }));
+    expect(await screen.findByText(/Test Part · SKU TEST-001/)).toBeVisible();
+    fireEvent.click(await screen.findByRole('button', { name: /take more/i }));
+    const amount = screen.getByRole('spinbutton', { name: /take from inventory/i });
+    const reason = screen.getByRole('textbox', { name: /reason/i });
+    const take = screen.getByRole('button', { name: /^take$/i });
+    expect(amount.compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(reason.compareDocumentPosition(take) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.change(amount, { target: { value: '101' } });
+    expect(screen.getByText(/negative stock balance/)).toHaveTextContent('-1');
+    fireEvent.change(amount, { target: { value: '100' } });
+    expect(screen.queryByText(/negative stock balance/)).toBeNull();
+    expect(mockAdjustMutateAsync).not.toHaveBeenCalled();
+  });
+
   it('resets the adjustment reason when closing with the cancel button', async () => {
     renderDetail();
     expectItemHeading();
@@ -487,6 +516,30 @@ describe('InventoryItemDetail - Tab Navigation', () => {
     setupMocks();
   });
 
+  it('offers a single add action when no compatibility rules exist', async () => {
+    vi.mocked(useInventoryModule.useCompatibilityRulesForItem, { partial: true })
+      .mockReturnValue({ data: [], isLoading: false });
+    renderDetail();
+    await activateTab(/compatibility/i);
+    expect(screen.getByRole('button', { name: /add rules/i })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /edit rules/i })).toBeNull();
+  });
+
+  it('blocks replacement editors until their inputs are available', async () => {
+    vi.mocked(useInventoryModule.useCompatibilityRulesForItem, { partial: true })
+      .mockReturnValue({ isLoading: true });
+    const retry = vi.fn();
+    vi.mocked(useInventoryModule.useCompatibleEquipmentForItem, { partial: true })
+      .mockReturnValue({ isError: true, refetch: retry });
+    renderDetail();
+    await activateTab(/compatibility/i);
+    expect(screen.getByRole('button', { name: /edit rules/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^manage$/i })).toBeDisabled();
+    expect(screen.queryByText(/no equipment directly linked/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /try again/i }));
+    expect(retry).toHaveBeenCalledOnce();
+  });
+
   it('switches tabs and opens the compatibility rules editor', async () => {
     renderDetail();
     expectItemHeading();
@@ -508,6 +561,7 @@ describe('InventoryItemDetail - Delete Functionality', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockOrgRole = 'admin';
     mockDeleteMutateAsync = vi.fn().mockResolvedValue({});
     setupMocks();
 
@@ -515,6 +569,27 @@ describe('InventoryItemDetail - Delete Functionality', () => {
       mutateAsync: mockDeleteMutateAsync,
       isPending: false,
     } as unknown as ReturnType<typeof useInventoryModule.useDeleteInventoryItem>);
+  });
+
+  afterEach(() => {
+    mockOrgRole = 'member';
+  });
+
+  it('lets a member with inventory management access adjust stock without offering item deletion', () => {
+    mockOrgRole = 'member';
+    renderDetail();
+    expect(screen.getByRole('button', { name: /adjust quantity/i })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /delete inventory item/i })).not.toBeInTheDocument();
+  });
+
+  it('warns about every transaction, including other pages', async () => {
+    vi.mocked(useInventoryModule.useInventoryTransactions, { partial: true }).mockReturnValue({
+      data: { transactions: [], totalCount: 136, page: 1, limit: 50, hasMore: true },
+    });
+    renderDetail();
+    fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText(/all 136 transaction records/i)).toBeInTheDocument();
   });
 
   it('shows delete confirmation dialog when delete button is clicked', async () => {
@@ -599,6 +674,20 @@ describe('InventoryItemDetail - Equipment Links', () => {
     } as unknown as ReturnType<typeof useInventoryModule.useEquipmentMatchingItemRules>);
   });
 
+  it('keeps the compatible equipment count up to date when toggling a machine', async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    await activateTab(/compatibility/i);
+    await user.click(screen.getByRole('button', { name: /^manage$/i }));
+
+    const machine = await screen.findByRole('checkbox', { name: /Bulldozer 1/i });
+    expect(machine).toBeChecked();
+    expect(screen.getByText('1 selected')).toBeVisible();
+    await user.click(machine);
+    expect(screen.getByText('0 selected')).toBeVisible();
+    expect(screen.getByRole('button', { name: /save changes/i })).toBeEnabled();
+  });
+
   it('displays compatible equipment in Compatibility tab', async () => {
     renderDetail();
     expectItemHeading();
@@ -629,12 +718,21 @@ describe('InventoryItemDetail - alternateAction query param', () => {
 });
 
 describe('InventoryItemDetail - No Item Found', () => {
-  it('shows error state when item is not found', () => {
+  it('offers a retry after a failed request', () => {
+    const retry = vi.fn();
+    setupMocks({ retry });
+    renderDetail();
+    expect(screen.getByRole('alert')).toHaveTextContent(/this inventory item/);
+    fireEvent.click(screen.getByRole('button', { name: /try again/i }));
+    expect(retry).toHaveBeenCalledOnce();
+  });
+
+  it('shows the missing item message after a successful empty result', () => {
     vi.mocked(useInventoryModule.useInventoryItem).mockReturnValue({
       data: null,
       isLoading: false,
-      isError: true,
-      error: new Error('Item not found'),
+      isError: false,
+      error: null,
       refetch: vi.fn(),
     } as unknown as ReturnType<typeof useInventoryModule.useInventoryItem>);
 

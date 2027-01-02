@@ -2,6 +2,7 @@ import { logger } from '@/utils/logger';
 
 import { supabase } from '@/integrations/supabase/client';
 import { resolveWorkOrderOrganizationId } from '@/features/work-orders/services/workOrderOrganizationService';
+import { SyncConflictError } from '@/services/SyncConflictError';
 import { validateStorageQuota } from '@/utils/storageQuota';
 import { requireAuthUserIdFromClaims } from '@/lib/authClaims';
 import {
@@ -41,20 +42,23 @@ async function uploadWorkOrderNoteImages(
   images: File[],
   userId: string,
   throwOnFailure = false,
+  photoIds?: string[],
 ): Promise<WorkOrderNoteImage[]> {
   return uploadFilesToNoteImageBucket<WorkOrderNoteImage>({
     bucket: 'work-order-images',
     imagesTable: 'work_order_images',
     throwOnFailure,
     images,
-    buildObjectKey: (file) => {
+    buildObjectKey: (file, index) => {
       const fileExt = file.name.split('.').pop();
-      return `${userId}/${workOrderId}/${noteId}/${Date.now()}.${fileExt}`;
+      return `${userId}/${workOrderId}/${noteId}/${photoIds?.[index] ?? crypto.randomUUID()}.${fileExt}`;
     },
-    insertImageRecord: async (file, storedPath) => {
+    photoIds,
+    insertImageRecord: async (file, storedPath, photoId) => {
       const { data, error } = await supabase
         .from('work_order_images')
         .insert({
+          ...(photoId ? { id: photoId } : {}),
           work_order_id: workOrderId,
           note_id: noteId,
           file_name: file.name,
@@ -66,12 +70,18 @@ async function uploadWorkOrderNoteImages(
         })
         .select()
         .single();
+      if (error?.code === '23505' && photoId) {
+        const saved = await supabase.from('work_order_images').select().eq('id', photoId)
+          .eq('note_id', noteId).eq('uploaded_by', userId).eq('file_url', storedPath).single();
+        if (saved.error) throw saved.error;
+        return saved.data as WorkOrderNoteImage;
+      }
       if (error) {
-        logger.error('Failed to save work order image record:', error);
-        try {
-          await deleteImageFromStorage('work-order-images', storedPath);
-        } catch (cleanupError) {
-          logger.error('Failed to delete orphaned work-order image after DB insert failure:', cleanupError);
+        logger.error('Failed to save image record:', error);
+        // A lost reply can follow a commit. Preserve its object for replay.
+        if (!photoId) {
+          try { await deleteImageFromStorage('work-order-images', storedPath); }
+          catch (cleanupError) { logger.error('Image cleanup failed', cleanupError); }
         }
         // Keep the original error (a dropped connection must stay recognisable).
         if (throwOnFailure) throw error;
@@ -160,13 +170,16 @@ export const createWorkOrderNoteWithImages = async (
   images: File[] = [],
   organizationId?: string,
   machineHours?: number | null,
+  requestId?: string,
+  photoIds?: string[],
 ): Promise<WorkOrderNote> => {
   const { userId } = await prepareWorkOrderNoteImageUpload(workOrderId, organizationId, images);
 
   // Create the note first
-  const { data: note, error: noteError } = await supabase
+  let { data: note, error: noteError } = await supabase
     .from('work_order_notes')
     .insert({
+      ...(requestId ? { id: requestId } : {}),
       work_order_id: workOrderId,
       author_id: userId,
       content,
@@ -177,9 +190,16 @@ export const createWorkOrderNoteWithImages = async (
     .select()
     .single();
 
-  if (noteError) throw noteError;
+  if (requestId && noteError?.code === '23505') {
+    const saved = await supabase.from('work_order_notes').select().eq('id', requestId)
+      .eq('work_order_id', workOrderId).eq('author_id', userId).eq('content', content)
+      .eq('hours_worked', hoursWorked).eq('is_private', isPrivate).single();
+    note = saved.data;
+    noteError = saved.error;
+  }
+  if (noteError || !note) throw noteError ?? new Error('Note was not saved');
 
-  const uploadedImages = await uploadWorkOrderNoteImages(workOrderId, note.id, images, userId);
+  const uploadedImages = await uploadWorkOrderNoteImages(workOrderId, note.id, images, userId, !!photoIds, photoIds);
 
   return mapWorkOrderNoteRow(note, {
     authorIdFallback: userId,
@@ -197,9 +217,10 @@ export async function uploadWorkOrderNoteImage(
   noteId: string,
   image: File,
   organizationId: string,
+  photoId?: string,
 ): Promise<WorkOrderNoteImage> {
   const { userId } = await prepareWorkOrderNoteImageUpload(workOrderId, organizationId, [image]);
-  const [uploaded] = await uploadWorkOrderNoteImages(workOrderId, noteId, [image], userId, true);
+  const [uploaded] = await uploadWorkOrderNoteImages(workOrderId, noteId, [image], userId, true, photoId ? [photoId] : undefined);
   if (!uploaded) {
     throw new Error(`Photo upload failed for ${image.name}`);
   }
@@ -211,7 +232,18 @@ export async function setWorkOrderPrimaryImage(
   workOrderId: string,
   organizationId: string,
   imageId: string,
-): Promise<void> {
+  creationRevision?: string,
+): Promise<string | undefined> {
+  if (creationRevision) {
+    const { data, error } = await supabase.rpc('set_work_order_creation_image', {
+      p_org: organizationId, p_order: workOrderId, p_image: imageId, p_version: creationRevision,
+    });
+    if (error?.code === 'P0001') throw new SyncConflictError(error.message);
+    if (error) throw error;
+    if (!data) throw new SyncConflictError('Missing creation photo revision. Review this work order.');
+    return data;
+  }
+  // Older queues already remapped the order and did not store its insert revision.
   const { error } = await supabase
     .from('work_orders')
     .update({ primary_image_id: imageId })

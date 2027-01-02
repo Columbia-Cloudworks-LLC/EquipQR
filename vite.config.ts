@@ -1,3 +1,6 @@
+import { localAssetRoute } from './dev/local-asset-route';
+import { GET as tutorialMedia } from './api/tutorial-media';
+import { documentOcrAssets } from './dev/document-ocr-assets';
 import { defineConfig, PluginOption } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
@@ -24,6 +27,17 @@ function httpLogger(): PluginOption {
       });
     },
   };
+}
+
+// Mirror the hosted aliases in the local dev and preview servers.
+function brandLogoAliases() {
+  const { rewrites } = JSON.parse(fs.readFileSync(new URL('./vercel.json', import.meta.url), 'utf8')) as {
+    rewrites: Array<{ source: string; destination: string }>;
+  };
+  return rewrites
+    .filter(({ source }) => source.startsWith('/images/brand/eqr-logo/'))
+    .map(({ source, destination }) => localAssetRoute(source, async () =>
+      new Response(null, { status: 301, headers: { Location: destination } })));
 }
 
 function marketingPrerenderPlugin(): PluginOption {
@@ -90,9 +104,11 @@ function resolveManualChunk(id: string): string | undefined {
 // https://vitejs.dev/config/
 export default defineConfig(({ mode, command }) => ({
   define: {
+    'import.meta.env.VITE_DEPLOY_ENV': JSON.stringify(process.env.VERCEL_ENV ?? ''),
     __ANIMATION_DEBUG__: JSON.stringify(animationDebugEnabled(command, process.env.VERCEL_ENV)),
     // Expose version to the client (prefers env var, falls back to package.json)
     __APP_VERSION__: JSON.stringify(process.env.VITE_APP_VERSION || PKG_VERSION),
+    __REPORT_COMMIT__: JSON.stringify(process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 12) || ""),
     __PUBLIC_RELEASES__: JSON.stringify(PUBLIC_RELEASES),
   },
   server: {
@@ -109,6 +125,21 @@ export default defineConfig(({ mode, command }) => ({
     },
   },
   plugins: [
+    // Keep every weight and Unicode range used by part numbers and stock
+    // columns. The app and offline cache use WOFF2, so the second copy of
+    // each face in the older WOFF format only adds deployment size.
+    {
+      name: 'equipqr-mono-woff2',
+      apply: 'build',
+      enforce: 'pre',
+      transform(css: string, id: string) {
+        if (!id.includes('/@fontsource/jetbrains-mono/') || !id.endsWith('.css')) return;
+        return css.replace(/(format\('woff2'\)),\s*url\([^)]+\.woff\) format\('woff'\)/g, '$1');
+      },
+    },
+    ...brandLogoAliases(),
+    documentOcrAssets(),
+    localAssetRoute('/tutorial-media', tutorialMedia),
     mode === 'development' && httpLogger(),
     react(),
     marketingPrerenderPlugin(),

@@ -12,8 +12,6 @@ import { Clock, CheckCircle, Play, Pause, XCircle, FileText, User, Pencil } from
 import type { WorkOrder as EnhancedWorkOrder } from '@/features/work-orders/types/workOrder';
 import { useFormatTimestamp } from '@/hooks/useFormatTimestamp';
 import { useWorkOrderTimeline } from '@/features/work-orders/hooks/useHistoricalWorkOrders';
-import { cn } from '@/lib/utils';
-import { MOBILE_WO_FAB_AVOIDANCE_INSET_CLASS } from '@/features/work-orders/utils/workOrderDetailsViewModel';
 import {
   buildCreationDescription,
   getCreationTitle,
@@ -40,7 +38,8 @@ interface TimelineEvent {
   timestamp: string;
   type: string;
   icon: React.ElementType;
-  actor: TimelineActor;
+  actor?: TimelineActor;
+  recordedService?: boolean;
   isPublic: boolean;
 }
 
@@ -68,7 +67,9 @@ const WorkOrderTimeline: React.FC<WorkOrderTimelineProps> = ({
 
   const timelineEvents = useMemo(() => {
     const historyEvents: TimelineEvent[] = historyRows.map((history) => {
-      const metadata = history.metadata as { assignee_id?: string } | null;
+      // A paper service slip records completion directly, without a submission event.
+      const recordedService = isHistorical && history.old_status === null && history.new_status === 'completed';
+      const metadata = history.metadata as { assignee_id?: string; reported_performer?: unknown } | null;
       const assigneeSuffix =
         history.new_status === 'assigned' && metadata?.assignee_id
           ? ' (assignee recorded)'
@@ -76,8 +77,13 @@ const WorkOrderTimeline: React.FC<WorkOrderTimelineProps> = ({
 
       return {
         id: history.id,
-        title: getStatusChangeTitle(history.old_status, history.new_status),
-        description: `${getStatusChangeDescription(history.old_status, history.new_status, history.reason ?? undefined)}${assigneeSuffix}`,
+        recordedService,
+        title: recordedService ? 'Service date' : getStatusChangeTitle(history.old_status, history.new_status),
+        description: recordedService
+          ? typeof metadata?.reported_performer === 'string'
+            ? 'Work completed · Reported performer · ' + metadata.reported_performer
+            : 'Work completed'
+          : `${getStatusChangeDescription(history.old_status, history.new_status, history.reason ?? undefined)}${assigneeSuffix}`,
         timestamp: history.changed_at,
         type: history.new_status,
         icon: getStatusIcon(history.new_status),
@@ -108,12 +114,8 @@ const WorkOrderTimeline: React.FC<WorkOrderTimelineProps> = ({
           assigneeName: workOrder.assigneeName,
         }),
         timestamp: workOrder.created_date,
-        type: workOrder.status,
-        icon: getStatusIcon(workOrder.status),
-        actor: {
-          name: workOrder.createdByName || 'System',
-          avatarUrl: workOrder.createdByAvatarUrl ?? null,
-        },
+        type: 'created',
+        icon: getStatusIcon('submitted'),
         isPublic: true,
       });
     }
@@ -126,7 +128,17 @@ const WorkOrderTimeline: React.FC<WorkOrderTimelineProps> = ({
         ? !historyHasCreation
         : mostRecentHistoryStatus === workOrder.status;
 
-    if (!currentStatusAlreadyRepresented) {
+    if (workOrder.status === 'completed' && workOrder.completed_date && mostRecentHistoryStatus !== 'completed') {
+      events.push({
+        id: 'completion',
+        title: 'Work completed',
+        description: '',
+        timestamp: workOrder.completed_date,
+        type: 'completed',
+        icon: getStatusIcon('completed'),
+        isPublic: true,
+      });
+    } else if (!currentStatusAlreadyRepresented) {
       const previousStatus = mostRecentHistoryStatus ?? null;
       events.push({
         id: 'current',
@@ -136,10 +148,10 @@ const WorkOrderTimeline: React.FC<WorkOrderTimelineProps> = ({
         type: workOrder.status,
         icon: getStatusIcon(workOrder.status),
         actor: {
-          name: workOrder.assigneeName || historyEvents[0]?.actor.name || 'System',
+          name: workOrder.assigneeName || historyEvents[0]?.actor?.name || 'System',
           avatarUrl:
             workOrder.assignedTo?.avatarUrl ??
-            historyEvents[0]?.actor.avatarUrl ??
+            historyEvents[0]?.actor?.avatarUrl ??
             null,
         },
         isPublic: true,
@@ -159,7 +171,7 @@ const WorkOrderTimeline: React.FC<WorkOrderTimelineProps> = ({
     showDetailedHistory,
     workOrder.assigneeName,
     workOrder.assignedTo?.avatarUrl,
-    workOrder.createdByAvatarUrl,
+    workOrder.completed_date,
     workOrder.createdByName,
     workOrder.created_date,
     workOrder.status,
@@ -174,26 +186,26 @@ const WorkOrderTimeline: React.FC<WorkOrderTimelineProps> = ({
       case 'submitted':
         return 'bg-info/20 text-info border-info/30';
       case 'accepted':
-        return 'bg-primary/20 text-primary border-primary/30';
+        return 'bg-primary/20 text-primary';
       case 'assigned':
-        return 'bg-warning/20 text-warning border-warning/30';
+        return 'bg-warning/20 text-warning';
       case 'in_progress':
-        return 'bg-warning/20 text-warning border-warning/30';
+        return 'bg-warning/20 text-warning';
       case 'completed':
-        return 'bg-success/20 text-success border-success/30';
+        return 'bg-success/20 text-success';
       case 'on_hold':
-        return 'bg-muted text-foreground border-border';
+        return 'bg-muted text-foreground';
       case 'cancelled':
-        return 'bg-destructive/20 text-destructive border-destructive/30';
+        return 'bg-destructive/20 text-destructive';
       default:
-        return 'bg-muted text-foreground border-border';
+        return 'bg-muted text-foreground';
     }
   };
 
   return (
-    <Card className="shadow-elevation-2">
+    <Card>
       <CardHeader>
-        <div className={cn('flex flex-wrap items-center justify-between gap-3', MOBILE_WO_FAB_AVOIDANCE_INSET_CLASS)}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <CardTitle className="flex flex-wrap items-center gap-2">
             <Clock className="h-5 w-5" />
             Timeline
@@ -250,27 +262,30 @@ const WorkOrderTimeline: React.FC<WorkOrderTimelineProps> = ({
               const isLast = index === timelineEvents.length - 1;
 
               return (
-                <div key={event.id} className="flex gap-4 rounded-lg border border-border/60 bg-card/50 p-3">
+                <div key={event.id} className="flex gap-4 py-2">
                   <div className="flex flex-col items-center">
-                    <div className={`rounded-full border p-2 ${getEventColor(event.type)}`}>
+                    <div className={`p-2 ${getEventColor(event.type)}`}>
                       <Icon className="h-4 w-4" />
                     </div>
                     {!isLast && <div className="mt-2 h-8 w-px bg-border" />}
                   </div>
 
-                  <div className={cn('min-w-0 flex-1 space-y-1 pb-1', MOBILE_WO_FAB_AVOIDANCE_INSET_CLASS)}>
+                  <div className="min-w-0 flex-1 space-y-1 pb-1">
                     <div className="flex items-start justify-between gap-3">
                       <h4 className="min-w-0 font-medium">{event.title}</h4>
                       <time className="whitespace-nowrap text-sm text-muted-foreground">
                         {formatDateTime(event.timestamp)}
                       </time>
                     </div>
-                    <p className="text-sm text-muted-foreground">{event.description}</p>
-                    {showDetailedHistory ? (
-                      <UserIdentityCard
-                        name={event.actor.name}
-                        avatarUrl={event.actor.avatarUrl}
-                      />
+                    {event.description && <p className="text-sm text-muted-foreground">{event.description}</p>}
+                    {showDetailedHistory && event.actor ? (
+                      <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+                        {event.recordedService && <span>Recorded by</span>}
+                        <UserIdentityCard
+                          name={event.actor.name}
+                          avatarUrl={event.actor.avatarUrl}
+                        />
+                      </div>
                     ) : null}
                   </div>
                 </div>

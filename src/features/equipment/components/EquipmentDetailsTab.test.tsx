@@ -192,6 +192,10 @@ const forkliftEquipment: Tables<'equipment'> = {
   manufacturer: eqFixtures.forklift1.manufacturer,
   model: eqFixtures.forklift1.model,
   serial_number: eqFixtures.forklift1.serial_number,
+  service_released_at: null,
+  ownership_type: null,
+  asset_classification: null,
+  equipment_kind: null,
   status: eqFixtures.forklift1.status,
   location: eqFixtures.forklift1.location ?? null,
   organization_id: eqFixtures.forklift1.organization_id,
@@ -268,7 +272,7 @@ function createUnifiedPermissions(equipmentPermissions: EntityPermissions): Unif
     isTeamMember: isMember,
     isTeamManager: isMember,
     hasPermission,
-    getEquipmentNotesPermissions: buildEquipmentNotesPermissions(null, null, hasRole, isMember, isMember),
+    getEquipmentNotesPermissions: buildEquipmentNotesPermissions(null, hasRole, isMember, isMember),
     clearPermissionCache: vi.fn(),
   };
 }
@@ -319,6 +323,44 @@ describe('EquipmentDetailsTab', () => {
       // Admin can see Save buttons
       const saveButtons = screen.getAllByText('Save');
       expect(saveButtons.length).toBeGreaterThan(0);
+    });
+
+    it('keeps the purchased identity and permits a change of intended use in stock', async () => {
+      const save = vi.fn().mockResolvedValue(forkliftEquipment);
+      vi.mocked(useEquipmentModule.useUpdateEquipment).mockReturnValue(createUpdateMutationResult(save));
+      render(<EquipmentDetailsTab trade="stock" equipment={{ ...forkliftEquipment, ownership_type: 'shop',
+        asset_classification: 'rental_fleet', equipment_kind: 'off_road' }} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Edit classification' }));
+      expect(screen.getByRole('combobox', { name: 'Equipment class' })).toBeDisabled();
+      expect(screen.queryByRole('option', { name: 'Customer-owned' })).toBeNull();
+      fireEvent.change(screen.getByRole('combobox', { name: 'Ownership and use' }), { target: { value: 'rental_and_resale' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save classification' }));
+      await waitFor(() => expect(save).toHaveBeenCalledWith({
+        id: forkliftEquipment.id,
+        data: { ownership_type: 'shop', asset_classification: 'rental_and_resale', equipment_kind: 'off_road' },
+      }));
+    });
+
+    it('shows the classification history without editing the transferred owner', () => {
+      render(<EquipmentDetailsTab trade="sold" equipment={{ ...forkliftEquipment, ownership_type: 'customer' }} />);
+      expect(screen.queryByRole('button', { name: 'Edit classification' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'View changes' })).toBeEnabled();
+    });
+
+    it('saves classification independently and clears shop use for a customer machine', async () => {
+      const save = vi.fn().mockResolvedValue(forkliftEquipment);
+      vi.mocked(useEquipmentModule.useUpdateEquipment).mockReturnValue(createUpdateMutationResult(save));
+      render(<EquipmentDetailsTab equipment={{ ...forkliftEquipment, ownership_type: 'shop',
+        asset_classification: 'rental_fleet', equipment_kind: 'off_road' }} />);
+      expect(screen.getByText(/Shop-owned · Rental fleet · Off-road machine/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Edit classification' }));
+      fireEvent.change(screen.getByRole('combobox', { name: 'Ownership and use' }), { target: { value: 'customer' } });
+      fireEvent.change(screen.getByRole('combobox', { name: 'Equipment class' }), { target: { value: 'attachment' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save classification' }));
+      await waitFor(() => expect(save).toHaveBeenCalledWith({
+        id: forkliftEquipment.id,
+        data: { ownership_type: 'customer', asset_classification: null, equipment_kind: 'attachment' },
+      }));
     });
 
     it('calls update mutation when a field is saved', async () => {
@@ -389,6 +431,7 @@ describe('EquipmentDetailsTab', () => {
     it('does NOT show Save buttons on inline edit fields', () => {
       render(<EquipmentDetailsTab equipment={forkliftEquipment} />);
 
+      expect(screen.queryByRole('button', { name: 'Edit classification' })).not.toBeInTheDocument();
       // Inline edit fields are rendered but without Save buttons
       expect(screen.queryAllByText('Save')).toHaveLength(0);
     });

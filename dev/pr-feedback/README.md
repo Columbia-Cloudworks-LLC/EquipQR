@@ -12,4 +12,4 @@ Use `--dry-run` to validate before authorized publication. Reply entries require
 
 Qodo-specific collectors are retired with Qodo. Existing comments remain available
 through the generic GitHub review and thread collectors.
-See [Bash workflows](../../docs/ops/linux-workflows.md).
+See [Bash workflows](../../docs/engineering/reference/bash-workflow-commands.md).

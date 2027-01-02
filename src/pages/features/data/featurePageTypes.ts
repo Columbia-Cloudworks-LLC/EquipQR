@@ -8,12 +8,8 @@ export interface Capability {
 
 export interface Benefit {
   icon: LucideIcon;
-  iconColor: 'success' | 'warning' | 'info';
   title: string;
-  subtitle: string;
   description: string;
-  benefits: string[];
-  benefitColor: 'success' | 'warning' | 'info';
 }
 
 export interface Step {
@@ -60,6 +56,5 @@ export interface FeaturePageContent {
   showcaseClassName?: string;
   ctaTitle: string;
   ctaDescription: string;
-  ctaPrimaryText?: string;
   ctaClassName?: string;
 }

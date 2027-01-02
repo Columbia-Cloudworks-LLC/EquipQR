@@ -58,5 +58,7 @@ describe('BottomNav inventory RBAC', () => {
     renderBottomNav();
 
     expect(screen.getByRole('link', { name: /inventory/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /parts/i })).toHaveAttribute('href', '/dashboard/inventory');
+    expect(screen.getByRole('link', { name: /home/i })).toHaveAttribute('href', '/dashboard');
   });
 });

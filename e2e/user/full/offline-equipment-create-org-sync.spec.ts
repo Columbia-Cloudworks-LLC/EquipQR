@@ -1,11 +1,18 @@
 import { type BrowserContext, type Page } from '@playwright/test';
 import { test, expect } from '../fixtures/equipqr-test';
 import { newPersonaPage, pinContextToOrg } from '../shared/auth-helpers';
-import { apexOrgId } from '../shared/seed-data';
+import { apexOrgId, apexOwnerId } from '../shared/seed-data';
 import {
   fillEquipmentDialog,
   openAddEquipmentDialog,
 } from '../shared/ui-form-helpers';
+
+// Playwright runs under Node. Keep the Vite application and its UI dependency
+// tree in the browser, exposing only the read operations used by this test.
+interface LocalQueueReader {
+  getAll(): Array<{ id: string; type: string; payload: { name?: string } }>;
+  readonly recoveryRequired: boolean;
+}
 
 test.describe('offline equipment create then org-visible sync @full', () => {
   test.beforeEach(async ({ context }) => {
@@ -28,6 +35,14 @@ test.describe('offline equipment create then org-visible sync @full', () => {
     await expect(page.getByRole('button', { name: /add equipment/i }).first()).toBeVisible({
       timeout: 60_000,
     });
+
+    // Load the real queue reader while online. It reads the owner's persisted
+    // records on each call, including the encrypted local storage format.
+    const queue = await page.evaluateHandle(async ({ owner, org }): Promise<LocalQueueReader> => {
+      const servicePath = '/src/services/offlineQueueService.ts';
+      const { OfflineQueueService } = await import(servicePath);
+      return new OfflineQueueService(owner, org);
+    }, { owner: apexOwnerId, org: apexOrgId });
 
     await setDisconnected(context, page, true);
 
@@ -62,30 +77,19 @@ test.describe('offline equipment create then org-visible sync @full', () => {
       page.getByRole('button', { name: new RegExp(`${equipmentName}.*Pending sync`, 'i') }),
     ).toBeVisible({ timeout: 20_000 });
 
-    const queuedWhileOffline = await page.evaluate(() => {
-      const keys = Object.keys(localStorage).filter((key) => key.includes('offline_queue'));
-      return keys.flatMap((key) => {
-        try {
-          const parsed = JSON.parse(localStorage.getItem(key) ?? '[]') as Array<{
-            type?: string;
-            status?: string;
-            payload?: { name?: string };
-          }>;
-          return parsed;
-        } catch {
-          return [];
-        }
-      });
+    const pending = await queue.evaluate(
+      (store, name) => store.getAll().filter(item => item.type === 'equipment_create_full' && item.payload.name === name),
+      equipmentName,
+    );
+    expect(pending).toHaveLength(1);
+    expect(pending[0]).toMatchObject({
+      id: expect.stringMatching(/.+/),
+      type: 'equipment_create_full',
+      status: 'pending',
+      userId: apexOwnerId,
+      organizationId: apexOrgId,
+      payload: { name: equipmentName, serial_number: serialNumber },
     });
-    expect(
-      queuedWhileOffline.some(
-        (item) =>
-          item.type === 'equipment_create_full' &&
-          item.status === 'pending' &&
-          item.payload?.name === equipmentName,
-      ),
-      `expected pending equipment_create_full in localStorage, got ${JSON.stringify(queuedWhileOffline)}`,
-    ).toBe(true);
 
     await setDisconnected(context, page, false);
 
@@ -93,6 +97,12 @@ test.describe('offline equipment create then org-visible sync @full', () => {
     await expect(page.getByText(/items? pending sync|saved locally/i)).toHaveCount(0, {
       timeout: 30_000,
     });
+
+    await expect.poll(() => queue.evaluate((store, id) => {
+      const items = store.getAll();
+      return !store.recoveryRequired && !items.some(item => item.id === id);
+    }, pending[0].id)).toBe(true);
+    await queue.dispose();
 
     const { context: adminContext, page: adminPage } = await newPersonaPage(browser, 'admin', {
       pinOrgId: apexOrgId,

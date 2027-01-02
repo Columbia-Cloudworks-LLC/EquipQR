@@ -16,13 +16,13 @@ SELECT is_empty($$SELECT * FROM public.consume_quickbooks_consent('unit','nonce'
 RESET ROLE;
 DELETE FROM public.organization_members WHERE organization_id=(SELECT org FROM ctx);
 SET LOCAL ROLE service_role;
-SELECT ok(NOT public.bind_quickbooks_consent(consent,org,'shared','x','y',now()+interval '1 hour',now()+interval '1 day',null),'revocation blocks binding') FROM ctx;
+SELECT ok(NOT public.bind_quickbooks_consent(consent,org,'123','x','y',now()+interval '1 hour',now()+interval '1 day',null,'Demo','sandbox'),'revocation blocks binding') FROM ctx;
 RESET ROLE;
 INSERT INTO public.organization_members(user_id,organization_id,role,status) SELECT actor,org,'admin','active' FROM ctx;
 UPDATE public.organization_members SET can_manage_quickbooks=true WHERE organization_id=(SELECT org FROM ctx);
 SET LOCAL ROLE service_role;
-SELECT ok(public.bind_quickbooks_consent(consent,org,'shared','x','y',now()+interval '1 hour',now()+interval '1 day',null),'authorized binding') FROM ctx;
-SELECT ok(NOT public.bind_quickbooks_consent(consent,org,'shared','x','y',now()+interval '1 hour',now()+interval '1 day',null),'cannot repeat binding') FROM ctx;
+SELECT ok(public.bind_quickbooks_consent(consent,org,'123','x','y',now()+interval '1 hour',now()+interval '1 day',null,'Demo','sandbox'),'authorized binding') FROM ctx;
+SELECT ok(NOT public.bind_quickbooks_consent(consent,org,'123','x','y',now()+interval '1 hour',now()+interval '1 day',null,'Demo','sandbox'),'cannot repeat binding') FROM ctx;
 INSERT INTO public.quickbooks_invoice_status_events(organization_id,realm_id,entity_name,entity_id,operation,event_time,raw_event,delivery_key)
 SELECT id,'shared','Invoice','item','Update',now(),'{}','event' FROM ctx, LATERAL unnest(ARRAY[org,org,other_org,other_org]) id
 ON CONFLICT (organization_id,realm_id,delivery_key) DO NOTHING;

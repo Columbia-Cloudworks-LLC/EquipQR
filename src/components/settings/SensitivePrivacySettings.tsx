@@ -36,7 +36,7 @@ export const SensitivePrivacySettings: React.FC<SensitivePrivacySettingsProps> =
       toast.success(
         newValue
           ? 'GPS data collection has been disabled for your scans'
-          : 'GPS data collection has been re-enabled for your scans',
+          : 'Your personal preference now allows scan locations',
       );
     } catch (error) {
       console.error('Failed to update sensitive PI preference:', error);
@@ -49,10 +49,10 @@ export const SensitivePrivacySettings: React.FC<SensitivePrivacySettingsProps> =
   return (
     <SettingsToggleRow
       id="limit-sensitive-pi"
-      label="Disable GPS collection for my scans"
-      description="When enabled, your QR code scans will not capture GPS coordinates even if your organization has location collection turned on"
-      checked={limitSensitivePi}
-      onCheckedChange={handleUpdate}
+      label="Allow GPS for my QR scans"
+      description="Applies across all shops. Locations require permission from you, your organization and your device."
+      checked={!limitSensitivePi}
+      onCheckedChange={allowed => void handleUpdate(!allowed)}
       loading={isLoading}
       icon={<MapPin className="h-4 w-4" />}
     />

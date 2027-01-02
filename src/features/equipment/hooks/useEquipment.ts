@@ -1,8 +1,9 @@
 import { useCallback, useMemo } from 'react';
-import { useQuery, useMutation, useQueryClient, UseQueryResult } from '@tanstack/react-query';
+import { hashKey, useQuery, useMutation, useQueryClient, UseQueryResult } from '@tanstack/react-query';
 import {
   EquipmentService,
   EquipmentServiceFilters,
+  EquipmentWorkOrder,
   EquipmentUpdateData,
   EquipmentSummary,
   EquipmentListFilters,
@@ -23,6 +24,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useOfflineQueueOptional } from '@/contexts/OfflineQueueContext';
 import { OfflineAwareWorkOrderService } from '@/services/offlineAwareService';
 import { parseOfflineEquipPlaceholder } from '@/services/offlineQueuePlaceholders';
+import { useApplyQueuedWorkOrderChanges } from '@/features/offline-queue/hooks/useQueuedWorkOrderChanges';
 import { useQueuedItems, useQueuedTeamLookup } from '@/features/offline-queue/hooks/useQueuedLookups';
 import {
   applyQueuedEquipmentUpdates,
@@ -97,6 +99,7 @@ export const useEquipmentList = (
   const staleTime = options?.staleTime ?? 5 * 60 * 1000;
   const enabled = options?.enabled ?? true;
 
+  const scope = hashKey([organizationId, filters.team, filters.userTeamIds, filters.isOrgAdmin, filters.status === 'archived']);
   return useQuery<EquipmentListResult>({
     queryKey: [
       'equipment',
@@ -104,6 +107,7 @@ export const useEquipmentList = (
       'paginated',
       filters,
       pagination,
+      scope,
     ],
     queryFn: async () => {
       if (!organizationId) return { data: [], count: 0 };
@@ -119,10 +123,10 @@ export const useEquipmentList = (
     },
     enabled: enabled && !!organizationId,
     staleTime,
-    // Keep the previous page visible while a new page request flies — on
-    // cellular the user otherwise sees a flash of empty state on every
-    // page click, which feels broken even though it isn't.
-    placeholderData: (previousData) => previousData,
+    // Keep page transitions smooth only within the same shop, team and access scope.
+    placeholderData: (data, previous) =>
+      enabled && previous?.queryKey[5] === scope && (typeof navigator === 'undefined' || navigator.onLine)
+        ? data : undefined,
   });
 };
 
@@ -305,8 +309,13 @@ export const useEquipmentWorkOrders = (
 ) => {
   const staleTime = options?.staleTime ?? 3 * 60 * 1000; // 3 minutes for work orders
 
+  const applyQueued = useApplyQueuedWorkOrderChanges();
+  // Keep the server revision in the cache for replay and conflict detection.
+  const select = useCallback((rows: EquipmentWorkOrder[]) => rows.map(applyQueued), [applyQueued]);
+
   return useQuery({
     queryKey: ['equipment-work-orders', organizationId, equipmentId],
+    select,
     queryFn: async () => {
       if (!organizationId || !equipmentId) return [];
       const result = await EquipmentService.getWorkOrdersByEquipmentId(organizationId, equipmentId);
@@ -323,7 +332,7 @@ export const useEquipmentWorkOrders = (
 /**
  * Update equipment mutation
  */
-export const useUpdateEquipment = (organizationId: string | undefined) => {
+export const useUpdateEquipment = (organizationId: string | undefined, version?: string) => {
   const queryClient = useQueryClient();
   const { toast } = useAppToast();
   const { user } = useAuth();
@@ -337,13 +346,13 @@ export const useUpdateEquipment = (organizationId: string | undefined) => {
       // in the queue: equipment or a team created offline, or an earlier edit.
       if (user?.id) {
         const service = new OfflineAwareWorkOrderService(organizationId, user.id);
-        if (service.shouldQueue(id)) {
-          await service.updateEquipment(id, data);
-          offlineCtx?.refresh();
-          return null;
+        if (version || service.shouldQueue(id)) {
+          const result = await service.updateEquipment(id, data, version);
+          if (result.queuedOffline) offlineCtx?.refresh();
+          return result.data;
         }
       }
-      const result = await EquipmentService.update(organizationId, id, data);
+      const result = await EquipmentService.update(organizationId, id, data, version);
       if (result.success && result.data) {
         return result.data;
       }
@@ -364,6 +373,11 @@ export const useUpdateEquipment = (organizationId: string | undefined) => {
       queryClient.invalidateQueries({ queryKey: ['equipment-notes', organizationId, variables.id] });
       queryClient.invalidateQueries({ queryKey: ['equipment-scans', organizationId, variables.id] });
       queryClient.invalidateQueries({ queryKey: ['equipment-work-orders', organizationId, variables.id] });
+      if ('ownership_type' in variables.data || 'asset_classification' in variables.data) {
+        void queryClient.invalidateQueries({ queryKey: ['service-tag', user?.id, organizationId, variables.id] });
+        void queryClient.invalidateQueries({ queryKey: ['equipment-trade', organizationId] });
+        void queryClient.invalidateQueries({ queryKey: ['rental-status', organizationId, user?.id, variables.id] });
+      }
       toast({
         title: 'Equipment Updated',
         description: `${data.name} has been updated successfully`,

@@ -4,6 +4,8 @@
  * This component displays organization members and invitations in a unified view.
  */
 
+import { Link } from 'react-router-dom';
+import { LoadError } from '@/components/common/LoadError';
 import React, { useState, useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -59,16 +61,20 @@ const UnifiedMembersList: React.FC<UnifiedMembersListProps> = ({
     enabled: canInviteMembers,
   });
 
-  const { data: invitations = [] } = useOrganizationInvitations(organizationId);
-  const { data: gwsClaims = [] } = useGoogleWorkspaceMemberClaims(organizationId);
+  const invitationsQuery = useOrganizationInvitations(organizationId);
+  const claimsQuery = useGoogleWorkspaceMemberClaims(organizationId);
+  const { data: invitations = [] } = invitationsQuery;
+  const { data: gwsClaims = [] } = claimsQuery;
   const resendInvitation = useResendInvitation(organizationId);
   const cancelInvitation = useCancelInvitation(organizationId);
   const updateMemberRole = useUpdateMemberRole(organizationId);
   const removeMember = useRemoveMember(organizationId);
   const revokeGwsClaim = useRevokeGoogleWorkspaceMemberClaim(organizationId);
   const updateQuickBooksPermission = useUpdateQuickBooksPermission(organizationId);
-  const { data: partsManagers = [] } = usePartsManagers(organizationId);
-  const { data: partsConsumers = [] } = usePartsConsumers(organizationId);
+  const managersQuery = usePartsManagers(organizationId);
+  const consumersQuery = usePartsConsumers(organizationId);
+  const { data: partsManagers = [] } = managersQuery;
+  const { data: partsConsumers = [] } = consumersQuery;
   const addPartsManager = useAddPartsManager();
   const removePartsManager = useRemovePartsManager();
   const addPartsConsumer = useAddPartsConsumer();
@@ -78,6 +84,7 @@ const UnifiedMembersList: React.FC<UnifiedMembersListProps> = ({
 
   const canManageMembers = currentUserRole === 'owner' || currentUserRole === 'admin';
   const isOwner = currentUserRole === 'owner';
+  const activeMembers = members.filter(member => member.status === 'active');
   const canManagePartsManagers = canManageMembers;
   const canManagePartsConsumers = canManageMembers;
   const quickBooksEnabled = isQuickBooksEnabled();
@@ -98,39 +105,15 @@ const UnifiedMembersList: React.FC<UnifiedMembersListProps> = ({
   );
 
   const handleRoleChange = async (memberId: string, newRole: 'admin' | 'member') => {
-    try {
-      await updateMemberRole.mutateAsync({ memberId, newRole });
-      toast.success('Member role updated successfully');
-    } catch {
-      toast.error('Failed to update member role');
-    }
+    // The mutation reports the result and reconciles the roster.
+    await updateMemberRole.mutateAsync({ memberId, newRole }).catch(() => undefined);
   };
 
   const handleRemoveMember = async (memberId: string, memberName: string) => {
-    try {
-      await removeMember.mutateAsync(memberId);
-      toast.success(`${memberName} has been removed from the organization`);
-    } catch {
-      toast.error('Failed to remove member');
-    }
-  };
-
-  const handleResendInvitation = async (invitationId: string) => {
-    try {
-      await resendInvitation.mutateAsync(invitationId);
-      toast.success('Invitation resent successfully');
-    } catch {
-      toast.error('Failed to resend invitation');
-    }
-  };
-
-  const handleCancelInvitation = async (invitationId: string) => {
-    try {
-      await cancelInvitation.mutateAsync(invitationId);
-      toast.success('Invitation cancelled successfully');
-    } catch {
-      toast.error('Failed to cancel invitation');
-    }
+    if (!user || memberId === user.id || removeMember.isPending) return;
+    if (!window.confirm(`Remove ${memberName} from this organization? They will lose access. Teams they manage may transfer to the organization owner.`)) return;
+    // The mutation reports the outcome, including any team transfers.
+    await removeMember.mutateAsync(memberId).catch(() => undefined);
   };
 
   const handleRevokeGwsClaim = async (claimId: string) => {
@@ -211,7 +194,15 @@ const UnifiedMembersList: React.FC<UnifiedMembersListProps> = ({
     });
   };
 
-  if (isLoading) {
+  const rosterQueries = [invitationsQuery, claimsQuery, managersQuery, consumersQuery];
+  const failed = rosterQueries.filter(query => query.isError);
+  if (failed.length > 0) {
+    return <LoadError label="invitations and member permissions" retry={() => {
+      failed.forEach(query => void query.refetch());
+    }} />;
+  }
+
+  if (isLoading || rosterQueries.some(query => query.isLoading)) {
     return (
       <Card>
         <CardContent className="pt-4">
@@ -233,8 +224,8 @@ const UnifiedMembersList: React.FC<UnifiedMembersListProps> = ({
     revokeGwsPending: revokeGwsClaim.isPending,
     mergePending: requestWorkspaceMerge.isPending,
     onRoleChange: handleRoleChange,
-    onResendInvitation: handleResendInvitation,
-    onCancelInvitation: handleCancelInvitation,
+    onResendInvitation: resendInvitation.mutate,
+    onCancelInvitation: cancelInvitation.mutate,
     onRevokeGwsClaim: handleRevokeGwsClaim,
     onRequestDataMerge: handleRequestDataMerge,
     onRemoveMember: handleRemoveMember,
@@ -271,6 +262,18 @@ const UnifiedMembersList: React.FC<UnifiedMembersListProps> = ({
             </div>
           )}
         </div>
+        {canInviteMembers && isOwner && activeMembers.length === 1 && (
+          <p className="text-sm text-muted-foreground">
+            You can run the shop yourself. To add someone, choose Invite Member and enter their email.
+            Google Workspace import is optional. Joining leaves existing assignments unchanged.
+          </p>
+        )}
+        {canInviteMembers && isOwner && activeMembers.length === 2 && activeMembers.some(m => m.role === 'member') && (
+          <p className="text-sm text-muted-foreground">
+            To assign jobs, open <Link className="underline" to="/dashboard/teams">Teams</Link> and
+            add your new member to the machine’s team as a technician or manager.
+          </p>
+        )}
       </CardHeader>
       <CardContent className="px-3 sm:px-6">
         {unifiedMembers.length === 0 ? (
@@ -300,21 +303,16 @@ const UnifiedMembersList: React.FC<UnifiedMembersListProps> = ({
           </div>
         ) : (
           <TooltipProvider>
-            <UnifiedMembersDesktopTable
-              {...memberListProps}
-              {...permissionProps}
-            />
-            <UnifiedMembersMobileList
-              {...memberListProps}
-              {...permissionProps}
-            />
+            <div className="@container">
+              <UnifiedMembersDesktopTable {...memberListProps} {...permissionProps} />
+              <UnifiedMembersMobileList {...memberListProps} {...permissionProps} />
+            </div>
           </TooltipProvider>
         )}
 
-        <SimplifiedInvitationDialog
-          open={inviteDialogOpen}
-          onOpenChange={setInviteDialogOpen}
-        />
+        {inviteDialogOpen && (
+          <SimplifiedInvitationDialog key={organizationId} open onOpenChange={setInviteDialogOpen} />
+        )}
 
         {isGwsConnected && importSheetOpen && (
           <GoogleWorkspaceMemberImportSheet

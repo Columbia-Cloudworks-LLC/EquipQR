@@ -25,36 +25,23 @@ export const emptyTeamCreateFieldsValue = (): TeamCreateFieldsValue => ({
   locationData: null,
 });
 
-export async function resolveTeamCreateCustomerId(
-  organizationId: string,
-  value: TeamCreateFieldsValue,
-  createCustomer: (input: {
-    organization_id: string;
-    name: string;
-    status: 'active';
-  }) => Promise<{ id: string }>,
-): Promise<string | null> {
-  if (value.showNewAccount && value.newAccountName.trim()) {
-    const created = await createCustomer({
-      organization_id: organizationId,
-      name: value.newAccountName.trim(),
-      status: 'active',
-    });
-    return created.id;
+export function validateTeamCreateFields(value: TeamCreateFieldsValue) {
+  if (!value.name.trim()) return { field: 'name', message: 'Team name is required' };
+  if (value.showNewAccount && !value.newAccountName.trim()) {
+    return { field: 'customer', message: 'Enter a customer name or cancel the new account.' };
   }
-  return value.selectedCustomerId;
+  return null;
 }
 
 export function buildTeamCreatePayload(
   organizationId: string,
   value: TeamCreateFieldsValue,
-  customerId: string | null,
 ) {
   return {
     name: value.name.trim(),
     description: value.description.trim() || null,
     organization_id: organizationId,
-    customer_id: customerId,
+    customer_id: value.showNewAccount ? null : value.selectedCustomerId,
     ...(value.locationData && {
       location_address: value.locationData.street || null,
       location_city: value.locationData.city || null,

@@ -1,3 +1,4 @@
+import { repairConfirmedInvoices } from "../quickbooks-export-invoice/work-order-invoice-mirror.ts";
 import {
   createClient,
   type SupabaseClient,
@@ -7,6 +8,7 @@ import {
   getIntuitTid,
   withMinorVersion,
 } from "../_shared/quickbooks-config.ts";
+import { beginPaperworkMonitor, consumeSchedulerNonce, type SyncProgress } from "./paperwork-monitor.ts";
 import { requireSecret } from "../_shared/require-secret.ts";
 import { authorizeServiceRoleRequest } from "../_shared/service-role-auth.ts";
 import {
@@ -50,12 +52,11 @@ interface WorkOrderInvoiceRow {
   organization_id: string;
   quickbooks_realm_id: string;
   quickbooks_invoice_id: string;
+  invoice_last_attempt_at: string | null;
 }
 
 function validateServiceRoleAuth(req: Request, expected: string): boolean {
-  const auth = authorizeServiceRoleRequest(req, expected);
-  if (!auth.ok) logStep("Auth rejected", { reason: auth.reason });
-  return auth.ok;
+  return authorizeServiceRoleRequest(req, expected).ok;
 }
 
 async function refreshTokenIfNeeded(
@@ -121,6 +122,7 @@ async function fetchInvoice(
     );
   }
   const invoice = body.Invoice as (QuickBooksInvoice & { status?: string }) | undefined;
+  if (invoice?.Id && invoice.Id !== invoiceId) throw new Error("QuickBooks returned a different invoice.");
   if (invoice?.status === "Deleted") {
     return { invoice: null, intuitTid };
   }
@@ -139,53 +141,15 @@ async function handleDeletedQuickBooksInvoice(
     realmId: string;
     invoiceId: string;
     workOrderId?: string;
+    eventId?: string;
   },
 ): Promise<void> {
-  let logQuery = supabaseClient
-    .from("quickbooks_export_logs")
-    .update({
-      status: "error",
-      error_message: "Invoice was deleted in QuickBooks",
-    })
-    .eq("organization_id", params.organizationId)
-    .eq("realm_id", params.realmId)
-    .eq("quickbooks_invoice_id", params.invoiceId)
-    .eq("status", "success");
-  if (params.workOrderId) {
-    logQuery = logQuery.eq("work_order_id", params.workOrderId);
-  }
-  const { error: logError } = await logQuery;
-  if (logError) {
-    logStep("Warning: Failed to update export logs for deleted invoice", { error: logError.message });
-    throw new Error(`Failed to update export logs for deleted invoice: ${logError.message}`);
-  }
-
-  const now = new Date().toISOString();
-  let woQuery = supabaseClient
-    .from("work_orders")
-    .update({
-      quickbooks_invoice_id: null,
-      quickbooks_invoice_number: null,
-      quickbooks_invoice_environment: null,
-      invoice_status: null,
-      invoice_balance_cents: null,
-      invoice_due_date: null,
-      invoice_sent_at: null,
-      invoice_paid_at: null,
-      invoice_sync_error: null,
-      invoice_last_synced_at: now,
-    })
-    .eq("organization_id", params.organizationId)
-    .eq("quickbooks_realm_id", params.realmId)
-    .eq("quickbooks_invoice_id", params.invoiceId);
-  if (params.workOrderId) {
-    woQuery = woQuery.eq("id", params.workOrderId);
-  }
-  const { error: woError } = await woQuery;
-  if (woError) {
-    logStep("Warning: Failed to clear work order mirror for deleted invoice", { error: woError.message });
-    throw new Error(`Failed to clear work order mirror for deleted invoice: ${woError.message}`);
-  }
+  const { error } = await supabaseClient.rpc("reflect_invoice", {
+    p_org: params.organizationId, p_realm: params.realmId,
+    p_invoice: params.invoiceId, p_order: params.workOrderId ?? null,
+    p_data: { deleted: true, event: params.eventId },
+  });
+  if (error) throw new Error(`Failed to clear work order mirror for deleted invoice: ${error.message}`);
 }
 
 /** Stable key for a credential entry so the same realm under two orgs never collides. */
@@ -218,7 +182,7 @@ async function loadCredentialsByOrgRealm(
 
 async function markEvent(
   supabaseClient: SupabaseClient,
-  event: Pick<InvoiceEvent, "id" | "organization_id">,
+  event: Pick<InvoiceEvent, "id" | "organization_id" | "attempts">,
   status: "processed" | "error",
   lastError?: string,
 ): Promise<void> {
@@ -230,7 +194,9 @@ async function markEvent(
       last_error: lastError ? lastError.substring(0, 1000) : null,
     })
     .eq("id", event.id)
-    .eq("organization_id", event.organization_id);
+    .eq("organization_id", event.organization_id)
+    .eq("status", "processing")
+    .eq("attempts", event.attempts);
 
   if (error) {
     logStep("Failed to mark invoice status event", {
@@ -259,6 +225,7 @@ async function processInvoiceEvents(
   supabaseClient: SupabaseClient,
   clientId: string,
   clientSecret: string,
+  progress?: SyncProgress,
 ): Promise<{ processed: number; failed: number }> {
   const typedEvents = await claimInvoiceEvents(supabaseClient);
   const credentialsByKey = await loadCredentialsByOrgRealm(
@@ -280,6 +247,7 @@ async function processInvoiceEvents(
           organizationId: event.organization_id,
           realmId: event.realm_id,
           invoiceId: event.entity_id,
+          eventId: event.id,
         });
       } else {
         const credential = credentialsByKey.get(credentialKey(event.organization_id, event.realm_id));
@@ -353,6 +321,7 @@ async function processInvoiceEvents(
       // log and continue; stale-processing recovery will reclaim the row after
       // the 15-minute window.
       failed += 1;
+      progress?.failed(event.organization_id, "A queued QuickBooks change could not be verified.");
       try {
         await markEvent(
           supabaseClient,
@@ -376,8 +345,10 @@ async function processInvoiceEvents(
     try {
       await markEvent(supabaseClient, event, "processed");
       processed += 1;
+      if (event.operation?.toLowerCase() !== "delete") progress?.read(event.organization_id);
     } catch (markError) {
       failed += 1;
+      progress?.failed(event.organization_id, "An invoice update awaits confirmation.");
       logStep("Failed to mark invoice event as processed; leaving in processing for stale recovery", {
         event_id: event.id,
         error: markError instanceof Error ? markError.message : String(markError),
@@ -392,14 +363,16 @@ async function reconcileOpenInvoices(
   supabaseClient: SupabaseClient,
   clientId: string,
   clientSecret: string,
+  progress?: SyncProgress,
 ): Promise<{ reconciled: number; failed: number }> {
   const { data: rows, error } = await supabaseClient
     .from("work_orders")
-    .select("id, organization_id, quickbooks_realm_id, quickbooks_invoice_id")
+    .select("id, organization_id, quickbooks_realm_id, quickbooks_invoice_id, invoice_last_attempt_at")
     .not("quickbooks_invoice_id", "is", null)
     .not("quickbooks_realm_id", "is", null)
     .or("invoice_status.is.null,invoice_status.in.(draft,sent,viewed,partially_paid,overdue)")
-    .order("invoice_last_synced_at", { ascending: true, nullsFirst: true })
+    .order("invoice_last_attempt_at", { ascending: true, nullsFirst: true })
+    .order("id", { ascending: true })
     .limit(RECONCILE_BATCH_SIZE);
 
   if (error) throw error;
@@ -450,16 +423,23 @@ async function reconcileOpenInvoices(
         });
         reconciled += 1;
       }
-    } catch (syncError) {
+      progress?.read(row.organization_id);
+    } catch {
       failed += 1;
-      await supabaseClient
+      progress?.failed(row.organization_id, "QuickBooks could not verify every open invoice. Check the current connection.");
+      const update = supabaseClient
         .from("work_orders")
         .update({
-          invoice_sync_error: (syncError instanceof Error ? syncError.message : String(syncError)).substring(0, 1000),
-          invoice_last_synced_at: new Date().toISOString(),
+          invoice_sync_error: "Could not confirm the QuickBooks balance. Check the company connection and try again.",
+          invoice_last_attempt_at: new Date().toISOString(),
         })
         .eq("id", row.id)
-        .eq("organization_id", row.organization_id);
+        .eq("organization_id", row.organization_id)
+        .eq("quickbooks_invoice_id", row.quickbooks_invoice_id)
+        .eq("quickbooks_realm_id", row.quickbooks_realm_id);
+      await (row.invoice_last_attempt_at
+        ? update.eq("invoice_last_attempt_at", row.invoice_last_attempt_at)
+        : update.is("invoice_last_attempt_at", null));
     }
   }
 
@@ -476,16 +456,26 @@ Deno.serve(withCorrelationId(async (req, ctx) => {
     const supabaseUrl = requireSecret("SUPABASE_URL", { functionName: FUNCTION_NAME });
     const serviceRoleKey = requireSecret("SUPABASE_SERVICE_ROLE_KEY", { functionName: FUNCTION_NAME });
 
-    if (!validateServiceRoleAuth(req, serviceRoleKey)) {
-      return createErrorResponse("Unauthorized", 401, { req });
-    }
+    if (req.method !== "POST") return createErrorResponse("Method not allowed", 405, { req });
 
     const supabaseClient = createClient(supabaseUrl, serviceRoleKey, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
-    const eventResult = await processInvoiceEvents(supabaseClient, clientId, clientSecret);
-    const reconcileResult = await reconcileOpenInvoices(supabaseClient, clientId, clientSecret);
+    if (!validateServiceRoleAuth(req, serviceRoleKey) &&
+      !await consumeSchedulerNonce(req, supabaseClient, (reason) => {
+        logStep("Scheduler authorization rejected", { reason, correlation_id: ctx.correlationId });
+      })
+    ) {
+      return createErrorResponse("Unauthorized", 401, { req });
+    }
+
+    const pendingMirrors = await repairConfirmedInvoices(supabaseClient);
+    const progress = await beginPaperworkMonitor({ supabaseClient, secrets: { clientId, clientSecret } });
+    const recovered = await progress.recover();
+    const eventResult = await processInvoiceEvents(supabaseClient, clientId, clientSecret, progress);
+    const reconcileResult = await reconcileOpenInvoices(supabaseClient, clientId, clientSecret, progress);
+    await progress.finish();
 
     logStep("Sync completed", {
       ...eventResult,
@@ -495,6 +485,9 @@ Deno.serve(withCorrelationId(async (req, ctx) => {
 
     return createJsonResponse({
       success: true,
+      pending_mirrors: pendingMirrors,
+      requests_recovered: recovered.recovered,
+      requests_unconfirmed: recovered.unresolved,
       events_processed: eventResult.processed,
       events_failed: eventResult.failed,
       invoices_reconciled: reconcileResult.reconciled,
@@ -514,6 +507,7 @@ export const __syncTestables = {
   claimInvoiceEvents,
   markEvent,
   processInvoiceEvents,
+  reconcileOpenInvoices,
   handleDeletedQuickBooksInvoice,
   fetchInvoice,
   EVENT_BATCH_SIZE,

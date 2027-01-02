@@ -252,7 +252,7 @@ Addressed 105 Info-level performance advisor findings on `equipqr-prod`:
 
 ### Baseline Hygiene
 
-The `20260114000000_baseline.sql` file includes `CREATE TABLE IF NOT EXISTS` for billing and part-picker tables that were already dropped by earlier migrations. Future baseline regeneration must exclude tables that have been explicitly removed. See the updated guidance in `docs/database/migration-squashing.md`.
+The `20260114000000_baseline.sql` file includes `CREATE TABLE IF NOT EXISTS` for billing and part-picker tables that were already dropped by earlier migrations. Future baseline regeneration must exclude tables that have been explicitly removed. See the updated guidance in `docs/engineering/how-to/squash-migrations.md`.
 
 ## Conclusion
 

@@ -1,10 +1,9 @@
 /**
- * Opt-in analytics and diagnostic telemetry consent (Google Analytics 4 and
- * Microsoft Clarity session replay share one decision).
+ * Opt-in analytics, performance and session replay share one decision.
  *
  * Stored separately from the cookie / preference decision so a user can turn
  * diagnostics on or off from Settings without touching UI preference storage.
- * Neither script may be injected unless this decision is `accepted`.
+ * No optional script may be injected unless this decision is `accepted`.
  */
 
 import { getGaMeasurementId } from '@/lib/googleAnalytics';
@@ -19,7 +18,7 @@ export const TELEMETRY_CONSENT_STORAGE_KEY = 'equipqr_telemetry_consent';
 export const TELEMETRY_CONSENT_SCOPE_STORAGE_KEY = 'equipqr_telemetry_consent_scope';
 const LEGACY_CONSENT_SCOPE = 'clarity';
 
-export type TelemetryProvider = 'clarity' | 'ga';
+export type TelemetryProvider = 'clarity' | 'ga' | 'speed-insights';
 
 export type TelemetryConsentDecision = 'accepted' | 'rejected';
 
@@ -27,7 +26,13 @@ export function isTelemetryConsentDecision(value: unknown): value is TelemetryCo
   return value === 'accepted' || value === 'rejected';
 }
 
-/** Clarity project id from build-time env; telemetry is unavailable without it. */
+/** Both a production build and the canonical origin are required. */
+export function isSpeedInsightsEnabled(): boolean {
+  return import.meta.env.VITE_DEPLOY_ENV === 'production' &&
+    globalThis.location?.origin === 'https://equipqr.app';
+}
+
+/** Clarity project id from build-time env. */
 export function getClarityProjectId(): string | null {
   const raw = import.meta.env.VITE_CLARITY_PROJECT_ID as string | undefined;
   const trimmed = raw?.trim();
@@ -37,7 +42,7 @@ export function getClarityProjectId(): string | null {
 /**
  * Plain-language list of the configured telemetry tools for consent copy,
  * e.g. "Google Analytics to see how visitors find and use EquipQR and Microsoft
- * Clarity for …". Empty string when neither is configured.
+ * Clarity for …". Empty string when none are configured.
  */
 export function describeTelemetryProviders(): string {
   const parts: string[] = [];
@@ -49,7 +54,10 @@ export function describeTelemetryProviders(): string {
       'Microsoft Clarity for masked session replays and heatmaps that help us fix interface problems',
     );
   }
-  return parts.join(' and ');
+  if (isSpeedInsightsEnabled()) {
+    parts.push('Vercel Speed Insights to measure loading speed and responsiveness on selected pages');
+  }
+  return new Intl.ListFormat('en', { type: 'conjunction' }).format(parts);
 }
 
 /** Telemetry providers configured for this build. */
@@ -57,12 +65,13 @@ export function getConfiguredTelemetryProviders(): TelemetryProvider[] {
   const providers: TelemetryProvider[] = [];
   if (getClarityProjectId() !== null) providers.push('clarity');
   if (getGaMeasurementId() !== null) providers.push('ga');
+  if (isSpeedInsightsEnabled()) providers.push('speed-insights');
   return providers;
 }
 
-/** True when Clarity and/or Google Analytics is configured for this build. */
+/** True when any optional provider is configured for this build. */
 export function isTelemetryAvailable(): boolean {
-  return getClarityProjectId() !== null || getGaMeasurementId() !== null;
+  return getConfiguredTelemetryProviders().length > 0;
 }
 
 function getLocalStorage(): Storage | null {
@@ -98,6 +107,11 @@ export function setTelemetryConsentDecision(decision: TelemetryConsentDecision):
   const storage = getLocalStorage();
   if (!storage) return false;
   try {
+    // Fail closed across tabs if the browser interrupts a multi-key write.
+    storage.setItem(TELEMETRY_CONSENT_STORAGE_KEY, 'rejected');
+    if (decision === 'rejected') {
+      return storage.getItem(TELEMETRY_CONSENT_STORAGE_KEY) === 'rejected';
+    }
     const scope = getConfiguredTelemetryProviders().join(',');
     storage.setItem(TELEMETRY_CONSENT_SCOPE_STORAGE_KEY, scope);
     storage.setItem(TELEMETRY_CONSENT_STORAGE_KEY, decision);

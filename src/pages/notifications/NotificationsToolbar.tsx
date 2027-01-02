@@ -18,6 +18,7 @@ interface NotificationsToolbarProps {
 }
 
 const typeLabels: Record<string, string> = {
+  work_order_request: 'Shop updates',
   work_order_submitted: 'Submitted',
   work_order_accepted: 'Accepted',
   work_order_assigned: 'Assigned',
@@ -53,20 +54,20 @@ const NotificationsToolbar: React.FC<NotificationsToolbarProps> = ({
     filterRead !== 'all',
   ].filter(Boolean).length;
 
-  const hasActiveFilters = activeFilterCount > 0 || !!searchTerm;
+  const hasActiveFilters = activeFilterCount > 0;
 
   return (
     <div className="flex flex-col gap-2">
       {/* Single toolbar row */}
       <div className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2">
         {/* Search */}
-        <div className="relative flex-1 max-w-70">
+        <div className="relative min-w-0 flex-1 lg:max-w-70">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
           <Input
             placeholder="Search notifications..."
             value={searchTerm}
             onChange={(e) => onSearchChange(e.target.value)}
-            className="h-8 pl-8 text-sm bg-transparent"
+            className="h-8 pl-8 pr-9 text-sm bg-transparent"
             aria-label="Search notifications"
           />
           {searchTerm && (
@@ -93,7 +94,7 @@ const NotificationsToolbar: React.FC<NotificationsToolbarProps> = ({
         />
 
         {/* Spacer */}
-        <div className="flex-1" />
+        <div className="hidden flex-1 lg:block" />
 
         {/* Result count */}
         <span
@@ -102,7 +103,7 @@ const NotificationsToolbar: React.FC<NotificationsToolbarProps> = ({
           aria-atomic="true"
         >
           <span className="font-medium text-foreground">{resultCount}</span>
-          {' notifications'}
+          {resultCount === 1 ? ' notification' : ' notifications'}
         </span>
       </div>
 

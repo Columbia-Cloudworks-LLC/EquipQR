@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
+import { VideoGuideLink } from '@/components/support/VideoGuideLink';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -10,6 +11,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { Checkbox } from '@/components/ui/checkbox';
+import { serviceRequestTitle } from '@/features/work-orders/utils/pmRequest';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -37,18 +40,20 @@ interface QRWorkOrderDialogProps {
   permissionContext: QRActionPermissionContext | null;
   scanId?: string | null;
   /** 'pm' pre-fills a preventative maintenance work order ("Start PM"). */
-  intent?: 'issue' | 'pm';
+  intent?: 'issue' | 'pm' | 'request';
   /** `workOrder` is null when it was saved on the device to sync later. */
   onCreated: (workOrder: WorkOrder | null, title: string) => void;
 }
 
-function getDefaultTitle(equipmentName: string, intent: 'issue' | 'pm'): string {
+function getDefaultTitle(equipmentName: string, intent: 'issue' | 'pm' | 'request'): string {
+  if (intent === 'request') return 'Service request for ' + equipmentName;
   return intent === 'pm'
     ? `Preventative Maintenance - ${equipmentName}`
     : `Work order - ${equipmentName}`;
 }
 
-function getDefaultDescription(equipmentName: string, intent: 'issue' | 'pm'): string {
+function getDefaultDescription(equipmentName: string, intent: 'issue' | 'pm' | 'request'): string {
+  if (intent === 'request') return '';
   return intent === 'pm'
     ? `Preventative maintenance started from QR scan for ${equipmentName}.`
     : `Work order created from QR scan for ${equipmentName}.`;
@@ -74,6 +79,7 @@ const QRWorkOrderDialog: React.FC<QRWorkOrderDialogProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [images, setImages] = useState<File[]>([]);
+  const [requestPM, setRequestPM] = useState(false);
   const [hasPM, setHasPM] = useState(Boolean(getDefaultPmTemplateId(equipment)));
   const [pmTemplateId, setPmTemplateId] = useState<string | null>(getDefaultPmTemplateId(equipment));
   const queryClient = useQueryClient();
@@ -85,6 +91,7 @@ const QRWorkOrderDialog: React.FC<QRWorkOrderDialogProps> = ({
     }
 
     const defaultTemplateId = getDefaultPmTemplateId(equipment);
+    setRequestPM(false);
     setTitle(getDefaultTitle(equipment.name, intent));
     setDescription(getDefaultDescription(equipment.name, intent));
     setPmTemplateId(defaultTemplateId);
@@ -133,18 +140,26 @@ const QRWorkOrderDialog: React.FC<QRWorkOrderDialogProps> = ({
       return;
     }
 
-    const selectedTemplateId = pmTemplateId ?? undefined;
+    const selectedTemplateId = intent === 'request' ? undefined : pmTemplateId ?? undefined;
     // "Start PM" must create a PM record; without a checklist it would be a plain work order.
     if (intent === 'pm' && !selectedTemplateId) {
       setError('Choose a PM template to start PM.');
       return;
     }
 
+    const submittedTitle = serviceRequestTitle(title, intent === 'request' && requestPM);
+    // Check the final value before it can enter the offline queue. Postgres
+    // counts Unicode code points, including the PM request label.
+    const excess = Array.from(submittedTitle).length - 100;
+    if (excess > 0) {
+      setError(`Shorten the title by ${excess} character${excess === 1 ? '' : 's'} to fit the 100-character limit.`);
+      return;
+    }
     setIsSubmitting(true);
     try {
       const { workOrder, creationPhotosAttached } = await createQRWorkOrder({
         equipment,
-        title: title.trim(),
+        title: submittedTitle,
         description: description.trim(),
         priority,
         dueDate: dueDate || undefined,
@@ -175,7 +190,7 @@ const QRWorkOrderDialog: React.FC<QRWorkOrderDialogProps> = ({
       queryClient.invalidateQueries({
         queryKey: equipmentOpenWorkOrdersKey(equipment.organizationId, equipment.id),
       });
-      onCreated(workOrder, title.trim());
+      onCreated(workOrder, submittedTitle);
       onOpenChange(false);
     } catch (submitError) {
       logger.error('QR work order creation failed', submitError);
@@ -189,9 +204,9 @@ const QRWorkOrderDialog: React.FC<QRWorkOrderDialogProps> = ({
     <Dialog open={open} onOpenChange={isSubmitting ? undefined : onOpenChange}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{intent === 'pm' ? 'Start PM' : 'New Work Order'}</DialogTitle>
+          <DialogTitle>{intent === 'request' ? 'Request service' : intent === 'pm' ? 'Start PM' : 'New Work Order'}</DialogTitle>
           <DialogDescription>
-            {intent === 'pm'
+            {intent === 'request' ? 'Describe what the shop should check on ' + equipment.name + '.' : intent === 'pm'
               ? `Start a preventative maintenance work order for ${equipment.name}.`
               : `Create a work order pre-populated with ${equipment.name} without opening the full dashboard.`}
           </DialogDescription>
@@ -211,14 +226,33 @@ const QRWorkOrderDialog: React.FC<QRWorkOrderDialogProps> = ({
             />
           </div>
 
-          <WorkOrderPMChecklist
+          {intent === 'request' && (
+            <div className="rounded-md border p-3">
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="request-pm"
+                  checked={requestPM}
+                  onCheckedChange={value => setRequestPM(value === true)}
+                  disabled={isSubmitting}
+                />
+                <Label htmlFor="request-pm">Request preventive maintenance (PM)</Label>
+              </div>
+              <p className="mt-2 text-sm text-muted-foreground">
+                {requestPM
+                  ? 'The shop will see a PM request and choose a checklist. Include the meter reading if you have it.'
+                  : 'Your request goes to the shop for review. For urgent help, call the shop directly.'}
+              </p>
+            </div>
+          )}
+
+          {intent !== 'request' && <WorkOrderPMChecklist
             key={`qr-pm-${open}-${equipment.id}`}
             values={pmValues}
             setValue={setPmValue}
             selectedEquipment={selectedEquipment}
             organizationId={equipment.organizationId}
             autoDefaultFromEquipment
-          />
+          />}
 
           <div className="space-y-2">
             <Label htmlFor="qr-work-order-description">Description</Label>
@@ -232,6 +266,13 @@ const QRWorkOrderDialog: React.FC<QRWorkOrderDialogProps> = ({
             />
           </div>
 
+          {intent === 'request' && (
+            <div className="flex flex-wrap gap-x-4">
+              <VideoGuideLink article="work-orders/submit-request-as-requestor">Service request video</VideoGuideLink>
+              <VideoGuideLink article="work-orders/request-preventive-maintenance">Maintenance request video</VideoGuideLink>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <Label>Priority</Label>
@@ -244,7 +285,7 @@ const QRWorkOrderDialog: React.FC<QRWorkOrderDialogProps> = ({
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="qr-work-order-due-date">Due Date (Optional)</Label>
+              <Label htmlFor="qr-work-order-due-date">{intent === 'request' ? 'Requested completion date (optional)' : 'Due Date (Optional)'}</Label>
               <Input
                 id="qr-work-order-due-date"
                 type="date"
@@ -272,7 +313,7 @@ const QRWorkOrderDialog: React.FC<QRWorkOrderDialogProps> = ({
             </Button>
             <Button type="submit" disabled={isSubmitting}>
               {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Create Work Order
+              {intent === 'request' ? 'Submit request' : 'Create Work Order'}
             </Button>
           </DialogFooter>
         </form>

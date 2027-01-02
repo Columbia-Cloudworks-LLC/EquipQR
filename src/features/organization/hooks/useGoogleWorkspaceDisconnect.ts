@@ -1,3 +1,5 @@
+import { ORGANIZATION_INTEGRATIONS_PATH } from '../constants/routes';
+import { announceIntegrationChange } from './useIntegrationChanges';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { disconnectGoogleWorkspace } from '@/services/google-workspace';
@@ -20,6 +22,7 @@ export function useGoogleWorkspaceDisconnect(organizationId: string | undefined)
       return disconnectGoogleWorkspace(organizationId);
     },
     onSuccess: async (result) => {
+      announceIntegrationChange('google');
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: googleWorkspace.root }),
         queryClient.invalidateQueries({ queryKey: googleWorkspace.onboardingRoot }),
@@ -28,11 +31,14 @@ export function useGoogleWorkspaceDisconnect(organizationId: string | undefined)
       toast({
         title: 'Google Workspace disconnected',
         description: result.domain
-          ? `Disconnected from ${result.domain}. You can connect again from Workspace onboarding.`
-          : 'Google Workspace has been disconnected. You can connect again from Workspace onboarding.',
+          ? `Disconnected from ${result.domain}. Reconnect from Integrations.`
+          : 'Google Workspace has been disconnected. Reconnect from Integrations.',
       });
 
-      navigate('/dashboard/onboarding/workspace');
+      navigate(ORGANIZATION_INTEGRATIONS_PATH, {
+        replace: true,
+        state: { workspaceReconnect: { organizationId, domain: result.domain } },
+      });
     },
     onError: (error: Error) => {
       toast({

@@ -13,7 +13,7 @@ import React from 'react';
 import { WifiOff } from 'lucide-react';
 import { useBrowserOnline } from '@/hooks/useBrowserOnline';
 
-export const OfflineFormBanner: React.FC = () => {
+export const OfflineFormBanner: React.FC<{ requiresConnection?: boolean }> = ({ requiresConnection }) => {
   const isOnline = useBrowserOnline();
 
   if (isOnline) return null;
@@ -26,7 +26,9 @@ export const OfflineFormBanner: React.FC = () => {
     >
       <WifiOff className="h-4 w-4 shrink-0" />
       <span className="text-xs">
-        You're offline — your changes will be saved locally and synced automatically when you reconnect.
+        {requiresConnection
+          ? "You're offline. Keep this form open and reconnect to save completed work."
+          : "You're offline — your changes will be saved locally and synced automatically when you reconnect."}
       </span>
     </div>
   );

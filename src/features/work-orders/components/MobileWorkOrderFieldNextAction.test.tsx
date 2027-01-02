@@ -87,6 +87,23 @@ describe('MobileWorkOrderFieldNextAction', () => {
     expect(screen.getByRole('button', { name: /continue checklist/i })).toBeInTheDocument();
   });
 
+  it('requires PM sign-off even when every item has been answered', () => {
+    renderNextAction({
+      workOrder: { id: '1', status: 'in_progress', has_pm: true },
+      pm: { status: 'in_progress', progress: 103, total: 103 },
+    });
+    expect(screen.getByRole('button', { name: /review pm/i })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /complete work order/i })).toBeNull();
+  });
+
+  it('prevents repeated status changes while a transition is pending', () => {
+    renderNextAction({
+      workOrder: { id: '1', status: 'assigned', assignee_id: 'tech' },
+      isActionPending: true,
+    });
+    expect(screen.getByRole('button', { name: /start work/i })).toBeDisabled();
+  });
+
   it('in_progress with PM complete shows Complete work order', () => {
     renderNextAction({
       workOrder: { id: '1', status: 'in_progress', has_pm: true },
@@ -112,12 +129,28 @@ describe('MobileWorkOrderFieldNextAction', () => {
     expect(screen.queryByRole('button', { name: /^photo$/i })).not.toBeInTheDocument();
   });
 
-  it('keeps capture actions when the FAB is hidden', () => {
+  it('keeps note and photo actions available in the field', () => {
     renderNextAction({
       workOrder: { id: '1', status: 'accepted', assignee_id: 'user-1' },
     });
     expect(screen.getByRole('button', { name: /add note/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^photo$/i })).toBeInTheDocument();
+  });
+
+  it('does not show a next step for an already completed order', () => {
+    renderNextAction({ workOrder: { id: '1', status: 'completed' } });
+    expect(screen.queryByRole('heading', { name: 'Next step' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('keeps failed sync visible for a closed order', () => {
+    renderNextAction({
+      workOrder: { id: '1', status: 'cancelled' },
+      sync: { ...baseSync, failedCount: 1 },
+      onRetrySync: vi.fn(),
+    });
+    expect(screen.getByRole('heading', { name: 'Sync status' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /retry sync/i })).toBeEnabled();
   });
 
   it('failed queue shows retry when onRetrySync provided', async () => {

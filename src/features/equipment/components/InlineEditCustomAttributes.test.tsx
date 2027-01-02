@@ -15,8 +15,18 @@ describe('InlineEditCustomAttributes', () => {
     mockOnSave.mockResolvedValue(undefined);
   });
 
+  it('edits an existing unit number without dropping other attributes', async () => {
+    render(<InlineEditCustomAttributes attributes={{ ...mockAttributes, unit_number: 'EX-001' }} onSave={mockOnSave} canEdit />);
+    fireEvent.click(screen.getByLabelText('Edit custom attributes'));
+    const unit = screen.getByLabelText('Unit number or asset ID');
+    expect(unit).toHaveValue('EX-001');
+    fireEvent.change(unit, { target: { value: ' 0014 ' } });
+    fireEvent.click(screen.getByText('Save'));
+    await waitFor(() => expect(mockOnSave).toHaveBeenCalledWith({ ...mockAttributes, unit_number: '0014' }));
+  });
+
   describe('Core Rendering', () => {
-    it('keeps the edit trigger visible through mobile widths and uses md hover reveal', () => {
+    it('keeps the full edit label visible and inside the card at every width', () => {
       render(
         <InlineEditCustomAttributes
           attributes={mockAttributes}
@@ -26,11 +36,11 @@ describe('InlineEditCustomAttributes', () => {
       );
 
       const editButton = screen.getByLabelText('Edit custom attributes');
-      expect(editButton.className).toContain('h-11');
-      expect(editButton.className).toContain('md:opacity-0');
-      expect(editButton.className).toContain('md:group-hover:opacity-100');
-      expect(editButton.className).not.toContain('sm:opacity-0');
-      expect(editButton.className).not.toContain('sm:group-hover:opacity-100');
+      expect(editButton).toHaveTextContent('Edit attributes');
+      expect(editButton).toHaveClass('min-h-11', 'max-w-full');
+      expect(editButton).not.toHaveClass('w-11');
+      expect(editButton.className).not.toContain('opacity-0');
+      expect(editButton).toBeVisible();
     });
 
     it('renders custom attributes', () => {
@@ -76,7 +86,7 @@ describe('InlineEditCustomAttributes', () => {
       
       // Wait for edit mode to be active
       await waitFor(() => {
-        expect(screen.getByText('Edit Custom Attributes')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
       });
       
       // Find and update the Color attribute value

@@ -1,3 +1,4 @@
+import { mockFilePreview } from '@vitest-harness/utils/mockFilePreview';
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@vitest-harness/utils/test-utils';
@@ -31,7 +32,7 @@ describe('InlineNoteComposer', () => {
   });
 
   it('is a single compact box: one text row and no image area until images are staged', () => {
-    const { container, rerender } = render(
+    const { container, rerender, unmount } = render(
       <InlineNoteComposer value="" onChange={vi.fn()} onSubmit={vi.fn()} />
     );
 
@@ -41,12 +42,16 @@ describe('InlineNoteComposer', () => {
     expect(container.querySelector('img')).toBeNull();
     expect(container.querySelector('.border-dashed')).toBeNull();
 
+    const preview = mockFilePreview();
     const image = new File(['x'], 'leak.png', { type: 'image/png' });
     rerender(
       <InlineNoteComposer value="" onChange={vi.fn()} onSubmit={vi.fn()} attachedImages={[image]} />
     );
 
     expect(screen.getByRole('button', { name: 'Remove image' })).toBeInTheDocument();
+    expect(preview.create).toHaveBeenCalledWith(image);
+    unmount();
+    expect(preview.revoke).toHaveBeenCalledWith('blob:http://localhost/preview');
   });
 
   it('posts with Ctrl+Enter from the text box', async () => {
@@ -80,10 +85,9 @@ describe('InlineNoteComposer', () => {
       <InlineNoteComposer value="Customer dispute" onChange={vi.fn()} onSubmit={onSubmit} showPrivateToggle />
     );
 
-    const privateToggle = screen.getByRole('switch', { name: 'Private' });
-    expect(privateToggle).not.toBeChecked();
+    const privateToggle = screen.getByRole('button', { name: 'Shared. Make private' });
     fireEvent.click(privateToggle);
-    expect(privateToggle).toBeChecked();
+    expect(privateToggle).toHaveAccessibleName('Private. Make shared');
 
     fireEvent.click(screen.getByRole('button', { name: 'Add Note' }));
 

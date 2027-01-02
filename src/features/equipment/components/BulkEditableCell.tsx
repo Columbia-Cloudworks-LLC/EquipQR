@@ -135,6 +135,7 @@ export const BulkEditableCell: React.FC<BulkEditableCellProps> = ({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === 'Enter') {
       e.preventDefault();
       commitText();
@@ -213,6 +214,8 @@ export const BulkEditableCell: React.FC<BulkEditableCellProps> = ({
       <Input
         ref={inputRef}
         type={type === 'number' ? 'number' : 'text'}
+        step={type === 'number' ? 'any' : undefined}
+        inputMode={type === 'number' ? 'decimal' : undefined}
         value={editValue}
         onChange={(e) => setEditValue(e.target.value)}
         onKeyDown={handleKeyDown}
@@ -234,6 +237,7 @@ export const BulkEditableCell: React.FC<BulkEditableCellProps> = ({
       role="button"
       tabIndex={0}
       aria-label={`${field}: ${displayText}. Single-click row to select, double-click to edit.`}
+      title={String(displayText)}
       onDoubleClick={handleStaticDoubleClick}
       onKeyDown={handleStaticKeyDown}
       className={cn(
@@ -247,6 +251,7 @@ export const BulkEditableCell: React.FC<BulkEditableCellProps> = ({
       <span
         className={cn(
           'truncate',
+          (field === 'sku' || field === 'location') && 'group-focus-visible:relative group-focus-visible:z-10 group-focus-visible:shrink-0 group-focus-visible:max-w-[min(26rem,70vw)] group-focus-visible:whitespace-normal group-focus-visible:break-all group-focus-visible:rounded group-focus-visible:bg-popover group-focus-visible:px-2 group-focus-visible:shadow',
           mono && 'font-mono',
           (value === null || value === '' || value === undefined) && 'text-muted-foreground'
         )}

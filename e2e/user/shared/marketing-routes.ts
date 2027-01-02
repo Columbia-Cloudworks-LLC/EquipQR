@@ -2,6 +2,12 @@
 
 export const PUBLIC_MARKETING_PATHS = [
   '/',
+  '/how-it-works',
+  '/pricing',
+  '/security-and-data',
+  '/field-proof',
+  '/faq',
+  '/releases',
   '/solutions/repair-shops',
   '/features/pm-templates',
   '/features/inventory',

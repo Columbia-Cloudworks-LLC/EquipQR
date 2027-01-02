@@ -1,5 +1,4 @@
 import { X } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import type { InventoryQuickFilterKey } from '@/features/inventory/types/inventory';
 import { QUICK_FILTER_LABELS } from '@/features/inventory/utils/inventoryQuickFilters';
@@ -11,9 +10,10 @@ type InventoryQuickFilterChipsProps = {
   onToggle: (filter: InventoryQuickFilterKey) => void;
   onClear: () => void;
   className?: string;
+  activeOnly?: boolean;
 };
 
-const DESKTOP_QUICK_FILTERS: InventoryQuickFilterKey[] = [
+const QUICK_FILTERS: InventoryQuickFilterKey[] = [
   'low-stock',
   'out-of-stock',
   'negative-stock',
@@ -29,30 +29,28 @@ export function InventoryQuickFilterChips({
   onToggle,
   onClear,
   className,
+  activeOnly,
 }: InventoryQuickFilterChipsProps) {
   return (
     <div className={cn('flex flex-wrap items-center gap-1.5', className)}>
-      <span className="text-xs text-muted-foreground">Quick filters:</span>
-      {DESKTOP_QUICK_FILTERS.map((filter) => {
+      <span className="sr-only">Quick filters</span>
+      {(activeOnly ? activeQuickFilters : QUICK_FILTERS).map((filter) => {
         const active = activeQuickFilters.includes(filter);
         const count = counts[filter];
         return (
-          <button
+          <Button
             key={filter}
             type="button"
             onClick={() => onToggle(filter)}
-            className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-full"
+            variant={active ? 'secondary' : 'ghost'}
+            size="sm"
+            className="min-h-10 border border-transparent px-2 sm:min-h-0 aria-pressed:border-primary aria-pressed:bg-primary/10"
             aria-pressed={active}
             aria-label={`${QUICK_FILTER_LABELS[filter]}${count != null ? `, ${count} items` : ''}`}
           >
-            <Badge
-              variant={active ? 'default' : 'secondary'}
-              className="cursor-pointer text-xs h-6 px-2"
-            >
-              {QUICK_FILTER_LABELS[filter]}
-              {count != null && count > 0 ? ` (${count})` : ''}
-            </Badge>
-          </button>
+            {QUICK_FILTER_LABELS[filter]}
+            {count != null && count > 0 ? ` (${count})` : ''}
+          </Button>
         );
       })}
       {activeQuickFilters.length > 0 && (
@@ -60,7 +58,7 @@ export function InventoryQuickFilterChips({
           type="button"
           variant="ghost"
           size="sm"
-          className="h-6 px-2 text-xs text-muted-foreground"
+          className="px-2 text-muted-foreground"
           onClick={onClear}
         >
           <X className="mr-1 h-3 w-3" aria-hidden />

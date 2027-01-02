@@ -13,6 +13,7 @@ import {
 import { arrayToCsv, downloadCsv, downloadJson, filenameWithDate } from '@/utils/exportUtils';
 import {
   EquipmentService,
+  type EquipmentListFilters,
   type EquipmentSummary,
 } from '@/features/equipment/services/EquipmentService';
 import type { EquipmentRecord } from '@/features/equipment/types/equipment';
@@ -20,11 +21,6 @@ import { useOrganization } from '@/contexts/OrganizationContext';
 import { useTeamMembership } from '@/features/teams/hooks/useTeamMembership';
 import { isOrgAdminRole } from '@/features/teams/utils/teamAccessScope';
 
-/**
- * Fields the export reads. The list page supplies `EquipmentSummary` rows, which
- * omit the warranty/installation/timestamp columns, so those are optional here;
- * the menu fetches them when the user exports (see `withExportDetails`).
- */
 export type EquipmentExportRow = Pick<
   EquipmentSummary,
   | 'id'
@@ -43,7 +39,7 @@ export type EquipmentExportRow = Pick<
   >;
 
 interface EquipmentDownloadMenuProps {
-  equipment: EquipmentExportRow[];
+  filters?: EquipmentListFilters;
 }
 
 const CSV_HEADERS = [
@@ -76,16 +72,11 @@ function equipmentToCsvRows(equipment: EquipmentExportRow[]): string[][] {
   ]);
 }
 
-const EquipmentDownloadMenu: React.FC<EquipmentDownloadMenuProps> = ({ equipment }) => {
+const EquipmentDownloadMenu: React.FC<EquipmentDownloadMenuProps> = ({ filters }) => {
   const { currentOrganization } = useOrganization();
   const { getUserTeamIds } = useTeamMembership();
   const [isExporting, setIsExporting] = useState(false);
 
-  /**
-   * Adds the record-level columns that summary rows omit (#1728), using the same
-   * organization and team-scoped RBAC filters as the list's summary query.
-   * Returns null (after telling the user) when they can't be loaded.
-   */
   const withExportDetails = async (): Promise<EquipmentExportRow[] | null> => {
     const organizationId = currentOrganization?.id;
     if (!organizationId) {
@@ -94,6 +85,7 @@ const EquipmentDownloadMenu: React.FC<EquipmentDownloadMenuProps> = ({ equipment
     }
     const isOrgAdmin = isOrgAdminRole(currentOrganization.userRole);
     const result = await EquipmentService.getExportDetails(organizationId, {
+      ...filters,
       isOrgAdmin,
       userTeamIds: isOrgAdmin ? undefined : getUserTeamIds(),
     });
@@ -103,19 +95,7 @@ const EquipmentDownloadMenu: React.FC<EquipmentDownloadMenuProps> = ({ equipment
       });
       return null;
     }
-    const detailsById = new Map(result.data.map((row) => [row.id, row]));
-    return equipment.map((eq) => {
-      const details = detailsById.get(eq.id);
-      return details
-        ? {
-            ...eq,
-            warranty_expiration: details.warranty_expiration,
-            installation_date: details.installation_date,
-            created_at: details.created_at,
-            updated_at: details.updated_at,
-          }
-        : eq;
-    });
+    return result.data;
   };
 
   const runExport = async (write: (rows: EquipmentExportRow[]) => void) => {
@@ -124,6 +104,8 @@ const EquipmentDownloadMenu: React.FC<EquipmentDownloadMenuProps> = ({ equipment
     try {
       const rows = await withExportDetails();
       if (rows) write(rows);
+    } catch {
+      toast.error('Could not export equipment. Please try again.');
     } finally {
       setIsExporting(false);
     }
@@ -173,7 +155,7 @@ const EquipmentDownloadMenu: React.FC<EquipmentDownloadMenuProps> = ({ equipment
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-48">
         <DropdownMenuLabel className="text-xs text-muted-foreground font-normal">
-          Export format
+          Download all matching equipment
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <ExportFormatMenuItems

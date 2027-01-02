@@ -1,8 +1,53 @@
 {
+  "appliedAuthenticatedGrants": {
+    "20261228154400_team_customer_consistency.sql": {
+      "sha256": "e7ea86e21b48e377cf5992854bd541288ad0b3b456d5698833fd2075477b3c88",
+      "signatures": [
+        "public.create_team_with_customer(jsonb,text)"
+      ]
+    },
+    "20261228203023_private_evidence_tracking.sql": {
+      "sha256": "130f1ae94a6d1f13ece1a6f3d4f958a30d6257f8123bb43836599329f1688fba",
+      "signatures": [
+        "private_evidence.manage(uuid,text,jsonb)",
+        "public.private_evidence(uuid,text,jsonb)"
+      ]
+    },
+    "20261229010909_equipment_acquisition_resale.sql": {
+      "sha256": "0f68ac88a4a2a29eab80b3402c74dd220e2511b6a5ec7eee1ebb78f217f5adf2",
+      "signatures": [
+        "public.equipment_trade(uuid,text,jsonb)",
+        "equipment_trade.manage(uuid,text,jsonb)"
+      ]
+    },
+    "20261229021400_equipment_rentals.sql": {
+      "sha256": "6d113bdf814d4b03984ae5ce8a4dabeb117cf7c41847dc043aa99bf3ec4bfe55",
+      "signatures": [
+        "equipment_rental.manage(uuid,text,jsonb)",
+        "public.equipment_rental(uuid,text,jsonb)"
+      ]
+    },
+    "20261229064800_equipment_transport.sql": {
+      "sha256": "4ed322c8c700c19fde020da3b02a022d3f7b83c591d4fecf8810044c0ca7fc01",
+      "signatures": [
+        "equipment_transport.manage(uuid,text,jsonb)",
+        "public.equipment_transport(uuid,text,jsonb)"
+      ]
+    },
+    "20261229073300_equipment_financing.sql": {
+      "sha256": "713a1a9bf0fbcd86753e895dcf2668878e89f0064bf743545400c640f773e6dc",
+      "signatures": [
+        "equipment_finance.manage(uuid,text,jsonb)",
+        "public.equipment_financing(uuid,text,jsonb)"
+      ]
+    }
+  },
   "anonPublicRpc": [
     "get_invitation_by_token_secure",
     "resolve_operator_checkin_by_token",
-    "resolve_quick_form_by_token"
+    "resolve_quick_form_by_token",
+    "resolve_service_tag",
+    "review_estimate"
   ],
   "rlsPredicateHelpers": [
     "can_user_manage_quickbooks",
@@ -10,15 +55,19 @@
     "is_org_admin",
     "is_org_member",
     "is_org_operational_admin",
+    "customer_directory_access",
+    "service_tag_team_access",
     "support_grant_is_live",
     "user_is_org_admin",
-    "user_is_org_member"
+    "user_is_org_member",
+    "manual_file_access",
+    "owns_paperwork_draft",
+    "photo_access"
   ],
   "authenticatedPublicRpc": [
-    "adjust_inventory_quantity_once",
-    "record_work_order_charge",
     "accept_invitation_atomic",
     "adjust_inventory_quantity",
+    "adjust_inventory_quantity_once",
     "apply_pending_admin_grants_for_user",
     "assert_inventory_read_access",
     "bulk_set_compatibility_rules",
@@ -30,18 +79,21 @@
     "cancel_ownership_transfer",
     "check_admin_permission_safe",
     "check_storage_limit",
+    "claim_service_tag",
     "complete_product_onboarding",
     "convert_work_order_to_historical",
     "count_equipment_matching_pm_rules",
     "count_equipment_matching_rules",
     "create_google_workspace_oauth_session",
     "create_historical_work_order_with_pm",
+    "create_inventory_item_once",
     "create_invitation_atomic",
     "create_manual_external_customer_contact",
     "create_operator_checkin_assignment",
     "create_quick_form",
     "create_quickbooks_oauth_session",
     "create_workspace_organization_for_domain",
+    "delete_equipment_atomic",
     "delete_equipment_note",
     "delete_equipment_note_image_audited",
     "delete_manual_external_customer_contact",
@@ -54,7 +106,9 @@
     "disconnect_quickbooks",
     "enqueue_export_job",
     "export_equipment_csv_rows",
+    "export_shop_page",
     "export_work_orders_csv_rows",
+    "finished_paperwork",
     "get_alternates_for_inventory_item",
     "get_alternates_for_part_number",
     "get_audit_log_timeline",
@@ -86,6 +140,7 @@
     "get_user_team_memberships",
     "get_user_teams_for_notifications",
     "get_workspace_onboarding_state",
+    "import_shop_rows",
     "initiate_ownership_transfer",
     "is_parts_consumer",
     "latest_scans_for_equipment_ids",
@@ -95,30 +150,57 @@
     "log_equipment_location_change",
     "log_invitation_performance",
     "log_work_order_service_hours",
+    "machine_open_work",
+    "manage_pm_drafts",
+    "manage_repairs",
+    "manage_service_tag",
+    "record_work_order_charge",
+    "record_work_order_milestone",
+    "record_work_order_office_review",
+    "record_work_order_payment_follow_up",
     "refresh_quickbooks_tokens_manual",
     "replace_historical_work_order_timeline",
+    "request_equipment_access",
     "request_workspace_personal_org_merge",
     "reserve_slot_for_invitation",
     "resolve_operator_checkin_by_token",
     "resolve_quick_form_by_token",
+    "resolve_service_tag",
     "respond_to_ownership_transfer",
     "respond_to_workspace_personal_org_merge",
     "restore_operator_checklist_template",
     "revert_pm_completion",
     "revert_work_order_status",
+    "review_equipment_access",
+    "review_estimate",
     "revoke_provisioned_member",
     "revoke_support_access",
     "rotate_operator_checkin_token",
     "rotate_quick_form_token",
+    "search_shop",
     "select_google_workspace_members",
+    "service_file",
+    "set_work_order_follow_up",
     "update_equipment_note",
     "update_equipment_working_hours",
     "update_historical_work_order_note_timestamp",
     "update_manual_external_customer_contact",
     "update_member_quickbooks_permission",
-    "update_work_order_note"
+    "update_work_order_note",
+    "manage_equipment_manuals",
+    "manage_private_drafts",
+    "bin_balances",
+    "pick_locations",
+    "receiving_command",
+    "manage_rental_returns",
+    "office_review_context",
+    "payment_follow_up_context",
+    "planning_labels",
+    "service_lines",
+    "add_service_line"
   ],
   "invokerClientRpc": [
+    "adjust_stock_with_receipt",
     "assert_inventory_read_access",
     "authorized_export_path",
     "bulk_set_compatibility_rules",
@@ -126,23 +208,63 @@
     "can_access_inventory",
     "can_manage_inventory",
     "check_export_rate_limit",
+    "claim_service_tag",
     "count_equipment_matching_pm_rules",
+    "change_order_status_once",
     "count_equipment_matching_rules",
+    "create_team_with_manager",
+    "create_work_order_once",
+    "edit_equipment_once",
+    "edit_inventory_item",
+    "edit_order_inspection",
+    "edit_order_pm",
+    "edit_work_order_once",
+    "equipment_delete_impact",
+    "equipment_manuals",
+    "export_shop_page",
+    "finished_paperwork",
     "get_alternates_for_inventory_item",
     "get_alternates_for_part_number",
     "get_compatible_parts_for_equipment",
     "get_compatible_parts_for_make_model",
     "get_current_billing_period",
+    "get_dashboard_pm_statuses",
     "get_equipment_for_inventory_item_rules",
     "get_fleet_efficiency",
     "get_global_pm_template_names",
     "get_inventory_list_metadata",
     "get_matching_pm_templates",
     "historical_timeline_allowed_next_statuses",
+    "import_shop_rows",
+    "inventory_window",
+    "inventory_number",
+    "receive_inventory",
     "is_parts_consumer",
     "is_parts_manager",
     "latest_scans_for_equipment_ids",
     "list_pm_templates",
-    "monitoring_healthcheck"
+    "machine_open_work",
+    "manage_pm_drafts",
+    "manage_repairs",
+    "manage_service_tag",
+    "monitoring_healthcheck",
+    "part_activity",
+    "previous",
+    "record_historical_once",
+    "record_meter_once",
+    "record_part_use_once",
+    "record_work_order_milestone",
+    "record_work_order_office_review",
+    "record_work_order_payment_follow_up",
+    "request_equipment_access",
+    "resolve_service_tag",
+    "review_equipment_access",
+    "review_estimate",
+    "save_inventory_grid_row",
+    "search_shop",
+    "service_file",
+    "set_work_order_creation_image",
+    "set_work_order_follow_up",
+    "work_order_service_lines"
   ]
 }

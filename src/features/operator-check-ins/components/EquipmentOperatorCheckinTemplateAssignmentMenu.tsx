@@ -50,7 +50,7 @@ export function EquipmentOperatorCheckinTemplateAssignmentMenu({
         return {
           id: template.id,
           label: template.name,
-          sublabel: `${fieldCount} data field${fieldCount === 1 ? '' : 's'} · ${itemCount} checklist item${itemCount === 1 ? '' : 's'}`,
+          sublabel: `${fieldCount} data field${fieldCount === 1 ? '' : 's'}, ${itemCount} checklist item${itemCount === 1 ? '' : 's'}`,
           searchText: template.description ?? '',
           lockedNote: assignedTemplateIds.has(template.id) ? 'Assigned' : undefined,
         };

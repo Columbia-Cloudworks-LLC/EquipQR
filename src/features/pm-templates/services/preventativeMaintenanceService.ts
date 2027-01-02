@@ -896,7 +896,7 @@ export const defaultForkliftChecklist: PMChecklistItem[] = [
 ];
 
 // Create a new PM record
-export const createPM = async (data: CreatePMData): Promise<PreventativeMaintenance | null> => {
+export const createPM = async (data: CreatePMData, requestId: string = crypto.randomUUID()): Promise<PreventativeMaintenance | null> => {
   try {
     const claims = await getAuthClaims();
     if (!claims) {
@@ -907,6 +907,7 @@ export const createPM = async (data: CreatePMData): Promise<PreventativeMaintena
     const { data: pm, error } = await supabase
       .from('preventative_maintenance')
       .insert({
+        id: requestId,
         work_order_id: data.workOrderId,
         equipment_id: data.equipmentId,
         organization_id: data.organizationId,
@@ -919,7 +920,16 @@ export const createPM = async (data: CreatePMData): Promise<PreventativeMaintena
       .select()
       .single();
 
+    if (error?.code === '23505') {
+      // Never replace answers or completion metadata during recovery.
+      const existing = await supabase.from('preventative_maintenance').select()
+        .eq('id', requestId).eq('organization_id', data.organizationId)
+        .eq('work_order_id', data.workOrderId).eq('equipment_id', data.equipmentId).single();
+      if (existing.error) throw existing.error;
+      return existing.data;
+    }
     if (error) {
+      if (isNetworkError(error)) throw error;
       logger.error('Error creating PM:', error);
       return null;
     }
@@ -1047,31 +1057,6 @@ export const getPMByWorkOrderAndEquipment = async (
   } catch (error) {
     logger.error('Error in getPMByWorkOrderAndEquipment:', error);
     return null;
-  }
-};
-
-// Get all PMs for a work order (all equipment)
-export const getPMsByWorkOrderId = async (
-  workOrderId: string,
-  organizationId: string
-): Promise<PreventativeMaintenance[]> => {
-  try {
-    const { data, error } = await supabase
-      .from('preventative_maintenance')
-      .select('*')
-      .eq('work_order_id', workOrderId)
-      .eq('organization_id', organizationId)
-      .order('created_at');
-
-    if (error) {
-      logger.error('Error fetching PMs for work order:', error);
-      return [];
-    }
-
-    return data || [];
-  } catch (error) {
-    logger.error('Error in getPMsByWorkOrderId:', error);
-    return [];
   }
 };
 
@@ -1286,20 +1271,25 @@ export const getLatestCompletedPM = async (equipmentId: string) => {
 };
 
 // Delete PM record
-export const deletePM = async (pmId: string, organizationId: string): Promise<boolean> => {
+export interface ReviewedInspection {
+  version: string;
+  status: PreventativeMaintenance['status'];
+}
+
+export const deletePM = async (pmId: string, organizationId: string, reviewed?: ReviewedInspection): Promise<boolean> => {
+  if (!reviewed?.version || !reviewed.status) return false;
   try {
-    const { error } = await supabase
-      .from('preventative_maintenance')
-      .delete()
-      .eq('id', pmId)
-      .eq('organization_id', organizationId);
+    const { data, error } = await supabase.from('preventative_maintenance')
+      .delete().eq('id', pmId).eq('organization_id', organizationId)
+      .eq('updated_at', reviewed.version).eq('status', reviewed.status)
+      .select('id').maybeSingle();
 
     if (error) {
       logger.error('Error deleting PM:', error);
       return false;
     }
 
-    return true;
+    return !!data;
   } catch (error) {
     logger.error('Error in deletePM:', error);
     if (isNetworkError(error)) throw error;

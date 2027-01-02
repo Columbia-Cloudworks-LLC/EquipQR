@@ -13,16 +13,19 @@ vi.mock('./useWorkOrderAcceptance', () => ({ useWorkOrderAcceptance: () => ({}) 
 vi.mock('sonner', () => ({ toast: notify }));
 vi.mock('@/contexts/CookieConsentContext', () => ({ useWhenPreferenceStorageAllowed: vi.fn() }));
 vi.mock('@/lib/cookieConsent', () => ({
-  getPreferenceLocalStorage: () => null,
-  setPreferenceLocalStorage: () => true,
-  removePreferenceLocalStorage: vi.fn(),
+  getPreferenceLocalStorage: (key: string) => localStorage.getItem(key),
+  setPreferenceLocalStorage: (key: string, value: string) => {
+    localStorage.setItem(key, value);
+    return true;
+  },
+  removePreferenceLocalStorage: (key: string) => localStorage.removeItem(key),
 }));
 
 function pauseOrder(refresh = true) {
   const hook = renderHook(({ id, status }: { id: string; status: WorkOrderStatus }) => {
-    const workTimer = useWorkTimer(id);
+    const workTimer = useWorkTimer(id, 'org', 'user');
     const workflow = useWorkOrderDetailsMobileWorkflow({
-      workOrder: { id, status, updated_at: status }, organizationId: 'org', workTimer,
+      workOrder: { id, status, updated_at: status, assignee_id: null }, organizationId: 'org', workTimer,
     });
     return { ...workflow, workTimer };
   }, { initialProps: { id: 'wo', status: 'assigned' as WorkOrderStatus } });
@@ -37,6 +40,7 @@ function pauseOrder(refresh = true) {
 
 describe('mobile pause and Undo', () => {
   beforeEach(() => {
+    localStorage.clear();
     vi.clearAllMocks();
     vi.useFakeTimers();
   });

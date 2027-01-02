@@ -52,7 +52,7 @@ export const WIDGET_REGISTRY: Map<string, WidgetDefinition> = new Map([
     description: 'Total equipment, overdue work, total work orders, and equipment needing attention',
     icon: LayoutDashboard,
     component: StatsGridWidget,
-    defaultSize: { w: 12, h: 2 },
+    columnSpan: 12,
     category: 'overview' as WidgetCategory,
   }],
   ['fleet-efficiency', {
@@ -61,7 +61,7 @@ export const WIDGET_REGISTRY: Map<string, WidgetDefinition> = new Map([
     description: 'Scatter plot of team equipment count versus active work orders',
     icon: TrendingUp,
     component: FleetEfficiencyWidget,
-    defaultSize: { w: 12, h: 7 },
+    columnSpan: 12,
     category: 'overview' as WidgetCategory,
   }],
   ['recent-equipment', {
@@ -70,16 +70,16 @@ export const WIDGET_REGISTRY: Map<string, WidgetDefinition> = new Map([
     description: 'Latest equipment added to your fleet',
     icon: Forklift,
     component: RecentEquipmentWidget,
-    defaultSize: { w: 6, h: 6 },
+    columnSpan: 6,
     category: 'equipment' as WidgetCategory,
   }],
   ['recent-work-orders', {
     id: 'recent-work-orders',
     title: 'Recent Work Orders',
-    description: 'Latest work order activity',
+    description: 'Most recently created work orders',
     icon: ClipboardList,
     component: RecentWorkOrdersWidget,
-    defaultSize: { w: 6, h: 6 },
+    columnSpan: 6,
     category: 'work-orders' as WidgetCategory,
   }],
   ['high-priority-wo', {
@@ -88,16 +88,16 @@ export const WIDGET_REGISTRY: Map<string, WidgetDefinition> = new Map([
     description: 'Work orders requiring immediate attention',
     icon: AlertTriangle,
     component: HighPriorityWOWidget,
-    defaultSize: { w: 12, h: 4 },
+    columnSpan: 12,
     category: 'work-orders' as WidgetCategory,
   }],
   ['pm-compliance', {
     id: 'pm-compliance',
-    title: 'PM Compliance',
-    description: 'Preventive maintenance schedule status breakdown',
+    title: 'Maintenance checklists',
+    description: 'Template checklists by status over the last two years and current maintenance intervals',
     icon: ClipboardCheck,
     component: PMComplianceWidget,
-    defaultSize: { w: 6, h: 4 },
+    columnSpan: 6,
     category: 'equipment' as WidgetCategory,
   }],
   ['equipment-by-status', {
@@ -106,7 +106,7 @@ export const WIDGET_REGISTRY: Map<string, WidgetDefinition> = new Map([
     description: 'Fleet breakdown by equipment status',
     icon: Forklift,
     component: EquipmentByStatusWidget,
-    defaultSize: { w: 6, h: 4 },
+    columnSpan: 6,
     category: 'equipment' as WidgetCategory,
   }],
   ['cost-trend', {
@@ -115,7 +115,7 @@ export const WIDGET_REGISTRY: Map<string, WidgetDefinition> = new Map([
     description: 'Work order costs over time (weekly/monthly)',
     icon: DollarSign,
     component: CostTrendWidget,
-    defaultSize: { w: 12, h: 4 },
+    columnSpan: 12,
     category: 'work-orders' as WidgetCategory,
   }],
   ['quick-actions', {
@@ -124,7 +124,7 @@ export const WIDGET_REGISTRY: Map<string, WidgetDefinition> = new Map([
     description: 'Shortcuts to common actions like creating work orders',
     icon: Zap,
     component: QuickActionsWidget,
-    defaultSize: { w: 4, h: 3 },
+    columnSpan: 4,
     category: 'overview' as WidgetCategory,
   }],
 ]);
@@ -145,6 +145,15 @@ export function filterWidgetsForCostVisibility(
   return widgetIds.filter((id) => !COST_RESTRICTED_WIDGET_IDS.includes(id));
 }
 
+/** Saving a team-filtered layout must preserve widgets hidden in this team. */
+export function mergeVisibleWidgetOrder(previous: string[], visible: string[], reordered: string[]): string[] {
+  const merged = reordered.filter(id => visible.includes(id));
+  previous.forEach((id, index) => {
+    if (!visible.includes(id)) merged.splice(index, 0, id);
+  });
+  return merged;
+}
+
 /** Get a single widget definition by ID */
 export function getWidget(id: string): WidgetDefinition | undefined {
   return WIDGET_REGISTRY.get(id);
@@ -153,39 +162,6 @@ export function getWidget(id: string): WidgetDefinition | undefined {
 /** Get all registered widgets as an array */
 export function getAllWidgets(): WidgetDefinition[] {
   return Array.from(WIDGET_REGISTRY.values());
-}
-
-/**
- * Mobile dashboard prioritizes actionable queues first; desktop keeps hook-provided order.
- */
-export const MOBILE_ACTIONABLE_WIDGET_PRIORITY: readonly string[] = [
-  'high-priority-wo',
-  'recent-work-orders',
-  'stats-grid',
-  'recent-equipment',
-  'equipment-by-status',
-  'pm-compliance',
-  'fleet-efficiency',
-  'cost-trend',
-  'quick-actions',
-];
-
-export function orderWidgetsForMobile(activeWidgets: string[]): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const id of MOBILE_ACTIONABLE_WIDGET_PRIORITY) {
-    if (activeWidgets.includes(id) && !seen.has(id)) {
-      out.push(id);
-      seen.add(id);
-    }
-  }
-  for (const id of activeWidgets) {
-    if (!seen.has(id)) {
-      out.push(id);
-      seen.add(id);
-    }
-  }
-  return out;
 }
 
 /** Default widget IDs shown to new users, in display order */

@@ -1,127 +1,41 @@
-/**
- * Session Diagnostics Collector
- *
- * Gathers anonymized, non-PII session context at the moment of bug report
- * submission. This data helps developers diagnose issues faster without
- * requiring back-and-forth with the user.
- *
- * Privacy guarantees:
- * - No user email, name, or other PII
- * - Organization referenced by UUID only (opaque)
- * - Console errors are message-only (no stack traces)
- * - Query keys are structural (no user data)
- * - All string values are length-capped
- */
-
+import { FeatureFlags } from '@/lib/flags';
 import type { QueryClient } from '@tanstack/react-query';
 import { APP_VERSION } from '@/lib/version';
-import { FeatureFlags } from '@/lib/flags';
+import { queryKinds, safeRoute } from '../../../../supabase/functions/_shared/ticket-data';
 import { getRecentErrors } from './consoleErrorBuffer';
 
-export interface SessionDiagnostics {
-  // App info
-  appVersion: string;
-  // Browser / environment
-  userAgent: string;
-  currentUrl: string;
-  screenSize: string;
-  devicePixelRatio: number;
-  isOnline: boolean;
-  timezone: string;
-  timestamp: string;
-  sessionDuration: number;
-  // Org context (IDs only, no names)
-  organizationId: string | null;
-  organizationPlan: string | null;
-  userRole: string | null;
-  // Feature state
-  featureFlags: Record<string, boolean>;
-  // Error context
-  recentErrors: string[];
-  failedQueries: string[];
-  // Performance
-  performanceMetrics: {
-    pageLoadTime: number | null;
-    memoryUsage: number | null;
-  };
+function browser() {
+  const match = navigator.userAgent.match(/(?:Edg|Firefox|Chrome|Version)\/(\d{1,4})/g)?.at(-1);
+  if (!match) return 'Other';
+  return match.replace('Edg/', 'Edge/').replace('Version/', 'Safari/').replace('/', ' ');
 }
 
-/**
- * Collect current session diagnostics.
- *
- * @param orgContext - Organization context (pass from useOrganization hook)
- * @param queryClient - TanStack QueryClient instance (pass from useQueryClient)
- */
 export function collectSessionDiagnostics(
-  orgContext?: {
-    organizationId: string | null;
-    currentOrganization: { plan?: string; userRole?: string } | null;
-  },
-  queryClient?: QueryClient,
-): SessionDiagnostics {
-  // Failed React Query keys
-  const failedQueries: string[] = [];
-  try {
-    if (queryClient) {
-      const queries = queryClient.getQueryCache().getAll();
-      for (const query of queries) {
-        if (query.state.status === 'error') {
-          failedQueries.push(JSON.stringify(query.queryKey).slice(0, 200));
-        }
-      }
-    }
-  } catch {
-    // Non-critical -- proceed without query info
-  }
-
-  // Performance metrics
-  let pageLoadTime: number | null = null;
-  try {
-    const navEntries = performance.getEntriesByType('navigation');
-    if (navEntries.length > 0) {
-      const nav = navEntries[0] as PerformanceNavigationTiming;
-      pageLoadTime = Math.round(nav.loadEventEnd - nav.fetchStart);
-    }
-  } catch {
-    // Not available
-  }
-
-  let memoryUsage: number | null = null;
-  try {
-    // Chrome-only: performance.memory
-    const perfWithMemory = performance as Performance & {
-      memory?: { usedJSHeapSize: number };
-    };
-    if (perfWithMemory.memory) {
-      memoryUsage = Math.round(perfWithMemory.memory.usedJSHeapSize / 1024 / 1024);
-    }
-  } catch {
-    // Not available
-  }
-
+  organizationId: string | undefined,
+  path: string,
+  include: boolean,
+  client: QueryClient,
+) {
   return {
     appVersion: APP_VERSION,
-    userAgent: navigator.userAgent,
-    currentUrl: window.location.pathname,
-    screenSize: `${window.innerWidth}x${window.innerHeight}`,
-    devicePixelRatio: window.devicePixelRatio || 1,
-    isOnline: navigator.onLine,
-    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    timestamp: new Date().toISOString(),
-    sessionDuration: Math.round(performance.now() / 1000),
-    organizationId: orgContext?.organizationId ?? null,
-    organizationPlan: orgContext?.currentOrganization?.plan ?? null,
-    userRole: orgContext?.currentOrganization?.userRole ?? null,
-    featureFlags: {
-      // Billing is permanently disabled; keep key for diagnostics schema compatibility.
-      billingEnabled: false,
-      quickbooksEnabled: FeatureFlags.quickbooks.enabled,
-    },
-    recentErrors: getRecentErrors().slice(-5),
-    failedQueries: failedQueries.slice(0, 5),
-    performanceMetrics: {
-      pageLoadTime,
-      memoryUsage,
-    },
+    commit: typeof __REPORT_COMMIT__ === 'string' ? __REPORT_COMMIT__ : '',
+    browser: browser(),
+    currentUrl: safeRoute(path),
+    screenSize: window.innerWidth + 'x' + window.innerHeight,
+    organizationId,
+    offlineQueue: include ? FeatureFlags.offlineQueue.enabled : undefined,
+    recentErrors: include ? getRecentErrors() : [],
+    failedQueries: include
+      ? client
+          .getQueryCache()
+          .getAll()
+          .filter((q) => q.state.status === 'error')
+          .slice(-10)
+          .map((q) => {
+            const key = q.queryKey[0];
+            return typeof key === 'string' && queryKinds.includes(key) ? key : 'other';
+          })
+      : [],
   };
 }
+export type SessionDiagnostics = ReturnType<typeof collectSessionDiagnostics>;

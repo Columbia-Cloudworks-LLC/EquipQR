@@ -1,0 +1,10 @@
+extends: existence
+message: "Use present tense. Remove '%s' unless the sentence describes a real future event."
+level: error
+ignorecase: true
+tokens:
+  - will
+  - won't
+  - "[a-z]+'ll"
+  - shall
+  - going to

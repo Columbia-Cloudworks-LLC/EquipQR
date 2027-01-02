@@ -4,10 +4,14 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { DollarSign } from 'lucide-react';
 import { useWorkOrderCosts } from '@/features/work-orders/hooks/useWorkOrderCosts';
 import { useWorkOrderEquipment } from '@/features/work-orders/hooks/useWorkOrderEquipment';
+import { OrderCommercial } from '../commercial/OrderCommercial';
+import { FieldServiceLines } from './FieldServiceLines';
 import InlineEditWorkOrderCosts from './InlineEditWorkOrderCosts';
 
 interface WorkOrderCostsSectionProps {
+  hidePrices?: boolean;
   workOrderId: string;
+  workOrderTitle?: string;
   canAddCosts: boolean;
   canEditCosts: boolean;
   /** Primary equipment ID from the work order (legacy field) */
@@ -18,12 +22,14 @@ interface WorkOrderCostsSectionProps {
 
 const WorkOrderCostsSection: React.FC<WorkOrderCostsSectionProps> = ({
   workOrderId,
+  workOrderTitle,
   canAddCosts,
   canEditCosts,
   primaryEquipmentId,
+  hidePrices = false,
   variant = 'default',
 }) => {
-  const { data: costs = [], isLoading } = useWorkOrderCosts(workOrderId);
+  const { data: costs = [], isLoading } = useWorkOrderCosts(workOrderId, !hidePrices);
   const { data: linkedEquipment = [] } = useWorkOrderEquipment(workOrderId);
   
   // Get all equipment IDs for this work order (for filtering compatible inventory items)
@@ -37,9 +43,21 @@ const WorkOrderCostsSection: React.FC<WorkOrderCostsSectionProps> = ({
     return Array.from(ids);
   }, [junctionEquipmentIds, primaryEquipmentId]);
 
+  if (hidePrices) {
+    return (
+      <Card data-clarity-mask="true">
+        <CardHeader><CardTitle>Service parts &amp; labor</CardTitle></CardHeader>
+        <CardContent>
+          <FieldServiceLines workOrderId={workOrderId} />
+          {canAddCosts && <InlineEditWorkOrderCosts hidePrices canEdit costs={[]} workOrderId={workOrderId} equipmentIds={equipmentIds} />}
+        </CardContent>
+      </Card>
+    );
+  }
+
   if (isLoading) {
     return (
-      <Card className="shadow-elevation-2" data-clarity-mask="true">
+      <Card data-clarity-mask="true">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <DollarSign className="h-5 w-5" />
@@ -56,19 +74,24 @@ const WorkOrderCostsSection: React.FC<WorkOrderCostsSectionProps> = ({
   const isMobileField = variant === 'mobileField';
 
   return (
-    <Card className="shadow-elevation-2" data-clarity-mask="true">
+    <Card data-clarity-mask="true">
       <CardHeader className={isMobileField ? 'pb-2' : undefined}>
         <CardTitle className={isMobileField ? 'flex items-center gap-2 text-base' : 'flex items-center gap-2'}>
           <DollarSign className={isMobileField ? 'h-4 w-4' : 'h-5 w-5'} />
           Itemized Costs
         </CardTitle>
-        {isMobileField ? (
+        {isMobileField && canAddCosts ? (
           <p className="text-xs text-muted-foreground pt-1">
-            Parts and labor — tap to add without leaving the job screen.
+            Use Add cost to record parts or labor.
           </p>
         ) : null}
       </CardHeader>
       <CardContent className={isMobileField ? 'pt-0' : undefined}>
+        {costs.some(line => line.unit_price_cents === 0) && (
+          <p role="status" className="mb-3 rounded border p-3 text-sm">
+            Office review required. Check missing rates or confirm no charge for each zero-price line.
+          </p>
+        )}
         <InlineEditWorkOrderCosts
           costs={costs}
           workOrderId={workOrderId}
@@ -76,6 +99,7 @@ const WorkOrderCostsSection: React.FC<WorkOrderCostsSectionProps> = ({
           canEdit={canAddCosts || canEditCosts}
           compactMobile={isMobileField}
         />
+        <OrderCommercial ticket={workOrderId} title={workOrderTitle} costs={costs} />
       </CardContent>
     </Card>
   );

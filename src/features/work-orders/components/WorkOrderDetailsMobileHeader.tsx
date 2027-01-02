@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
-import { ArrowLeft, Download, MoreHorizontal } from 'lucide-react';
+import { ArrowLeft, MoreHorizontal } from 'lucide-react';
 
 interface WorkOrderDetailsMobileHeaderProps {
   workOrder: {
@@ -18,45 +18,39 @@ export const WorkOrderDetailsMobileHeader: React.FC<WorkOrderDetailsMobileHeader
   onOpenActionSheet,
 }) => {
   return (
-    <div className="sticky top-0 z-10 bg-background border-b lg:hidden">
-      <div className="px-3 pt-2 pb-3 space-y-2">
-        <div className="flex items-center justify-between gap-3">
-          <Button
-            variant="ghost"
-            asChild
-            className="-ml-2 min-h-11 gap-1.5 px-2 text-muted-foreground hover:text-foreground touch-manipulation"
-          >
-            <Link to="/dashboard/work-orders">
-              <ArrowLeft className="h-4 w-4" aria-hidden />
-              <span className="text-sm font-medium">Work Orders</span>
-            </Link>
-          </Button>
-
-          <div className="flex shrink-0 items-center gap-0.5">
-            <Button
-              variant={showExports ? 'outline' : 'ghost'}
-              onClick={() => void onOpenActionSheet()}
-              className="min-h-11 min-w-11 touch-manipulation"
-              aria-label={showExports ? 'Export' : 'Open actions and settings'}
-              title={showExports ? 'Export' : 'Open actions and settings'}
-            >
-              {showExports ? (
-                <Download className="h-5 w-5" aria-hidden />
-              ) : (
-                <MoreHorizontal className="h-6 w-6" aria-hidden />
-              )}
-            </Button>
-          </div>
-        </div>
-
-        <h1
-          className="text-xl font-bold leading-tight line-clamp-3"
-          data-route-heading="true"
-          tabIndex={-1}
+    <>
+      <div
+        data-sticky-workspace=""
+        className="sticky top-0 z-10 flex items-center justify-between gap-3 bg-background px-3 py-2 md:hidden"
+      >
+        <Button
+          variant="ghost"
+          asChild
+          className="-ml-2 min-h-11 gap-1.5 px-2 text-muted-foreground hover:text-foreground touch-manipulation"
         >
-          {workOrder.title}
-        </h1>
+          <Link to="/dashboard/work-orders">
+            <ArrowLeft className="h-4 w-4" aria-hidden />
+            <span className="text-sm font-medium">Work Orders</span>
+          </Link>
+        </Button>
+        <Button
+          variant="outline"
+          onClick={() => void onOpenActionSheet()}
+          className="min-h-11 min-w-11 touch-manipulation"
+          aria-label={showExports ? 'Open work order quick actions and exports' : 'Open work order quick actions'}
+          title={showExports ? 'Actions and exports' : 'Open actions and settings'}
+        >
+          <MoreHorizontal className="size-5" aria-hidden />
+          Actions
+        </Button>
       </div>
-    </div>
+      <h1
+        className="break-words border-b px-3 pb-3 text-xl font-bold leading-tight md:hidden"
+        data-route-heading="true"
+        tabIndex={-1}
+      >
+        {workOrder.title}
+      </h1>
+    </>
   );
 };

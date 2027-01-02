@@ -327,7 +327,7 @@ describe('useWorkOrderPMChecklist', () => {
       expect(setValue).toHaveBeenCalledWith('hasPM', false);
     });
 
-    it('does not overwrite a user-selected template when equipment changes', () => {
+    it('resets machine-specific choices to the new equipment default', () => {
       const setValue = vi.fn();
       const selectedEquipmentA = {
         id: 'equipment-a',
@@ -371,7 +371,7 @@ describe('useWorkOrderPMChecklist', () => {
         values: { hasPM: true, pmTemplateId: 'template-3' },
       });
 
-      expect(setValue).not.toHaveBeenCalledWith('pmTemplateId', 'template-2');
+      expect(setValue).toHaveBeenCalledWith('pmTemplateId', 'template-2');
       expect(setValue).not.toHaveBeenCalledWith('pmTemplateId', null);
     });
 

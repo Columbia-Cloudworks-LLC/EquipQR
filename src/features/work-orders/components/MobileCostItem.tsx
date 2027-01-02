@@ -7,11 +7,11 @@ import { WorkOrderCostItem } from '@/features/work-orders/hooks/useWorkOrderCost
 
 import {
   formatWorkOrderCostCurrency,
-  parseUnitPriceDollarsToCents,
 } from '@/features/work-orders/utils/workOrderCostFormatters';
 
 interface MobileCostItemProps {
   cost: WorkOrderCostItem;
+  descriptionRef?: React.Ref<HTMLInputElement>;
   onRemoveCost: (id: string) => void;
   onUpdateCost: (id: string, field: keyof WorkOrderCostItem, value: string | number) => void;
   canRemove: boolean;
@@ -19,6 +19,7 @@ interface MobileCostItemProps {
 
 const MobileCostItem: React.FC<MobileCostItemProps> = React.memo(({
   cost,
+  descriptionRef,
   onRemoveCost,
   onUpdateCost,
   canRemove
@@ -55,6 +56,7 @@ const MobileCostItem: React.FC<MobileCostItemProps> = React.memo(({
       
       <Input
         id={`wo-cost-desc-${cost.id}`}
+        ref={descriptionRef}
         value={cost.description}
         onChange={(e) => onUpdateCost(cost.id, 'description', e.target.value)}
         placeholder="Enter description..."
@@ -70,11 +72,11 @@ const MobileCostItem: React.FC<MobileCostItemProps> = React.memo(({
           </label>
           <Input
             id={`wo-cost-qty-${cost.id}`}
-            type="number"
-            step="0.01"
-            min="0.01"
-            value={cost.quantity}
-            onChange={(e) => onUpdateCost(cost.id, 'quantity', parseFloat(e.target.value) || 1)}
+            type="text"
+            inputMode="decimal"
+            aria-label="Quantity"
+            value={cost.quantityDraft ?? cost.quantity}
+            onChange={(e) => onUpdateCost(cost.id, 'quantityDraft', e.target.value)}
             placeholder="Qty"
             className="h-9"
           />
@@ -88,11 +90,11 @@ const MobileCostItem: React.FC<MobileCostItemProps> = React.memo(({
             <span className="text-sm text-muted-foreground">$</span>
             <Input
               id={`wo-cost-unit-${cost.id}`}
-              type="number"
-              step="0.01"
-              min="0"
-              value={cost.unit_price_cents / 100}
-              onChange={(e) => onUpdateCost(cost.id, 'unit_price_cents', parseUnitPriceDollarsToCents(e.target.value))}
+              type="text"
+              inputMode="decimal"
+              aria-label="Unit Price"
+              value={cost.priceDraft ?? cost.unit_price_cents / 100}
+              onChange={(e) => onUpdateCost(cost.id, 'priceDraft', e.target.value)}
               placeholder="0.00"
               className="h-9 min-w-0"
             />

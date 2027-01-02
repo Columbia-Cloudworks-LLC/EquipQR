@@ -63,7 +63,7 @@ const TeamMetadataEditor: React.FC<TeamMetadataEditorProps> = ({
     (team as { image_url?: string | null }).image_url ?? null
   );
   const queryClient = useQueryClient();
-  const { isLoaded } = useGoogleMapsLoader();
+  const { isLoaded } = useGoogleMapsLoader({ enabled: open });
   const { currentOrganization } = useOrganization();
   const { canManageTeam, isOrganizationAdmin } = usePermissions();
   const canEditTeam = canManageTeam(team.id);
@@ -145,7 +145,7 @@ const TeamMetadataEditor: React.FC<TeamMetadataEditorProps> = ({
       updates.location_lng = null;
     }
 
-    if (pmScheduleForm.mode === 'custom' && (!pmScheduleForm.intervalValue || pmScheduleForm.intervalValue < 1)) {
+    if (pmScheduleForm.mode === 'custom' && (!pmScheduleForm.intervalValue || pmScheduleForm.intervalValue < 1 || !Number.isSafeInteger(pmScheduleForm.intervalValue))) {
       setPmScheduleError('Enter a value of 1 or greater');
       return;
     }

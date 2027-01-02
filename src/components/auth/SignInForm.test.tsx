@@ -139,16 +139,15 @@ describe('SignInForm', () => {
     });
   });
 
-  it('should trim surrounding password whitespace before sign-in submission', async () => {
+  it('preserves surrounding password whitespace exactly as accepted at signup', async () => {
     render(<SignInForm {...defaultProps} />);
 
     fillFormFast('test@example.com', '  password123  ');
 
-    const submitButton = screen.getByRole('button', { name: 'Sign In' });
-    fireEvent.click(submitButton);
+    fireEvent.click(screen.getByRole('button', { name: 'Sign In' }));
 
     await waitFor(() => {
-      expect(mockSignIn).toHaveBeenCalledWith('test@example.com', 'password123');
+      expect(mockSignIn).toHaveBeenCalledWith('test@example.com', '  password123  ');
     });
   });
 
@@ -188,16 +187,34 @@ describe('SignInForm', () => {
     fireEvent.click(submitButton);
 
     await waitFor(() => {
-      expect(mockOnError).toHaveBeenCalledWith('Invalid credentials');
+      expect(screen.getByText('Invalid credentials')).toHaveAttribute('id', 'signin-auth-error');
     });
+    expect(mockOnError).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'corrected' } });
+    expect(screen.queryByText('Invalid credentials')).not.toBeInTheDocument();
 
     expect(mockSetIsLoading).toHaveBeenCalledWith(true);
     expect(mockSetIsLoading).toHaveBeenCalledWith(false);
   });
 
+  it('keeps the selected sign-in method visible while waiting for a response', () => {
+    const { rerender } = render(<SignInForm {...defaultProps} isLoading />);
+    expect(screen.getByRole('button', { name: /login with email/i })).toBeDisabled();
+    rerender(<SignInForm {...defaultProps} />);
+    fillFormFast();
+    rerender(<SignInForm {...defaultProps} isLoading />);
+    const back = screen.getByRole('button', { name: /back to google login/i });
+    expect(back).toBeDisabled();
+    fireEvent.click(back);
+    expect(screen.getByLabelText('Email')).toHaveValue('test@example.com');
+    rerender(<SignInForm {...defaultProps} />);
+    expect(back).toBeEnabled();
+  });
+
   it('should disable submit button when loading', () => {
-    render(<SignInForm {...defaultProps} isLoading={true} />);
+    const { rerender } = render(<SignInForm {...defaultProps} />);
     revealEmailSignIn();
+    rerender(<SignInForm {...defaultProps} isLoading />);
 
     // When loading, the button's accessible name includes the loading spinner's aria-label
     // So it becomes "Loading Sign In" instead of just "Sign In"
@@ -206,8 +223,9 @@ describe('SignInForm', () => {
   });
 
   it('should show loading spinner when loading', () => {
-    render(<SignInForm {...defaultProps} isLoading={true} />);
+    const { rerender } = render(<SignInForm {...defaultProps} />);
     revealEmailSignIn();
+    rerender(<SignInForm {...defaultProps} isLoading />);
 
     const spinner = screen.getByRole('status', { hidden: true });
     expect(spinner).toBeInTheDocument();

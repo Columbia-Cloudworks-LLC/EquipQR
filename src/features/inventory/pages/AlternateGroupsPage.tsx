@@ -1,3 +1,5 @@
+import { DEVICE_NAVIGATION_ENABLED } from '@/lib/flags';
+import { LoadError } from '@/components/common/LoadError';
 import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -78,6 +80,8 @@ import {
 type GroupStatusFilter = 'all' | 'verified' | 'unverified' | 'deprecated';
 type GroupSortOption = 'name-asc' | 'name-desc' | 'updated-desc' | 'updated-asc';
 
+const pageTitle = DEVICE_NAVIGATION_ENABLED ? 'Parts' : 'Alternate Part Groups';
+
 const AlternateGroupsPage: React.FC = () => {
   const navigate = useNavigate();
   const isMobile = useIsMobile();
@@ -98,7 +102,7 @@ const AlternateGroupsPage: React.FC = () => {
   const [cardPageSize, setCardPageSize] = useState(DEFAULT_ALTERNATE_GROUP_CARD_PAGE_SIZE);
   const [tablePageSize, setTablePageSize] = useState(DEFAULT_ALTERNATE_GROUP_TABLE_PAGE_SIZE);
 
-  const { data: groups = [], isLoading } = useAlternateGroups(currentOrganization?.id);
+  const { data: groups = [], isLoading, isError, refetch } = useAlternateGroups(currentOrganization?.id);
   const deleteMutation = useDeleteAlternateGroup();
 
   const effectiveViewMode: AlternateGroupsViewMode =
@@ -198,7 +202,7 @@ const AlternateGroupsPage: React.FC = () => {
     return (
       <Page maxWidth="7xl" padding="responsive">
         <PageHeader
-          title="Alternate Part Groups"
+          title={pageTitle}
           description="Please select an organization."
         />
       </Page>
@@ -209,11 +213,11 @@ const AlternateGroupsPage: React.FC = () => {
     <Page maxWidth="7xl" padding="responsive">
       <div className="space-y-6">
         <PageHeader
-          title="Alternate Part Groups"
-          description="Manage groups of interchangeable parts. Parts in the same group can substitute for each other."
+          title={pageTitle}
+          description="Check verification, replacement direction and equipment fit before substituting a part. Unverified groups are candidates only."
           hideDescriptionOnMobile
           actions={
-            canEdit && (
+            groups.length > 0 && canEdit && (
               <Button onClick={() => setShowCreateDialog(true)}>
                 <Plus className="h-4 w-4 mr-2" />
                 New Alternate Part Group
@@ -223,7 +227,7 @@ const AlternateGroupsPage: React.FC = () => {
         />
 
         {/* Toolbar */}
-        <AlternateGroupsToolbar
+        {groups.length > 0 && <AlternateGroupsToolbar
           search={search}
           onSearchChange={setSearch}
           statusFilter={statusFilter}
@@ -234,10 +238,10 @@ const AlternateGroupsPage: React.FC = () => {
           canEdit={canEdit}
           viewMode={effectiveViewMode}
           onViewModeChange={isMobile ? undefined : setViewMode}
-        />
+        />}
 
         {/* Groups List */}
-        {isLoading ? (
+        {isError ? <LoadError label="alternate groups" retry={refetch} /> : isLoading ? (
           effectiveViewMode === 'table' ? (
             <Card>
               <CardContent className="p-0">
@@ -271,7 +275,7 @@ const AlternateGroupsPage: React.FC = () => {
                 <>
                   <h3 className="text-lg font-semibold mb-2">No alternate groups yet</h3>
                   <p className="text-muted-foreground mb-4">
-                    Group interchangeable or compatible parts — OEM, aftermarket, or equivalent substitutes that technicians can swap for each other.
+                    Group interchangeable or compatible parts and document the equipment fit before verifying a substitution.
                   </p>
                   {canEdit && (
                     <Button onClick={() => setShowCreateDialog(true)}>
@@ -310,7 +314,7 @@ const AlternateGroupsPage: React.FC = () => {
           </div>
         ) : (
           <div className="space-y-4">
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
               {paginatedGroups.map((group) => (
                 <Card
                   key={group.id}
@@ -383,9 +387,18 @@ const AlternateGroupsPage: React.FC = () => {
                         </>
                       )}
                     </div>
+                    <p className="text-sm text-muted-foreground">
+                      {group.status === 'verified'
+                        ? 'Verified'
+                        : group.status === 'deprecated'
+                          ? 'Deprecated · do not use'
+                          : 'Unverified · check before use'}
+                      {group.replaces_primary && ' · Replaces primary only'}
+                    </p>
                   </CardHeader>
                   <CardContent>
                     <AlternateGroupListCardContent
+                      groupId={group.id}
                       description={group.description}
                       notes={group.notes}
                       memberSummaries={group.member_summaries}
@@ -565,4 +578,3 @@ const AlternateGroupsPage: React.FC = () => {
 };
 
 export default AlternateGroupsPage;
-

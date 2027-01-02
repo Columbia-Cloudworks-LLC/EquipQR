@@ -28,6 +28,10 @@ additional_redirect_urls = [
   "https://equip-qr-*.vercel.app/**"
 ]
 
+[auth.email]
+enable_confirmations = true
+otp_length = 8
+
 [auth.external.google]
 enabled = true
 client_id = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)"
@@ -46,6 +50,11 @@ allowed_mime_types = ["image/jpeg", "image/png", "image/gif", "image/webp"]
 public = false
 file_size_limit = "10MB"
 allowed_mime_types = ["image/jpeg", "image/png", "image/gif", "image/webp"]
+
+[storage.buckets.equipment-manuals]
+public = false
+file_size_limit = "25MB"
+allowed_mime_types = ["application/pdf"]
 
 [storage.buckets.organization-logos]
 public = true
@@ -79,6 +88,12 @@ public = true
 file_size_limit = "50MB"
 allowed_mime_types = ["image/jpeg", "image/png", "image/gif", "image/webp", "image/avif", "video/mp4", "video/webm"]
 
+# Private report attachments. Only the delivery worker can sign links.
+[storage.buckets.ticket-evidence]
+public = false
+file_size_limit = "1500000B"
+allowed_mime_types = ["image/jpeg", "image/svg+xml"]
+
 # Async export job results (#1193) — private; signed URLs only.
 [storage.buckets.export-results]
 public = false
@@ -106,6 +121,9 @@ verify_jwt = true
 [functions.geocode-location]
 verify_jwt = true
 
+[functions.resolve-inventory-scan]
+verify_jwt = true
+
 [functions.public-google-maps-key]
 verify_jwt = true
 
@@ -131,6 +149,9 @@ verify_jwt = false
 [functions.google-workspace-sync-users]
 verify_jwt = true
 # Syncs Google Workspace directory users. Requires authenticated admin/owner.
+
+[functions.quickbooks-connection]
+verify_jwt = true
 
 [functions.quickbooks-refresh-tokens]
 verify_jwt = true
@@ -182,6 +203,13 @@ verify_jwt = false
 verify_jwt = false
 # JWT verification disabled at runtime level - function performs its own auth via supabase.auth.getUser()
 
+# List both handlers explicitly so Supabase branch deployments update their shared Google code.
+[functions.export-work-orders-to-google-sheets]
+verify_jwt = true
+
+[functions.upload-to-google-drive]
+verify_jwt = true
+
 [functions.export-work-orders-to-google-docs]
 verify_jwt = false
 # JWT verification disabled at runtime level - function performs its own auth via supabase.auth.getUser()
@@ -190,6 +218,10 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.export-work-orders-docx-download]
+verify_jwt = false
+
+# Signed GitHub Actions OIDC only, verified in the function.
+[functions.ticket-delivery]
 verify_jwt = false
 
 [functions.create-ticket]
@@ -208,9 +240,9 @@ verify_jwt = false
 # without Supabase JWTs. Validation uses Google JWKS signature + issuer/audience checks.
 
 [functions.send-push-notification]
-verify_jwt = false
-# Called from database via pg_net when notifications are inserted.
-# Uses service role key passed in Authorization header for authentication.
+verify_jwt = true
+# Queue workers and direct service callers must pass the JWT gateway.
+# The handler also enforces service-role authorization via service-role-auth.ts.
 # Also handles cleanup of expired push subscriptions.
 
 [functions.queue-worker]
@@ -218,9 +250,8 @@ verify_jwt = true
 # Cron-triggered drainer for the notifications + exports pgmq queues (#722, #1193).
 # Invoked every minute by cron.schedule('drain-notifications-queue', ...) via
 # net.http_post from the SECURITY DEFINER function public.invoke_queue_worker.
-# Authenticates via Bearer = vault service_role_key. The platform JWT check
-# (verify_jwt = true) verifies the signature; the function then requires an
-# exact key match OR a service_role JWT (_shared/service-role-auth.ts).
+# The full drain requires a service-role bearer. For file removal only, the
+# scheduler can send a gateway JWT with a one-use database challenge.
 # verify_jwt MUST stay true (enforced by service-role-auth.deno.test.ts).
 
 [functions.process-export-job]
@@ -233,6 +264,16 @@ verify_jwt = false
 # Public CCPA/CPRA DSR intake endpoint. No JWT required for anonymous submitters.
 # Authenticated users may include a Bearer token to link the request to their account.
 # Abuse controls: Turnstile verification + per-email rate limiting within the function.
+
+# Signed-in owners/admins only. Each file operation rechecks the user's document access.
+[functions.private-document-drive]
+verify_jwt = true
+
+[functions.sync-private-drive]
+verify_jwt = true
+
+[functions.private-evidence-file]
+verify_jwt = true
 
 [functions.operator-check-in]
 verify_jwt = false
@@ -299,4 +340,4 @@ sql_paths = ['./seeds/*.sql', './seeds/generated/*.sql']
 # Cloud preview uses production (ymxkzronkhwxzcdcbnwq). Persistent preview branch
 # olsdirkvvfegvclbpgrg was decommissioned in #1033.
 #
-# See docs/ops/preview-architecture-migration.md and docs/ops/supabase-branching.md.
+# See docs/archive/preview-architecture-migration.md and docs/operations/concepts/supabase-branching.md.

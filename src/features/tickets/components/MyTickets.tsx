@@ -1,3 +1,4 @@
+import { LoadError } from '@/components/common/LoadError';
 import React from 'react';
 import { formatDistanceToNow } from 'date-fns';
 import {
@@ -17,7 +18,6 @@ import {
   TicketCheck,
   ChevronDown,
   Loader2,
-  AlertCircle,
   MessageSquare,
 } from 'lucide-react';
 import { useMyTickets, type Ticket } from '../hooks/useMyTickets';
@@ -56,11 +56,12 @@ const TicketRow: React.FC<{ ticket: Ticket }> = ({ ticket }) => {
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <p className="text-sm font-medium truncate">{ticket.title}</p>
+              <p className="text-xs text-muted-foreground">Report {ticket.id.slice(0,8)}{ticket.metadata?.branch === "preview" ? " · Preview" : ""}</p>
               <Badge variant="outline" className={statusBadge.className}>
                 {statusBadge.label}
               </Badge>
             </div>
-            <div className="flex items-center gap-3 mt-1">
+            <div className="flex flex-wrap items-center gap-3 mt-1">
               <p className="text-xs text-muted-foreground">{timeAgo}</p>
               {commentCount > 0 && (
                 <span className="text-xs text-muted-foreground flex items-center gap-1">
@@ -91,12 +92,11 @@ const TicketRow: React.FC<{ ticket: Ticket }> = ({ ticket }) => {
  * and realtime updates via Supabase broadcast.
  */
 const MyTickets: React.FC = () => {
-  const { data: ticketsList, isLoading, error } = useMyTickets();
+  const { data: ticketsList, isLoading, error, refetch } = useMyTickets();
 
   // Subscribe to realtime ticket updates
   useTicketRealtime();
 
-  // Don't render anything if loading or no tickets
   if (isLoading) {
     return (
       <Card>
@@ -108,20 +108,17 @@ const MyTickets: React.FC = () => {
     );
   }
 
-  if (error) {
+  if (error) return <LoadError label="reported issues" retry={refetch} />;
+
+  if (!ticketsList || ticketsList.length === 0) {
     return (
       <Card>
-        <CardContent className="flex items-center justify-center py-8">
-          <AlertCircle className="h-5 w-5 text-destructive" />
-          <span className="ml-2 text-sm text-muted-foreground">Failed to load tickets</span>
-        </CardContent>
+        <CardHeader>
+          <CardTitle>No tickets yet</CardTitle>
+          <CardDescription>After you report an issue, return here to track its status and read replies.</CardDescription>
+        </CardHeader>
       </Card>
     );
-  }
-
-  // Don't render the section if user has no tickets
-  if (!ticketsList || ticketsList.length === 0) {
-    return null;
   }
 
   return (

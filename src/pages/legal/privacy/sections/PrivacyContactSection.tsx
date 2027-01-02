@@ -11,7 +11,7 @@ export function PrivacyContactSection() {
             <ul>
               <li>
                 <strong>Email:</strong>{' '}
-                <ExternalLink href="mailto:nicholas.king@columbiacloudworks.com" className="hover:text-foreground">
+                <ExternalLink href="mailto:nicholas.king@columbiacloudworks.com" className="max-w-full hover:text-foreground">
                   nicholas.king@columbiacloudworks.com
                 </ExternalLink>
               </li>

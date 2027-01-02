@@ -12,11 +12,12 @@ import { useWorkOrderPermissionLevels } from '@/features/work-orders/hooks/useWo
 import { useTeamMembership } from '@/features/teams/hooks/useTeamMembership';
 import { areRecordsOnAccessibleTeam, isOrgAdminRole } from '@/features/teams/utils/teamAccessScope';
 import {
-  canAddWorkOrderNotes,
+  getWorkOrderNoteAccess,
   canUsePrivateWorkOrderNotes,
   isWorkOrderEditLocked,
 } from '@/features/work-orders/utils/workOrderNotePermissions';
-import { canViewWorkOrderCostsForWorkOrder } from '@/features/work-orders/utils/canViewWorkOrderCostsAccess';
+import { fieldWorkOrder } from '../../utils/fieldService';
+import { canLogWorkOrderUsage, canViewWorkOrderCostsForWorkOrder } from '@/features/work-orders/utils/canViewWorkOrderCostsAccess';
 import type { Tables } from '@/integrations/supabase/types';
 
 /**
@@ -36,7 +37,7 @@ export const useWorkOrderDetailsData = (workOrderId: string, selectedEquipmentId
   const isOrgAdmin = isOrgAdminRole(currentOrganization?.userRole);
 
   const teamsReady = isOrgAdmin || !teamsLoading;
-  const { data: serverWorkOrder, isLoading: workOrderLoading } = useWorkOrderById(
+  const { data: serverWorkOrder, isLoading: workOrderLoading, isError, refetch } = useWorkOrderById(
     currentOrganization?.id || '',
     viewingOfflinePlaceholder ? '' : workOrderId || '',
     {
@@ -58,7 +59,10 @@ export const useWorkOrderDetailsData = (workOrderId: string, selectedEquipmentId
     getUserTeamIds(),
     fetchedWorkOrder?.equipmentTeamId,
   );
-  const workOrder = workOrderAccessible ? fetchedWorkOrder : undefined;
+  const workOrder = useMemo(() => {
+    if (!workOrderAccessible || !fetchedWorkOrder) return undefined;
+    return isOrgAdmin ? fetchedWorkOrder : fieldWorkOrder(fetchedWorkOrder);
+  }, [workOrderAccessible, fetchedWorkOrder, isOrgAdmin]);
 
   const { data: freshEquipment } = useEquipmentById(
     currentOrganization?.id,
@@ -72,7 +76,13 @@ export const useWorkOrderDetailsData = (workOrderId: string, selectedEquipmentId
   const equipment = freshEquipment ?? workOrder?.equipment ?? undefined;
 
   // Fetch PM data for specific equipment if work order has PM enabled
-  const { data: serverPmData, isLoading: pmLoading, isError: pmError } = usePMByWorkOrderAndEquipment(
+  const {
+    data: serverPmData,
+    isLoading: pmLoading,
+    isFetching: pmFetching,
+    isError: pmError,
+    refetch: refetchPM,
+  } = usePMByWorkOrderAndEquipment(
     viewingOfflinePlaceholder ? '' : workOrderId || '',
     selectedEquipmentId || workOrder?.equipment_id || ''
   );
@@ -98,19 +108,13 @@ export const useWorkOrderDetailsData = (workOrderId: string, selectedEquipmentId
     teamMemberships,
   };
 
-  const canAddNotes = canAddWorkOrderNotes(notePermissionInput);
+  const { canAddNotes, baseCanAddNotes } = getWorkOrderNoteAccess(notePermissionInput);
   const canUsePrivateNotes = canUsePrivateWorkOrderNotes(notePermissionInput);
 
-  const canViewWorkOrderCosts = canViewWorkOrderCostsForWorkOrder(workOrder, {
-    userId: user?.id,
-    isOrgAdmin: permissionLevels.isManager,
-    teamMemberships,
-  });
-
-  // Calculate permissions — cost visibility mirrors RLS (`can_access_work_order_costs`)
-  const canAddCosts = canViewWorkOrderCosts;
-  const canEditCosts = permissionLevels.isManager;
-  const baseCanAddNotes = canAddNotes;
+  const costContext = { userId: user?.id, isOrgAdmin, teamMemberships };
+  const canViewWorkOrderCosts = canViewWorkOrderCostsForWorkOrder(workOrder, costContext);
+  const canAddCosts = canLogWorkOrderUsage(workOrder, costContext);
+  const canEditCosts = canViewWorkOrderCosts;
   const baseCanUpload = permissionLevels.isManager || createdByCurrentUser;
   const canUpload = baseCanUpload && !isWorkOrderLocked;
   const canEdit = formMode === 'manager' || (formMode === 'requestor' && createdByCurrentUser);
@@ -119,8 +123,10 @@ export const useWorkOrderDetailsData = (workOrderId: string, selectedEquipmentId
     workOrder,
     equipment,
     pmData,
+    retryWorkOrder: isError ? () => { void refetch(); } : undefined,
     workOrderLoading: workOrderLoading || (!isOrgAdmin && teamsLoading),
-    pmLoading,
+    pmLoading: pmLoading || (!pmData && pmFetching),
+    retryPM: () => { void refetchPM(); },
     pmError, // Expose PM query error state
     permissionLevels,
     formMode,

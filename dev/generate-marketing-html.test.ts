@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import type { MarketingRoute } from '@/lib/marketingRoutes';
 import { MARKETING_ROUTES } from '@/lib/marketingRoutes';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'fs';
+import { createRequire } from 'node:module';
+import { sampleTag } from '../src/lib/landingImage';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import {
@@ -44,7 +46,35 @@ const MINIMAL_DIST_TEMPLATE = `<!DOCTYPE html>
   </body>
 </html>`;
 
+describe('public repair walkthrough QR assets', () => {
+  it.each(['equipqr.app', 'preview.equipqr.app'])('encodes the public guide on %s', async (host) => {
+    // Regenerate with the pinned encoder so a stale or swapped SVG fails the build tests.
+    const qr: { toString(url: string, options: { type: 'svg'; margin: number; errorCorrectionLevel: 'L' }): Promise<string> }
+      = createRequire(import.meta.url)('qrcode');
+    const guide = requireMarketingRoute('/how-it-works');
+    const expected = await qr.toString(`https://${host}${guide.path}#how-it-works`, {
+      type: 'svg', margin: 4, errorCorrectionLevel: 'L',
+    });
+    expect(readFileSync(join('public', sampleTag(host)), 'utf8')).toBe(expected);
+  });
+});
+
 describe('prerenderMarketingHtmlTemplate', () => {
+  it('preloads only the photo used on each shop page and leaves policy pages alone', () => {
+    const generate = (path: string) => prerenderMarketingHtmlTemplate(MINIMAL_DIST_TEMPLATE, requireMarketingRoute(path));
+    const home = generate('/');
+    expect(home).toContain('as="font"');
+    expect(home).toContain('imagesrcset="/images/landing/scan-ex014-800.webp 800w, /images/landing/scan-ex014-1536.webp 1536w"');
+    expect(home).not.toContain('scan-excavator-');
+    expect(generate('/field-proof')).toContain('equipment-yard-1200.webp');
+    for (const path of ['/pricing', '/faq']) {
+      expect(generate(path)).toContain('workshop-tools-1200.webp');
+      expect(generate(path)).not.toContain('equipment-yard-1200.webp');
+    }
+    expect(generate('/features/inventory')).not.toContain('rel="preload" as="image"');
+    expect(generate('/privacy-policy')).not.toContain('rel="preload"');
+  });
+
   it('injects work order route copy, nav, metadata, and preserves Vite script', () => {
     const route = requireMarketingRoute('/features/work-order-management');
 
@@ -57,7 +87,7 @@ describe('prerenderMarketingHtmlTemplate', () => {
       '<link rel="canonical" href="https://equipqr.app/features/work-order-management" />'
     );
     expect(html).toContain(
-      'Create, assign, and complete repair-shop work orders with PM templates, parts, photos, and statuses built for field crews.'
+      'Assign a repair to a technician. Keep the parts, photos and inspection checklist on the same ticket.'
     );
     expect(html).toContain('data-prerendered-marketing-route="/features/work-order-management"');
     expect(html).toContain('aria-label="Public marketing pages"');
@@ -137,6 +167,33 @@ describe('writeAppShellHtml', () => {
 });
 
 describe('writeMarketingHtmlFiles', () => {
+  it('removes only whitespace between head nodes in the marketing output', () => {
+    const projectRoot = mkdtempSync(join(tmpdir(), 'equipqr-marketing-head-'));
+    const distDir = join(projectRoot, 'dist');
+    const comment = '<!-- build\n    <link rel="test"> -->';
+    const preload = '<link rel="modulepreload" crossorigin href="/assets/shared.js">';
+    const css = '<style>\n  body { color: red; }\n</style>';
+    const data = '<script type="application/ld+json">\n  {"name":"A  B <!-- keep -->"}\n</script>';
+    const body = '<!-- keep body -->\n    <noscript>Sign in  here</noscript>';
+    const nodes = [comment, preload, css, data];
+    const template = MINIMAL_DIST_TEMPLATE
+      .replace('</head>', nodes.join('\n    ') + '\n  </head>')
+      .replace('<body>', '<body>\n    ' + body);
+    try {
+      mkdirSync(distDir);
+      writeFileSync(join(distDir, 'index.html'), template);
+
+      writeMarketingHtmlFiles(projectRoot);
+
+      expect(readFileSync(join(distDir, 'app-shell.html'), 'utf-8')).toBe(template);
+      const html = readFileSync(join(distDir, 'faq', 'index.html'), 'utf-8');
+      expect(html).toContain(nodes.join('') + '</head>');
+      expect(html).toContain('<body>\n    ' + body);
+    } finally {
+      rmSync(projectRoot, { recursive: true, force: true });
+    }
+  });
+
   it('preserves app-shell.html before prerendering marketing routes', () => {
     const projectRoot = mkdtempSync(join(tmpdir(), 'equipqr-marketing-dist-'));
     const distDir = join(projectRoot, 'dist');

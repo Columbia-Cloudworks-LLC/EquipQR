@@ -28,7 +28,7 @@ const MobileDashboardHero: React.FC<MobileDashboardHeroProps> = ({ className }) 
       <span className="min-w-0 flex-1 space-y-0.5">
         <span className="block text-base font-semibold leading-tight text-foreground">Scan equipment QR</span>
         <span className="block text-sm text-muted-foreground leading-snug">
-          Open the in-app camera scanner for any EquipQR sticker.
+          Point your camera at a machine’s EquipQR label to open its record.
         </span>
       </span>
     </Link>

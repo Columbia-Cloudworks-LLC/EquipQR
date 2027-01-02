@@ -132,15 +132,14 @@ export async function resolveWorkOrderExportTeamScope(
   return { ok: true, teamIds: parsed };
 }
 
-function validateServiceRoleAuth(req: Request): boolean {
+export function validateServiceRoleAuth(req: Request, expected: string): boolean {
   const authHeader = req.headers.get("Authorization");
   if (!authHeader) return false;
   const parts = authHeader.trim().split(/\s+/);
   if (parts.length !== 2 || parts[0]?.toLowerCase() !== "bearer") {
     return false;
   }
-  const expected = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  return expected !== undefined && parts[1] === expected;
+  return expected.length > 0 && parts[1] === expected;
 }
 
 function asStringArray(value: unknown, fallback: string[]): string[] {
@@ -316,6 +315,7 @@ async function runExportAndStore(
     },
     columns,
     accessibleTeamIds,
+    exportJobId: message.export_log_id,
   });
 
   const built = buildReportCsv(message.report_type as FleetReportType, rows, columns);
@@ -371,7 +371,7 @@ async function runExportAndStore(
 if (import.meta.main) {
   serveServiceRolePostWorker(FUNCTION_NAME, async (req, ctx, { supabaseUrl, serviceRoleKey }) => {
 
-    if (!validateServiceRoleAuth(req)) {
+    if (!validateServiceRoleAuth(req, serviceRoleKey)) {
       logExportJobStep("auth-rejected", { correlation_id: ctx.correlationId });
       return createErrorResponse("Unauthorized", 401);
     }

@@ -10,6 +10,8 @@ test.describe('public routes @critical', () => {
   test('landing and all marketing routes render', async ({ page, consoleErrors }) => {
     void consoleErrors;
     await assertRouteHealthy(page, '/');
+    await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+    await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
     await expect(page.locator('body')).not.toBeEmpty();
 
     await page.goto('/landing?e2e=1#features');

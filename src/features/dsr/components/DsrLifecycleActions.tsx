@@ -7,6 +7,8 @@ interface DsrLifecycleActionsProps {
   canManageDsr: boolean;
   canVerify: boolean;
   isProcessing: boolean;
+  pending: boolean;
+  extended: boolean;
   onVerify: (verificationMethod: string) => void;
   onComplete: () => void;
   onDeny: (reason: string) => void;
@@ -17,6 +19,8 @@ export function DsrLifecycleActions({
   canManageDsr,
   canVerify,
   isProcessing,
+  pending,
+  extended,
   onVerify,
   onComplete,
   onDeny,
@@ -31,31 +35,39 @@ export function DsrLifecycleActions({
   }
 
   return (
-    <div className="space-y-3 rounded-md border p-3">
-      <h3 className="text-sm font-medium">Lifecycle Actions</h3>
-      <div className="space-y-2">
-        <Select value={verificationMethod} onValueChange={setVerificationMethod} disabled={!canVerify}>
-          <SelectTrigger aria-label="Verification method">
-            <SelectValue placeholder="Select verification method" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="authenticated_match">Authenticated Match</SelectItem>
-            <SelectItem value="email_challenge">Email Challenge</SelectItem>
-            <SelectItem value="manual_review">Manual Review</SelectItem>
-            <SelectItem value="authorized_agent">Authorized Agent</SelectItem>
-          </SelectContent>
-        </Select>
-        <Button
-          size="sm"
-          variant="secondary"
-          onClick={() => onVerify(verificationMethod)}
-          disabled={!canVerify || !verificationMethod}
-        >
-          Verify & Start Processing
-        </Button>
-      </div>
+    <fieldset disabled={pending} className="min-w-0 space-y-3 rounded-md border p-3">
+      <h3 className="text-sm font-medium">Case actions</h3>
+      <p className="text-sm text-muted-foreground">Completing, denying or extending a request sends a status notice when email is enabled.</p>
+      {canVerify && (
+        <div className="space-y-2">
+          <Select value={verificationMethod} onValueChange={setVerificationMethod}>
+            <SelectTrigger aria-label="Verification method">
+              <SelectValue placeholder="Select verification method" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="authenticated_match">Authenticated Match</SelectItem>
+              <SelectItem value="email_challenge">Email Challenge</SelectItem>
+              <SelectItem value="manual_review">Manual Review</SelectItem>
+              <SelectItem value="authorized_agent">Authorized Agent</SelectItem>
+            </SelectContent>
+          </Select>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => onVerify(verificationMethod)}
+            disabled={!verificationMethod}
+          >
+            Verify & Start Processing
+          </Button>
+        </div>
+      )}
+      {!isProcessing && (
+        <p className="text-sm text-muted-foreground" id="privacy-completion-steps">
+          {canVerify ? 'Verify the request, then finish the checklist to complete it.' : 'Finish the checklist below to complete this request.'}
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" onClick={onComplete} disabled={!isProcessing}>
+        <Button size="sm" onClick={() => { if (window.confirm('Complete and close this privacy request?')) onComplete(); }} aria-describedby={isProcessing ? undefined : 'privacy-completion-steps'} disabled={!isProcessing}>
           Complete
         </Button>
       </div>
@@ -70,7 +82,7 @@ export function DsrLifecycleActions({
         <Button
           size="sm"
           variant="destructive"
-          onClick={() => onDeny(denyReason)}
+          onClick={() => { if (window.confirm('Deny and close this privacy request?')) onDeny(denyReason); }}
           disabled={!denyReason.trim()}
         >
           Deny Request
@@ -88,11 +100,11 @@ export function DsrLifecycleActions({
           size="sm"
           variant="outline"
           onClick={() => onExtend(extendReason)}
-          disabled={!extendReason.trim()}
+          disabled={extended || !extendReason.trim()}
         >
-          Extend Deadline
+          {extended ? 'Deadline extended' : 'Extend Deadline'}
         </Button>
       </div>
-    </div>
+    </fieldset>
   );
 }

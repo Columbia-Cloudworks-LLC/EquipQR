@@ -1,40 +1,48 @@
 import React from 'react';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { Link } from 'react-router-dom';
 import { CardDescription } from '@/components/ui/card';
 import type { AlternateGroupMemberSummary } from '@/features/inventory/types/inventory';
 
 type AlternateGroupListCardContentProps = {
+  groupId: string;
   description: string | null;
   notes: string | null;
   memberSummaries: AlternateGroupMemberSummary[] | undefined;
 };
 
 export function AlternateGroupListCardContent({
+  groupId,
   description,
   notes,
   memberSummaries,
 }: AlternateGroupListCardContentProps) {
-  const hasMembers = (memberSummaries?.length ?? 0) > 0;
-
-  if (hasMembers && memberSummaries) {
+  const previewCount = 4;
+  if (memberSummaries?.length) {
     return (
-      <ScrollArea className="h-18">
-        <ul className="space-y-1 pr-2" aria-label="Parts in group">
-          {memberSummaries.map((member) => (
+      <>
+        <ul className="space-y-1" aria-label="Parts in group">
+          {memberSummaries.slice(0, previewCount).map((member) => (
             <li
               key={member.id}
-              className="flex items-baseline justify-between gap-2 text-sm leading-snug"
+              className="flex flex-wrap items-baseline justify-between gap-x-2 text-sm leading-snug wrap-anywhere"
             >
-              <span className="truncate font-medium">{member.name}</span>
+              <span className="font-medium">{member.name}</span>
               {member.sku ? (
-                <span className="shrink-0 text-xs text-muted-foreground font-mono">
-                  {member.sku}
-                </span>
+                <span className="font-mono text-xs text-muted-foreground">{member.sku}</span>
               ) : null}
             </li>
           ))}
         </ul>
-      </ScrollArea>
+        {memberSummaries.length > previewCount && (
+          <Link
+            className="mt-2 inline-flex min-h-9 items-center text-sm font-medium text-primary hover:underline"
+            to={`/dashboard/alternate-groups/${groupId}`}
+            onClick={(event) => event.stopPropagation()}
+          >
+            View all {memberSummaries.length} parts
+          </Link>
+        )}
+      </>
     );
   }
 

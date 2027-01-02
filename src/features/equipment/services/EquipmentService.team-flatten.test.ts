@@ -53,6 +53,7 @@ describe('EquipmentService team_name flattening', () => {
     const mockQuery = {
       select: vi.fn().mockReturnThis(),
       eq: vi.fn().mockReturnThis(),
+      is: vi.fn().mockReturnThis(),
       order: vi.fn().mockResolvedValue({ data: mockRows, error: null }),
     };
     (supabase.from as ReturnType<typeof vi.fn>).mockReturnValue(mockQuery);
@@ -63,6 +64,21 @@ describe('EquipmentService team_name flattening', () => {
     expect(result.data).toHaveLength(2);
     expect(result.data?.[0].team_name).toBe('Alpha Crew');
     expect(result.data?.[1].team_name).toBeUndefined();
+  });
+
+  it('pages selector results in a stable order within the active team', async () => {
+    const rows = Array.from({ length: 1001 }, (_, i) => ({ id: 'eq-' + i, name: 'Truck', team_id: 'team-1' }));
+    const query = {
+      select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), is: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(), in: vi.fn().mockReturnThis(),
+      range: vi.fn((from: number, to: number) => Promise.resolve({ data: rows.slice(from, to + 1), error: null })),
+    };
+    (supabase.from as ReturnType<typeof vi.fn>).mockReturnValue(query);
+    const result = await EquipmentService.getSummaries(organizationId, { userTeamIds: ['team-1'], isOrgAdmin: false });
+    expect(query.eq).toHaveBeenCalledWith('organization_id', organizationId);
+    expect(query.in).toHaveBeenCalledWith('team_id', ['team-1']);
+    expect(query.order).toHaveBeenLastCalledWith('id');
+    expect(result.data?.at(-1)?.id).toBe('eq-1000');
   });
 
   it('getById populates team_name from the team join object', async () => {
@@ -78,7 +94,7 @@ describe('EquipmentService team_name flattening', () => {
     const mockQuery = {
       select: vi.fn().mockReturnThis(),
       eq: vi.fn().mockReturnThis(),
-      single: vi.fn().mockResolvedValue({ data: mockRow, error: null }),
+      maybeSingle: vi.fn().mockResolvedValue({ data: mockRow, error: null }),
     };
     (supabase.from as ReturnType<typeof vi.fn>).mockReturnValue(mockQuery);
 

@@ -1,10 +1,12 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, act } from '@testing-library/react';
+import { render, act, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QRRedirectHandler } from '@/components/qr/QRRedirectHandler';
 
 const triggerFeedback = vi.fn();
+const retry = vi.fn();
+let accessError: string | null = null;
 
 vi.mock('@/hooks/useScanFeedback', () => ({
   useScanFeedback: () => ({
@@ -25,8 +27,8 @@ vi.mock('@/hooks/useQRRedirectWithOrgSwitch', () => ({
         isLoading: false,
         needsAuth: false,
         needsOrgSwitch: false,
-        canProceed: true,
-        error: null,
+        canProceed: !accessError,
+        error: accessError,
         equipmentInfo: null,
         inventoryInfo: null,
         workOrderInfo: null,
@@ -34,7 +36,7 @@ vi.mock('@/hooks/useQRRedirectWithOrgSwitch', () => ({
       },
       isSwitchingOrg: false,
       handleOrgSwitch: vi.fn(),
-      retry: vi.fn(),
+      retry,
     };
   },
 }));
@@ -43,6 +45,15 @@ describe('QRRedirectHandler', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     capturedOnComplete = undefined;
+    accessError = null;
+  });
+
+  it('keeps the access error and retry action visible even with a fallback target', () => {
+    accessError = 'Work order not found or access denied';
+    render(<MemoryRouter><QRRedirectHandler workOrderId="wo-1" /></MemoryRouter>);
+    expect(screen.getByText(accessError)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /try again/i }));
+    expect(retry).toHaveBeenCalledOnce();
   });
 
   it('calls triggerFeedback when onComplete runs', () => {

@@ -12,7 +12,8 @@ const REOPENED_STATUSES: readonly WorkOrderStatus[] = ['submitted', 'accepted', 
  * offline-aware service and offline queue replay all use it, so every path
  * writes the same columns:
  * - `assignee_id`: set when `assigneeId` is given (`undefined` leaves it alone,
- *   `null` unassigns)
+ *   `null` unassigns). Accepting a request without choosing a technician
+ *   explicitly clears the previous assignment.
  * - `acceptance_date`: stamped on `accepted`, and on `assigned` / `in_progress`
  *   when an assignee is given (the "Assign & Start" flow skips `assigned`)
  * - `completed_date`: stamped when completing, cleared when reopening
@@ -20,24 +21,30 @@ const REOPENED_STATUSES: readonly WorkOrderStatus[] = ['submitted', 'accepted', 
 export function buildWorkOrderStatusUpdatePayload(
   newStatus: WorkOrderStatus,
   assigneeId?: string | null,
+  { queuedAt, acceptingRequest = false }: { queuedAt?: number; acceptingRequest?: boolean } = {},
 ): WorkOrderTableUpdate {
   const now = new Date().toISOString();
+  // The record revision changes at sync time. The work happened when it was queued.
+  const occurredAt = queuedAt === undefined ? now : new Date(queuedAt).toISOString();
   const updateData: WorkOrderTableUpdate = {
     status: newStatus,
     updated_at: now,
   };
 
-  if (assigneeId !== undefined) {
-    updateData.assignee_id = assigneeId;
+  if (assigneeId !== undefined || (acceptingRequest && newStatus === 'accepted')) {
+    updateData.assignee_id = assigneeId ?? null;
   }
 
   const hasAssignee = assigneeId != null && assigneeId !== '';
-  if (newStatus === 'accepted' || ((newStatus === 'assigned' || newStatus === 'in_progress') && hasAssignee)) {
-    updateData.acceptance_date = now;
+  if (!acceptingRequest && assigneeId === null && (newStatus === 'accepted' || newStatus === 'submitted')) {
+    // Explicitly removing the technician differs from accepting an unassigned request.
+    updateData.acceptance_date = null;
+  } else if (newStatus === 'accepted' || ((newStatus === 'assigned' || newStatus === 'in_progress') && hasAssignee)) {
+    updateData.acceptance_date = occurredAt;
   }
 
   if (newStatus === 'completed') {
-    updateData.completed_date = now;
+    updateData.completed_date = occurredAt;
   }
   if (REOPENED_STATUSES.includes(newStatus)) {
     updateData.completed_date = null;

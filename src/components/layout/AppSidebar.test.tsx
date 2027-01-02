@@ -42,12 +42,19 @@ describe('AppSidebar', () => {
     });
   });
 
-  it('renders the three operational group labels for an admin', () => {
+  it('groups daily destinations first and keeps tools and management available', () => {
     renderAsPersona(<AppSidebar />, 'admin');
 
-    expect(screen.getByText('Fleet')).toBeInTheDocument();
-    expect(screen.getByText('Operations')).toBeInTheDocument();
-    expect(screen.getByText('Infrastructure')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Acquisitions & sales' })).toHaveAttribute('href', '/dashboard/acquisitions');
+    expect(screen.getAllByRole('link').slice(0, 5).map(link => link.textContent)).toEqual([
+      'Dashboard', 'Work Orders', 'Equipment', 'Inventory', 'Reports',
+    ]);
+    expect(screen.getByRole('link', { name: 'Scan QR' })).toHaveAttribute('href', '/dashboard/scan');
+    expect(screen.getByText('Fleet & parts')).toBeInTheDocument();
+    expect(screen.getByText('Shop tools')).toBeInTheDocument();
+    expect(screen.getByText('Manage')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Account settings' })).toHaveAttribute('href', '/dashboard/settings');
+    expect(screen.getByRole('link', { name: 'Support & tickets' })).toHaveAttribute('href', '/dashboard/support');
     expect(screen.queryByText('Audit')).not.toBeInTheDocument();
   });
 
@@ -67,6 +74,7 @@ describe('AppSidebar', () => {
 
   it('hides admin-only items for a non-admin (technician)', () => {
     renderAsPersona(<AppSidebar />, 'technician');
+    expect(screen.queryByRole('link', { name: /^reports$/i })).not.toBeInTheDocument();
 
     expect(screen.queryByRole('link', { name: /pm templates/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /audit log/i })).not.toBeInTheDocument();

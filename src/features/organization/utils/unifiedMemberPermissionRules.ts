@@ -68,6 +68,10 @@ export function getPartsConsumerPermissionDisplay(
   return 'not-applicable';
 }
 
+export function inheritsPartsAccess(member: UnifiedMember): boolean {
+  return member.type === 'member' && (member.organizationRole === 'admin' || member.organizationRole === 'owner');
+}
+
 export function shouldShowMobilePermissionSection(
   member: UnifiedMember,
   context: UnifiedMemberPermissionContext,
@@ -81,5 +85,6 @@ export function shouldShowMobilePermissionSection(
   const showPartsManager = partsManager === 'toggle';
   const showPartsConsumer = partsConsumer === 'toggle';
 
-  return showQuickBooks || showPartsManager || showPartsConsumer;
+  const showInheritedAccess = inheritsPartsAccess(member) && (partsManager !== 'hidden' || partsConsumer !== 'hidden');
+  return showQuickBooks || showPartsManager || showPartsConsumer || showInheritedAccess;
 }

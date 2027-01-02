@@ -1,3 +1,5 @@
+import { useUnsavedChanges } from '@/components/settings/useSettingsDraft';
+import { useAuth } from '@/hooks/useAuth';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useAutoSave } from '@/hooks/useAutoSave';
@@ -47,6 +49,7 @@ export function useChecklistTemplateEditorState({
   const newItemIdRef = useRef<string | null>(null);
 
   const { currentOrganization } = useOrganization();
+  const { user } = useAuth();
   const createMutation = useCreatePMTemplate();
   const saving = useRef(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -95,7 +98,7 @@ export function useChecklistTemplateEditorState({
   );
 
   useEffect(() => {
-    if (isLoadingRules) return;
+    if (isLoadingRules || hasRulesChanges) return;
 
     if (savedRules.length > 0) {
       setEditedRules(
@@ -109,7 +112,7 @@ export function useChecklistTemplateEditorState({
       setEditedRules((prev) => (prev.length === 0 ? prev : []));
       setHasRulesChanges((prev) => (prev ? false : prev));
     }
-  }, [savedRulesSignature, savedRules, isLoadingRules, template?.id]);
+  }, [savedRulesSignature, savedRules, isLoadingRules, template?.id, hasRulesChanges]);
 
   const handleRulesChange = useCallback((newRules: PMTemplateCompatibilityRuleFormData[]) => {
     setEditedRules(newRules);
@@ -165,6 +168,15 @@ export function useChecklistTemplateEditorState({
     newItemIdRef,
   });
 
+  const storageKey = `pm-template-editor-${user?.id}-${currentOrganization?.id}-${template?.id ?? 'new'}`;
+  const [draftClosed, setDraftClosed] = useState(false);
+  const draftEnabled = !!user?.id && !!currentOrganization?.id && !template?.id && !draftClosed;
+  const { loadFromStorage, clearStorage } = useBrowserStorage({
+    key: storageKey,
+    data: { templateName, templateDescription, checklistItems, intervalValue, intervalType, intervalEnabled },
+    enabled: draftEnabled,
+  });
+
   const saveTemplate = useCallback(async (): Promise<string | undefined> => {
     if (!templateName.trim()) {
       alert('Template name is required');
@@ -181,7 +193,7 @@ export function useChecklistTemplateEditorState({
       return undefined;
     }
 
-    if (intervalEnabled && (!intervalValue || intervalValue < 1)) {
+    if (intervalEnabled && (!intervalValue || intervalValue < 1 || !Number.isSafeInteger(intervalValue))) {
       setIntervalError('Enter a value of 1 or greater');
       return undefined;
     }
@@ -190,7 +202,7 @@ export function useChecklistTemplateEditorState({
     const intervalPayload = buildIntervalPayload(intervalEnabled, intervalValue, intervalType);
 
     const organizationId = currentOrganization?.id;
-    if (!organizationId || saving.current) return undefined;
+    if (!organizationId || saving.current || bulkSetRules.isPending) return undefined;
     saving.current = true;
     setIsSaving(true);
     const draft = {
@@ -214,7 +226,10 @@ export function useChecklistTemplateEditorState({
       // Resume it by ID, updating the row only if the draft has changed.
       if (!template) pendingPolicy.current = { organizationId, id, savedDraft };
       await syncTemplateIntervalPolicy(id, intervalPayload);
+      if (hasRulesChanges && template?.id) await handleSaveRules();
       pendingPolicy.current = null;
+      clearStorage();
+      setDraftClosed(true);
       setHasUnsavedChanges(false);
       onSave(id);
       return id;
@@ -240,36 +255,27 @@ export function useChecklistTemplateEditorState({
     updateMutation,
     createMutation,
     currentOrganization?.id,
+    hasRulesChanges,
+    handleSaveRules,
+    bulkSetRules.isPending,
+    clearStorage,
     onSave,
     syncTemplateIntervalPolicy,
   ]);
 
-  const storageKey = `pm-template-editor-${template?.id || 'new'}`;
-  const { loadFromStorage, clearStorage } = useBrowserStorage({
-    key: storageKey,
-    data: { templateName, templateDescription, checklistItems, intervalValue, intervalType, intervalEnabled },
-    enabled: true,
-  });
-
   const hasLoadedDraftRef = useRef(false);
 
   useEffect(() => {
-    if (template?.id || hasLoadedDraftRef.current) return;
+    if (!draftEnabled || hasLoadedDraftRef.current) return;
 
-    const draft = loadFromStorage() as unknown as {
-      templateName?: string;
-      templateDescription?: string;
-      checklistItems?: PMChecklistItem[];
-      intervalValue?: number | null;
-      intervalType?: 'days' | 'hours';
-      intervalEnabled?: boolean;
-    } | null;
+    const draft = loadFromStorage();
 
     if (!draft) {
       hasLoadedDraftRef.current = true;
       return;
     }
 
+    setHasUnsavedChanges(true);
     if (draft.templateName !== undefined) setTemplateName(draft.templateName);
     if (draft.templateDescription !== undefined) setTemplateDescription(draft.templateDescription);
     if (draft.checklistItems && Array.isArray(draft.checklistItems)) {
@@ -280,7 +286,7 @@ export function useChecklistTemplateEditorState({
     if (draft.intervalEnabled !== undefined) setIntervalEnabled(draft.intervalEnabled);
 
     hasLoadedDraftRef.current = true;
-  }, [template?.id, loadFromStorage]);
+  }, [draftEnabled, loadFromStorage]);
 
   const isExisting = !!template?.id;
   const handleAutoSave = useCallback(async (isCurrent: () => boolean) => {
@@ -330,28 +336,20 @@ export function useChecklistTemplateEditorState({
   const autoSaveStatus: 'saving' | 'saved' | 'error' | 'offline' =
     autoSaveInternalStatus === 'saving' ? 'saving' : autoSaveInternalStatus === 'error' ? 'error' : 'saved';
 
-  useEffect(() => {
-    const handler = (e: BeforeUnloadEvent) => {
-      if (hasUnsavedChanges) {
-        e.preventDefault();
-        e.returnValue = '';
-      }
-    };
-    window.addEventListener('beforeunload', handler);
-    return () => window.removeEventListener('beforeunload', handler);
-  }, [hasUnsavedChanges]);
+  useUnsavedChanges(hasUnsavedChanges || hasRulesChanges);
 
   const handleCancel = useCallback(() => {
-    if (hasUnsavedChanges) {
+    if (hasUnsavedChanges || hasRulesChanges) {
       const confirmed = window.confirm('You have unsaved changes. Are you sure you want to leave?');
       if (!confirmed) return;
     }
     if (!template?.id) {
+      setDraftClosed(true);
       clearStorage();
     }
     void cancelAutoSave();
     onCancel();
-  }, [hasUnsavedChanges, template?.id, clearStorage, onCancel, cancelAutoSave]);
+  }, [hasUnsavedChanges, hasRulesChanges, template?.id, clearStorage, onCancel, cancelAutoSave]);
 
   const isLoading = isSaving || createMutation.isPending || updateMutation.isPending;
 
@@ -418,7 +416,7 @@ export function useChecklistTemplateEditorState({
     intervalError,
     previewMode,
     setPreviewMode,
-    hasUnsavedChanges,
+    hasUnsavedChanges: hasUnsavedChanges || hasRulesChanges,
     settingsOpen,
     setSettingsOpen,
     groupedItems,

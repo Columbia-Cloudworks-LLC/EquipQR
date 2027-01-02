@@ -76,6 +76,61 @@
       }
     },
     {
+      "id": "vale",
+      "kind": "external-bin",
+      "tool": {
+        "name": "vale",
+        "version": "3.29.0",
+        "githubRelease": "errata-ai/vale"
+      },
+      "match": {
+        "kind": "when",
+        "extensions": [
+          ".md"
+        ]
+      },
+      "hook": {
+        "failClosed": true,
+        "missingTool": "block",
+        "argv": [
+          "--config",
+          "etc/vale/vale.ini",
+          "--no-wrap",
+          "--output",
+          "line",
+          "{{file}}"
+        ],
+        "maxOutputLines": 40
+      },
+      "batch": {
+        "steps": [
+          {
+            "argv": [
+              "--config",
+              "etc/vale/vale.ini",
+              "--no-wrap",
+              "--output",
+              "line",
+              "--glob",
+              "!**/{node_modules,.vitepress}/**",
+              "docs",
+              ".agents",
+              ".github",
+              "AGENTS.md",
+              "README.md",
+              "CONTRIBUTING.md",
+              "SECURITY.md",
+              "SUPPORT.md",
+              "best_practices.md"
+            ],
+            "contract": {
+              "kind": "exit-code"
+            }
+          }
+        ]
+      }
+    },
+    {
       "id": "shellcheck",
       "kind": "system-bin",
       "bin": "shellcheck",

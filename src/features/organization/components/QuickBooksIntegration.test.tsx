@@ -39,13 +39,13 @@ vi.mock('@/hooks/useQuickBooksAccess', () => ({
 // Mock the QuickBooks service
 const mockGetConnectionStatus = vi.fn();
 const mockGenerateQuickBooksAuthUrl = vi.fn();
-const mockDisconnectQuickBooks = vi.fn();
+const mockUpdateConnection = vi.fn();
 const mockIsQuickBooksConfigured = vi.fn();
 
 vi.mock('@/services/quickbooks', () => ({
   getConnectionStatus: (...args: unknown[]) => mockGetConnectionStatus(...args),
   generateQuickBooksAuthUrl: (...args: unknown[]) => mockGenerateQuickBooksAuthUrl(...args),
-  disconnectQuickBooks: (...args: unknown[]) => mockDisconnectQuickBooks(...args),
+  updateQuickBooksConnection: (...args: unknown[]) => mockUpdateConnection(...args),
   isQuickBooksConfigured: () => mockIsQuickBooksConfigured(),
 }));
 
@@ -153,6 +153,7 @@ describe('QuickBooksIntegration Component', () => {
       mockGetConnectionStatus.mockResolvedValue({
         isConnected: true,
         realmId: 'realm-123',
+        connectionId: 'confirmed-id',
         connectedAt: new Date().toISOString(),
         isAccessTokenValid: true,
         isRefreshTokenValid: true,
@@ -186,6 +187,39 @@ describe('QuickBooksIntegration Component', () => {
         expect(screen.getByRole('link', { name: /manage quickbooks connections/i })).toBeInTheDocument();
       });
     });
+  });
+
+  it('requires explicit mapping reset before activating a different company', async () => {
+    mockGetConnectionStatus.mockResolvedValue({
+      isConnected: false, connectionId: 'new-id', companyName: 'Acme', environment: 'sandbox',
+      reviewState: 'review', canConfirm: true, switching: true, mappingCount: 2,
+    });
+    mockUpdateConnection.mockResolvedValue('confirmed');
+    renderComponent();
+    expect(await screen.findByText('Acme · Sandbox')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Use this company' })).toBeDisabled();
+    expect(mockUpdateConnection).not.toHaveBeenCalled();
+    screen.getByRole('checkbox').click();
+    await clickButtonWhenReady(/^Use this company$/);
+    await waitFor(() => expect(mockUpdateConnection).toHaveBeenCalledWith('org-123', 'new-id', 'confirm', true));
+  });
+
+  it('shows a retry action instead of inviting another authorization during revocation', async () => {
+    mockGetConnectionStatus.mockResolvedValue({ isConnected: false, connectionId: 'old-id', reviewState: 'revoking' });
+    mockUpdateConnection.mockResolvedValue('revoked');
+    renderComponent();
+    await clickButtonWhenReady(/Retry revocation/);
+    await waitFor(() => expect(mockUpdateConnection).toHaveBeenCalledWith('org-123', 'old-id', 'revoke', false));
+    expect(mockGenerateQuickBooksAuthUrl).not.toHaveBeenCalled();
+  });
+
+  it('can cancel disconnect without contacting Intuit', async () => {
+    mockGetConnectionStatus.mockResolvedValue({ isConnected: true, connectionId: 'active-id', companyName: 'Acme' });
+    renderComponent();
+    await clickButtonWhenReady(/^Disconnect$/);
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('Disconnect Acme?');
+    await clickButtonWhenReady(/^Cancel$/);
+    expect(mockUpdateConnection).not.toHaveBeenCalled();
   });
 
   describe('Token Expiration', () => {

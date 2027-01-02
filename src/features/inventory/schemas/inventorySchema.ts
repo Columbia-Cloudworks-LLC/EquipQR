@@ -37,7 +37,7 @@ export const compatibilityRuleSchema = z.object({
 const inventoryFields = z.object({
   name: z.string()
     .min(1, 'Name is required')
-    .max(255, 'Name must be less than 255 characters'),
+    .refine(value => Array.from(value).length <= 255, 'Use at most 255 characters for the name.'),
   description: z.string()
     .max(1000, 'Description must be less than 1000 characters')
     .optional()
@@ -55,7 +55,7 @@ const inventoryFields = z.object({
     .min(-10000, 'Quantity cannot be less than -10,000 (prevents data entry errors while allowing reasonable backorders)'),
   low_stock_threshold: z.number()
     .int('Low stock threshold must be an integer')
-    .min(1, 'Low stock threshold must be at least 1')
+    .min(0, 'Low stock threshold cannot be negative')
     .default(5),
   location: z.string()
     .max(255, 'Location name must be less than 255 characters')

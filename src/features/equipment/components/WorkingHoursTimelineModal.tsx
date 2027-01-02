@@ -64,6 +64,7 @@ export const WorkingHoursTimelineModal: React.FC<WorkingHoursTimelineModalProps>
       await updateHoursMutation.mutateAsync({
         equipmentId,
         newHours: hours,
+        expectedHours: currentHours,
         updateSource: 'manual',
         notes: notes.trim() || undefined,
       });
@@ -218,7 +219,7 @@ export const WorkingHoursTimelineModal: React.FC<WorkingHoursTimelineModalProps>
 
   // Mobile pagination component
   const MobilePagination = () => {
-    if (!pagination) return null;
+    if (!pagination || !pagination.total) return null;
     
     const totalPages = Math.ceil(pagination.total / pagination.limit);
     const hasNext = pagination.page < totalPages;

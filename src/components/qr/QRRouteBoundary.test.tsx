@@ -5,7 +5,7 @@ import { QRRouteBoundary } from './QRRouteBoundary';
 
 function Destination() {
   const location = useLocation();
-  return <p>{location.pathname + location.search}</p>;
+  return <p data-testid="destination">{location.pathname + location.search}</p>;
 }
 function openLink(path: string) {
   render(<MemoryRouter initialEntries={[path]}><Routes>
@@ -17,7 +17,8 @@ it.each(['/qr/equipment/id?org=a&org=b', '/qr/inventory/a/extra', '/qr/quick-for
   'shows a local error without mounting the requested record for %s', path => {
     openLink(path);
     expect(screen.getByRole('alert')).toBeInTheDocument();
-    expect(screen.queryByRole('paragraph')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('destination')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Get help' })).toHaveAttribute('href', '/support');
     expect(document.body.textContent).not.toContain(path);
   },
 );

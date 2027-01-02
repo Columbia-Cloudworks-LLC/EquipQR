@@ -5,7 +5,7 @@
  * 
  * Assignment Rules:
  * - If equipment has a team: team members (manager/technician) + org admins/owners
- * - If equipment has NO team: assignment is BLOCKED (empty list returned)
+ * - If equipment has no team: only active organization owners and admins
  * - equipmentId is REQUIRED for work order assignment
  */
 
@@ -109,7 +109,7 @@ export function useOfflineAssignmentOptions(input: {
  * Hook for fetching work order assignment options
  * @param organizationId - The organization ID
  * @param equipmentId - Equipment ID (REQUIRED for proper assignment filtering)
- * @returns List of assignable members filtered by equipment team, or blocked if no team
+ * @returns List of assignable members filtered by equipment team, including active owners and admins
  */
 export const useWorkOrderAssignmentOptions = (organizationId?: string, equipmentId?: string) => {
   const membersQuery = useQuery({
@@ -136,15 +136,12 @@ export const useWorkOrderAssignmentOptions = (organizationId?: string, equipment
         throw equipmentError;
       }
 
-      if (!equipment?.team_id) {
-        return { assignees: [], equipmentHasNoTeam: true, teamName: null };
+      const assignees = await fetchOrgAdminAssignees(organizationId);
+      if (!equipment.team_id) {
+        return { assignees: uniqueSortedAssignees(assignees), equipmentHasNoTeam: true, teamName: null };
       }
 
       const teamName = (equipment as { teams?: { name: string } | null }).teams?.name ?? null;
-
-      const assignees: AssignmentOption[] = [];
-
-      assignees.push(...(await fetchOrgAdminAssignees(organizationId)));
 
       // Get team members with manager or technician role
       const { data: teamMembers, error: teamError } = await supabase
@@ -195,6 +192,7 @@ export const useWorkOrderAssignmentOptions = (organizationId?: string, equipment
     organizationId,
     equipmentId,
     needed: !membersQuery.data,
+    adminsWhenNoTeam: true,
   });
 
   const queryResult =

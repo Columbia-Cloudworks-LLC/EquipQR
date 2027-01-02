@@ -59,14 +59,16 @@ describe('DashboardRecentWorkOrdersCard', () => {
       expect(screen.getByText('Recent Work Orders')).toBeInTheDocument();
     });
 
-    it('renders the card description', () => {
+    it('puts the empty state directly after the heading', () => {
       render(
         <MemoryRouter>
           <DashboardRecentWorkOrdersCard workOrders={[]} isLoading={false} hasMore={false} />
         </MemoryRouter>
       );
 
-      expect(screen.getByText('Latest work order activity')).toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'Recent Work Orders' })).toHaveTextContent(
+        /^Recent Work Orders\s*No work orders found$/,
+      );
     });
 
     it('renders view all link when hasMore is true', () => {

@@ -1,0 +1,9 @@
+extends: existence
+message: "Attach a noun to '%s' so the reader knows what the pronoun refers to."
+level: error
+scope: sentence
+nonword: true
+tokens:
+  - '^(?:This|That|These|Those)(?= (?:is|are|was|were|can|could|should|must|may|might|does|do|did|has|have|had|means|mean|makes|make|lets|let|allows|allow|ensures|ensure|keeps|keep|prevents|prevent|causes|cause|gives|give|happens|happen|works|work|applies|apply|includes|include|requires|require|returns|return|creates|create|runs|run|covers|cover|shows|show|helps|help|avoids|avoid|needs|need|also|only|still|never|always)\b)'
+  - '^It(?= )'
+  - '^It''s\b'

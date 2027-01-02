@@ -1,3 +1,5 @@
+import { useTeams } from '@/features/teams/hooks/useTeams';
+import { isOrgAdminRole } from '@/features/teams/utils/teamAccessScope';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useTeam } from '@/features/teams/hooks/useTeam';
@@ -48,8 +50,17 @@ const writeStoredTeamId = (organizationId: string | null, teamId: SelectedTeamId
 export const SelectedTeamProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
-  const { organizationId } = useOrganization();
+  const { organizationId, currentOrganization } = useOrganization();
+  const isAdmin = isOrgAdminRole(currentOrganization?.userRole);
+  const directory = useTeams(organizationId ?? undefined, { enabled: isAdmin });
   const { teamMemberships, isLoading: teamMembershipsLoading } = useTeam();
+
+  const filterTeams = useMemo(() =>
+    isAdmin
+      ? directory.teams.map(({ id, name }) => ({ team_id: id, team_name: name }))
+      : teamMemberships,
+  [directory.teams, isAdmin, teamMemberships]);
+  const waitingForTeams = isAdmin ? directory.isLoading || directory.isError : teamMembershipsLoading;
 
   const [selectedTeamId, setSelectedTeamIdState] = useState<SelectedTeamId>(null);
   const selectedTeamIdRef = useRef(selectedTeamId);
@@ -71,28 +82,17 @@ export const SelectedTeamProvider: React.FC<{ children: React.ReactNode }> = ({
   }, [organizationId]);
   useWhenPreferenceStorageAllowed(rehydrateOrFlushTeam);
 
-  // Auto-clear when the selected team is no longer in the user's memberships
-  // for the active organization (e.g. removed from the team, or org switched
-  // and the team isn't visible in the new org).
-  //
-  // CRITICAL: gate this on `teamMembershipsLoading`. While the session is still
-  // loading, `teamMemberships` is `[]`, which would otherwise cause every
-  // initial mount and every org switch to clobber a valid persisted selection
-  // before the real membership list arrives.
-  //
-  // The `UNASSIGNED_TEAM_ID` sentinel is preserved unconditionally — it does
-  // not correspond to any membership row, so the membership-visibility check
-  // does not apply to it.
+  // An administrator can filter by any team, even without a personal membership.
   useEffect(() => {
-    if (teamMembershipsLoading) return;
-    if (!selectedTeamId) return;
-    if (selectedTeamId === UNASSIGNED_TEAM_ID) return;
-    const stillVisible = teamMemberships.some((m) => m.team_id === selectedTeamId);
+    if (!selectedTeamId || waitingForTeams) return;
+    const stillVisible = selectedTeamId === UNASSIGNED_TEAM_ID
+      ? isAdmin
+      : filterTeams.some(team => team.team_id === selectedTeamId);
     if (!stillVisible) {
       setSelectedTeamIdState(null);
       writeStoredTeamId(organizationId, null);
     }
-  }, [selectedTeamId, teamMemberships, teamMembershipsLoading, organizationId]);
+  }, [selectedTeamId, filterTeams, isAdmin, waitingForTeams, organizationId]);
 
   const setSelectedTeamId = useCallback(
     (teamId: SelectedTeamId) => {
@@ -105,14 +105,14 @@ export const SelectedTeamProvider: React.FC<{ children: React.ReactNode }> = ({
   const selectedTeam = useMemo(
     () =>
       selectedTeamId && selectedTeamId !== UNASSIGNED_TEAM_ID
-        ? teamMemberships.find((m) => m.team_id === selectedTeamId) ?? null
+        ? filterTeams.find((m) => m.team_id === selectedTeamId) ?? null
         : null,
-    [selectedTeamId, teamMemberships]
+    [selectedTeamId, filterTeams]
   );
 
   const value = useMemo<SelectedTeamContextType>(
-    () => ({ selectedTeamId, selectedTeam, setSelectedTeamId }),
-    [selectedTeamId, selectedTeam, setSelectedTeamId]
+    () => ({ selectedTeamId, selectedTeam, setSelectedTeamId, filterTeams }),
+    [selectedTeamId, selectedTeam, setSelectedTeamId, filterTeams]
   );
 
   return (

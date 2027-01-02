@@ -1,0 +1,12 @@
+# Case-sensitive first-person forms. Vale joins the tokens of one rule into a
+# single pattern, so these forms cannot share a rule with FirstPerson.
+extends: existence
+message: "Address the reader as 'you'. Remove the first-person '%s'."
+level: error
+nonword: true
+tokens:
+  # Lowercase and sentence case only, so that the country abbreviation US passes.
+  - '\b[Uu]s\b'
+  # "My Work Orders" and similar interface labels start the next word with a capital.
+  - '\b[Mm]y\b(?! [A-Z])'
+  - '(?<![\w/.-])I(?:''m|''ve|''ll|''d)?(?![\w/.-])(?! [/&])'

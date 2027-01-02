@@ -10,6 +10,8 @@ import type { GooglePlacesInitMode, PlaceLocationData } from '@/components/ui/go
 type UseGooglePlacesWebComponentOptions = {
   isLoaded: boolean;
   mode: GooglePlacesInitMode;
+  inputId?: string;
+  ariaLabel?: string;
   placeholder: string;
   inputValue: string;
   onPlaceSelect: (data: PlaceLocationData) => void;
@@ -25,6 +27,8 @@ type UseGooglePlacesWebComponentResult = {
 export function useGooglePlacesWebComponent({
   isLoaded,
   mode,
+  inputId,
+  ariaLabel,
   placeholder,
   inputValue,
   onPlaceSelect,
@@ -43,6 +47,8 @@ export function useGooglePlacesWebComponent({
     if (webContainerRef.current && google.maps.places.PlaceAutocompleteElement) {
       try {
         const el = new google.maps.places.PlaceAutocompleteElement({});
+        if (inputId) el.id = inputId;
+        if (ariaLabel) el.setAttribute('aria-label', ariaLabel);
         el.setAttribute('placeholder', placeholder);
 
         const handleSelect = async (event: Event) => {

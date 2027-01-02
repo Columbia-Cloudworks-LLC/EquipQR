@@ -1,66 +1,35 @@
 import { useQuery } from '@tanstack/react-query';
+import { z } from 'zod';
 import { supabase } from '@/integrations/supabase/client';
-import type { Database } from '@/integrations/supabase/types';
+import { useAuth } from '@/hooks/useAuth';
 
-type WorkOrderStatus = Database['public']['Enums']['work_order_status'];
-type WorkOrderPriority = Database['public']['Enums']['work_order_priority'];
-
-export interface EquipmentOpenWorkOrder {
-  id: string;
-  title: string;
-  status: WorkOrderStatus;
-  priority: WorkOrderPriority;
-  created_date: string;
-  has_pm: boolean;
-}
-
-export interface EquipmentOpenWorkOrders {
-  /** Most recent open work orders (capped). */
-  items: EquipmentOpenWorkOrder[];
-  /** Total open work orders on the machine, which may exceed `items.length`. */
-  total: number;
-}
-
-const OPEN_WORK_ORDER_LIMIT = 5;
+const openWork = z.object({
+  items: z.array(z.object({
+    id: z.string(), title: z.string(), has_pm: z.boolean(),
+    status: z.enum(['submitted', 'accepted', 'assigned', 'in_progress', 'on_hold']),
+    priority: z.enum(['low', 'medium', 'high']),
+    flags: z.array(z.object({ title: z.string(), condition: z.number() })),
+  })),
+  faults: z.array(z.object({ title: z.string(), submitted_at: z.string() })),
+});
 
 export const equipmentOpenWorkOrdersKey = (organizationId: string, equipmentId: string) =>
   ['equipment', equipmentId, 'open-work-orders', organizationId] as const;
 
-async function fetchEquipmentOpenWorkOrders(
-  organizationId: string,
-  equipmentId: string,
-): Promise<EquipmentOpenWorkOrders> {
-  const { data, error, count } = await supabase
-    .from('work_orders')
-    .select('id, title, status, priority, created_date, has_pm', { count: 'exact' })
-    .eq('organization_id', organizationId)
-    .eq('equipment_id', equipmentId)
-    .not('status', 'in', '(completed,cancelled)')
-    .order('created_date', { ascending: false })
-    .limit(OPEN_WORK_ORDER_LIMIT);
-
-  if (error) throw error;
-
-  const items = data ?? [];
-  return { items, total: count ?? items.length };
-}
-
-/**
- * Work orders still open on one machine. Shown where new work is reported (QR
- * landing) so the same problem is not written up twice.
- */
-export function useEquipmentOpenWorkOrders(
-  organizationId: string | undefined,
-  equipmentId: string | undefined,
-) {
-  const enabled = Boolean(organizationId && equipmentId);
+export function useEquipmentOpenWorkOrders(organizationId: string, equipmentId: string, exclude?: string) {
+  const { user } = useAuth();
   return useQuery({
-    queryKey: enabled
-      ? equipmentOpenWorkOrdersKey(organizationId!, equipmentId!)
-      : (['equipment', 'open-work-orders', 'idle'] as const),
-    queryFn: () => fetchEquipmentOpenWorkOrders(organizationId!, equipmentId!),
-    enabled,
-    staleTime: 30 * 1000,
+    queryKey: [...equipmentOpenWorkOrdersKey(organizationId, equipmentId), user?.id, exclude],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('machine_open_work', {
+        p_org: organizationId, p_equipment: equipmentId, p_exclude: exclude,
+      });
+      if (error) throw error;
+      return openWork.parse(data);
+    },
+    enabled: !!user && !!organizationId && !!equipmentId && !equipmentId.startsWith('offline-'),
+    staleTime: 0,
+    gcTime: 0,
     retry: 1,
   });
 }

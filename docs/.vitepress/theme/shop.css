@@ -1,0 +1,23 @@
+@font-face {
+  font-family: "Barlow Condensed";
+  src: url("/barlow-condensed-latin-700.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+
+:root {
+  --eqr-font-display: "Barlow Condensed", var(--eqr-font-body);
+  --vp-c-divider: #34383c;
+}
+
+.VPNavBarTitle .title { font-family: var(--eqr-font-body); font-weight: 700; }
+.VPDoc .vp-doc h1 { font-size: clamp(36px, 4vw, 48px); line-height: 1.07; font-weight: 700; }
+.VPDoc .vp-doc h2, .VPDoc .vp-doc h3 { font-family: var(--eqr-font-body); }
+.VPDoc .vp-doc > div > ol > li::marker { color: var(--vp-c-brand-1); font-weight: 700; }
+.VPSidebarItem.is-active > .item > .link { padding-left: 10px; background: var(--vp-c-brand-soft); border-left: 3px solid var(--vp-c-brand-1); }
+.VPSidebarItem.level-0 > .item > .text { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
+.eyebrow { display: block; font-size: 12px; font-weight: 700; text-transform: uppercase; color: var(--vp-c-brand-1); letter-spacing: .1em; }
+.switcher { display: inline-flex; border: 1px solid var(--vp-c-divider); }
+.switcher button { min-height: 44px; padding: 8px 15px; font-weight: 600; font-size: 14px; background: var(--vp-c-bg); color: var(--vp-c-text-1); }
+.switcher button[aria-pressed=true] { background: var(--vp-c-brand-1); color: var(--vp-c-bg); }
+:is(.guide-library, .guide-player, .help-home) :is(button, a, summary):focus-visible { outline: 3px solid var(--vp-c-brand-1); outline-offset: 3px; }

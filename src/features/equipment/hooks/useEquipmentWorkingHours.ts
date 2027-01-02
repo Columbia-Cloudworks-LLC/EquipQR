@@ -47,10 +47,14 @@ export const useUpdateEquipmentWorkingHours = () => {
     },
     onSuccess: (result, variables) => {
       if (result.queuedOffline) {
+        queryClient.setQueryData(equipmentWorkingHours.current(variables.equipmentId), variables.newHours);
         toast.success('Saved offline — working hours will sync when you reconnect.');
         offlineCtx?.refresh();
       } else {
         toast.success('Equipment working hours updated successfully');
+        if (currentOrganization?.id) {
+          void queryClient.invalidateQueries({ queryKey: ['pm-drafts', currentOrganization.id] });
+        }
         queryClient.invalidateQueries({
           queryKey: equipmentWorkingHours.historyRoot(variables.equipmentId),
           exact: false,

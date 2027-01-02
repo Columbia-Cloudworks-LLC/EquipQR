@@ -1,0 +1,14 @@
+extends: existence
+message: "Address the reader as 'you'. Remove the first-person '%s'."
+level: error
+ignorecase: true
+tokens:
+  - we
+  - we're
+  - we've
+  - we'll
+  - we'd
+  - our
+  - ours
+  - let's
+  - mine

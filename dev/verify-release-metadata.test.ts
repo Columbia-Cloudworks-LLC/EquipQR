@@ -53,7 +53,7 @@ describe('isReleaseRelevantPath', () => {
     expect(isReleaseRelevantPath('AGENTS.md')).toBe(false);
     expect(isReleaseRelevantPath('.cursor/rules/foo.mdc')).toBe(false);
     expect(isReleaseRelevantPath('.agents/skills/verify-gate/SKILL.md')).toBe(false);
-    expect(isReleaseRelevantPath('docs/ops/deployment.md')).toBe(false);
+    expect(isReleaseRelevantPath('docs/operations/how-to/deploy-equipqr.md')).toBe(false);
     expect(isReleaseRelevantPath('CHANGELOG.md')).toBe(false);
   });
 

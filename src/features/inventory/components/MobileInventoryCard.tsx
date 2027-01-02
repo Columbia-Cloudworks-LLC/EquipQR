@@ -1,3 +1,5 @@
+import { getStockHealthPresentation } from '../utils/stockHealth';
+import { inventoryLocation, searchMatch } from '../utils/inventorySearch';
 import React from 'react';
 import {
   MoreVertical,
@@ -35,6 +37,7 @@ function getQuantityClassName(item: InventoryItem): string {
 export interface MobileInventoryCardProps extends InventoryItemActionHandlers {
   item: InventoryItem;
   groupCount?: number;
+  search?: string;
 }
 
 const MobileInventoryCard: React.FC<MobileInventoryCardProps> = ({
@@ -47,7 +50,10 @@ const MobileInventoryCard: React.FC<MobileInventoryCardProps> = ({
   onEdit,
   onManageAlternateGroups,
   groupCount = 0,
+  search,
 }) => {
+  const match = searchMatch(item, search);
+  const limited = item.availableUnits != null && item.availableUnits !== item.quantity_on_hand;
   const handleQRClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     onShowQR(item);
@@ -76,13 +82,14 @@ const MobileInventoryCard: React.FC<MobileInventoryCardProps> = ({
             <h3 className="line-clamp-2 text-base font-semibold leading-snug text-foreground">
               {item.name}
             </h3>
+            {(match.direct || match.alternate) && <p className="text-xs font-medium">{match.label}</p>}
           </div>
 
           <div className="col-start-2 row-start-1">
             <Button
               variant="ghost"
               size="icon"
-              className="relative z-20 h-8 w-8 shrink-0 -mr-1 text-muted-foreground hover:text-foreground"
+              className="relative z-20 h-12 w-12 shrink-0 -mr-1 text-muted-foreground hover:text-foreground"
               onClick={handleQRClick}
               aria-label={`Show QR code for ${item.name}`}
             >
@@ -91,28 +98,18 @@ const MobileInventoryCard: React.FC<MobileInventoryCardProps> = ({
           </div>
 
           <div className="col-start-1 col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs leading-snug text-muted-foreground">
-            <span className="shrink-0 text-muted-foreground/90">SKU: {item.sku || '—'}</span>
-            {item.location ? (
-              <>
-                <span className="text-muted-foreground/40" aria-hidden>
-                  ·
-                </span>
-                <span className="inline-flex min-w-0 items-center gap-1" title={`Location name: ${item.location}`}>
-                  <MapPin className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden />
-                  <span className="truncate">{item.location}</span>
-                </span>
-              </>
+            <span className="shrink-0 text-muted-foreground">SKU: {item.sku || '—'}</span>
+            {inventoryLocation(item) ? (
+              <span className="inline-flex min-w-0 items-center gap-1" title={`Location name: ${inventoryLocation(item)}`}>
+                <MapPin className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden />
+                <span className="break-words">{inventoryLocation(item)}</span>
+              </span>
             ) : null}
             {groupCount > 0 && (
-              <>
-                <span className="text-muted-foreground/40" aria-hidden>
-                  ·
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <Layers className="h-3 w-3 shrink-0 opacity-80" aria-hidden />
-                  {groupCount} group{groupCount > 1 ? 's' : ''}
-                </span>
-              </>
+              <span className="inline-flex items-center gap-1">
+                <Layers className="h-3 w-3 shrink-0 opacity-80" aria-hidden />
+                {groupCount} group{groupCount > 1 ? 's' : ''}
+              </span>
             )}
           </div>
 
@@ -124,14 +121,25 @@ const MobileInventoryCard: React.FC<MobileInventoryCardProps> = ({
                   getQuantityClassName(item)
                 )}
               >
-                {item.quantity_on_hand}
+                {limited ? item.availableUnits : item.quantity_on_hand}
               </span>
               <span className="pb-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                on hand
+                {limited ? 'available' : 'on hand'}
               </span>
             </div>
+            {!limited && (item.quantity_on_hand <= 0 || (item.isLowStock ?? item.quantity_on_hand <= item.low_stock_threshold)) && (
+              <p className={cn('text-xs font-medium', getQuantityClassName(item))}>
+                {getStockHealthPresentation(item).label}
+              </p>
+            )}
+            {limited && (
+              <p className="text-xs text-muted-foreground">
+                {item.quantity_on_hand} on hand
+                {item.availableUnits === 0 && ' · ' + getStockHealthPresentation(item).label}
+              </p>
+            )}
             <InventoryStockBar
-              quantityOnHand={item.quantity_on_hand}
+              quantityOnHand={item.availableUnits ?? item.quantity_on_hand}
               lowStockThreshold={item.low_stock_threshold}
             />
           </div>
@@ -142,14 +150,14 @@ const MobileInventoryCard: React.FC<MobileInventoryCardProps> = ({
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="relative z-20 h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
+                  className="relative z-20 h-12 w-12 shrink-0 text-muted-foreground hover:text-foreground"
                   aria-label={`More actions for ${item.name}`}
                   onClick={(e) => e.stopPropagation()}
                 >
                   <MoreVertical className="h-4 w-4" aria-hidden />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+              <DropdownMenuContent align="end" className="w-64 max-w-[calc(100vw-1rem)] [&_[role=menuitem]]:min-h-11" onClick={(e) => e.stopPropagation()}>
                 <InventoryItemActionsMenu
                   item={item}
                   canCreate={canCreate}

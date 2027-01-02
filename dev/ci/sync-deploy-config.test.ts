@@ -43,6 +43,31 @@ describe('resolveGithubValue', () => {
 });
 
 describe('collectDesired', () => {
+  it('keeps the browser credential separate from the service credential on both deploy targets', () => {
+    const vars = { SUPABASE_ANON_KEY: 'public-fixture' };
+    const secrets = { SUPABASE_ANON_KEY: 'secret-fixture', SUPABASE_SERVICE_ROLE_KEY: 'private-fixture' };
+    for (const target of ['preview', 'production']) {
+      expect(collectDesired({ vars, secrets, target }).vercel).toEqual({
+        VITE_SUPABASE_ANON_KEY: 'public-fixture',
+      });
+      expect(collectDesired({ vars: {}, secrets, target }).vercel).toEqual({});
+    }
+  });
+
+  it('syncs heartbeat URLs from production secrets only, never into the browser or preview', () => {
+    const secrets = {
+      BETTER_STACK_QUEUE_HEARTBEAT_URL: 'queue-test-only',
+      BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL: 'refresh-test-only',
+    };
+    const vars = { SYNC_PREVIEW_EDGE: 'true', BETTER_STACK_QUEUE_HEARTBEAT_URL: 'public' };
+    const managed = readSecretEnv(secretEnv(secrets));
+    const prod = collectDesired({ vars, secrets: managed, target: 'production' });
+    expect(prod.edge).toEqual(secrets);
+    expect(prod.vercel).toEqual({});
+    expect(collectDesired({ vars, secrets: {}, target: 'production' }).edge).toEqual({});
+    expect(collectDesired({ vars, secrets: managed, target: 'preview' }).edge).toEqual({});
+  });
+
   it('maps public names to VITE_ keys and reports names GitHub does not define', () => {
     const { vercel, skippedVercel, edge } = collectDesired({
       vars: { CLARITY_PROJECT_ID: 'abc', SUPABASE_URL: 'https://x.supabase.co' },
@@ -293,8 +318,11 @@ describe('run', () => {
     const secret = edgeSecrets().TURNSTILE_SECRET_KEY;
     for (const mode of ['check', 'apply']) {
       for (const [value, override] of [
-        [sitekey, {}], ['', {}], ['1x0000000000000000000000000000000AA', {}],
-        [secret, { TURNSTILE_SECRET_KEY: secret }], [secret, { PUBLIC_SITE_URL: 'http://localhost' }],
+        [sitekey, {}], [sitekey.toUpperCase(), {}], [' ' + secret, {}], [secret + ' ', {}],
+        ['', {}], ['1x0000000000000000000000000000000AA', {}],
+        [secret, { TURNSTILE_SECRET_KEY: secret }],
+        [secret, { TURNSTILE_SECRET_KEY: '0x' + 'C'.repeat(33) }],
+        [secret, { PUBLIC_SITE_URL: 'http://localhost' }],
       ] as const) {
         const { calls, fetchImpl } = fakeApi(existingCaptcha);
         await expect(run({
@@ -304,7 +332,9 @@ describe('run', () => {
             ...secretEnv({ ...edgeSecrets(), TURNSTILE_SECRET_KEY: value }),
           },
           fetchImpl,
-        })).rejects.toThrow(/TURNSTILE_SECRET_KEY|PUBLIC_SITE_URL/);
+        })).rejects.toThrow(new Error('PUBLIC_SITE_URL' in override
+          ? `Verify PUBLIC_SITE_URL for ${target}.`
+          : `Set TURNSTILE_SECRET_KEY to the private Turnstile secret in ${target} environment secrets.`));
         expect(calls).toHaveLength(0);
         expect(stdout).not.toHaveBeenCalled();
         expect(stderr).not.toHaveBeenCalled();
@@ -364,6 +394,83 @@ describe('run', () => {
       body: { name: 'equipqr', deploymentId: 'dpl_new' },
     });
   });
+
+  it.each([
+    ['missing', '', '', 1],
+    ['one missing', 'first', '', 1],
+    ['duplicated', 'first', 'first', 1],
+    ['malformed', 'first', 'not/valid', 1],
+    ['distinct', 'first', 'second', 0],
+  ] as const)('checks %s heartbeat destinations without printing or calling them', async (_label, first, second, expected) => {
+    const url = (id: string) => id ? `https://incidents.betterstack.com/api/v1/heartbeat/test-${id}` : '';
+    const keys = {
+      BETTER_STACK_QUEUE_HEARTBEAT_URL: url(first),
+      BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL: url(second),
+    };
+    const secrets = { ...edgeSecrets(), ...keys };
+    const remote = Object.entries(secrets).filter(([, value]) => value).map(([name, value]) => ({
+      name, value: sha256Hex(value),
+    }));
+    const { calls, fetchImpl } = fakeApi({
+      ...existingCaptcha,
+      'GET /v1/projects/ref123/secrets': () => remote,
+    });
+    const code = await run({
+      env: {
+        SYNC_TARGET: 'production', SYNC_MODE: 'check', VERCEL_TOKEN: 't', SUPABASE_ACCESS_TOKEN: 's',
+        SYNC_VARS_JSON: syncVars({ SUPABASE_PROJECT_REF: 'ref123' }),
+        ...secretEnv(secrets),
+      },
+      fetchImpl,
+    });
+    expect(code).toBe(expected);
+    expect(calls.every(c => c.method === 'GET' && !c.path.includes('heartbeat'))).toBe(true);
+    const output = [...stdout.mock.calls, ...stderr.mock.calls].flat().join('');
+    expect(output).not.toContain('incidents.betterstack.com');
+    if (expected) expect(output).toContain('BETTER_STACK_');
+  });
+
+  it.each(['extra', 'unreadable', 'bad-name'] as const)(
+    'checks the preview inventory with a read-only request (%s)', async scenario => {
+      const ref = 'uzvtxxvgjzstndbyrwxg';
+      const secrets = { ...edgeSecrets(), PUBLIC_SITE_URL: 'https://preview.equipqr.app' };
+      const remote = Object.entries(secrets).map(([name, value]) => ({ name, value: sha256Hex(value) }));
+      const functions = `/v1/projects/${ref}/functions`;
+      const { calls, fetchImpl } = fakeApi({
+        ...existingCaptcha,
+        [`GET /v1/projects/${ref}/secrets`]: () => remote,
+        [`GET ${functions}`]: () => {
+          if (scenario === 'unreadable') throw new Error('private-error-detail');
+          return [
+            { slug: scenario === 'extra' ? 'retired-example' : 'bad\n::warning::example', status: 'ACTIVE' },
+            { slug: 'stopped-example', status: 'REMOVED' },
+            { slug: 'queue-worker', status: 'ACTIVE', id: 'private-metadata' },
+          ];
+        },
+      });
+      const code = await run({
+        env: {
+          SYNC_TARGET: 'preview', SYNC_MODE: 'check', VERCEL_TOKEN: 't', SUPABASE_ACCESS_TOKEN: 's',
+          SYNC_VARS_JSON: syncVars({ SUPABASE_PROJECT_REF: ref, SYNC_PREVIEW_EDGE: 'true' }),
+          ...secretEnv(secrets),
+        },
+        fetchImpl,
+      });
+      expect(code).toBe(0);
+      expect(calls.filter(call => call.path.endsWith('/functions'))).toEqual([{ method: 'GET', path: functions }]);
+      expect(calls.every(call => call.method === 'GET')).toBe(true);
+      const output = stderr.mock.calls.flat().join('');
+      expect(output).toContain('::warning title=Preview Edge Functions::');
+      expect(output).not.toMatch(/stopped-example|queue-worker|private-metadata|private-error-detail|::warning::example/);
+      if (scenario === 'extra') {
+        expect(output).toContain('1 active without a source entry point');
+        expect(output).toContain('retired-example');
+        expect(output).toContain('source entries without an active deployment');
+      } else {
+        expect(output).toContain('Could not compare');
+      }
+    },
+  );
 
   it('production fails before any write when a required secret is missing', async () => {
     const secrets = edgeSecrets();
@@ -529,6 +636,8 @@ describe('run', () => {
       fetchImpl,
     });
     expect(code).toBe(0);
+    expect(stderr.mock.calls.flat().join('')).toContain('::warning title=Production monitoring::');
+    expect(calls.some(call => call.path.endsWith('/functions'))).toBe(false);
     // Only the variable reaches Vercel; GOOGLE_WORKSPACE_CLIENT_ID is a secret here.
     const vercelWrites = calls.filter((c) => c.method === 'POST' && c.path === `/v10/projects/${project}/env`);
     expect(vercelWrites).toEqual([
@@ -562,7 +671,11 @@ describe('run', () => {
     createdId?: string;
     includeMissing?: boolean;
   } = {}) {
-    const secrets = edgeSecrets();
+    const secrets: Record<string, string> = {
+      ...edgeSecrets(),
+      BETTER_STACK_QUEUE_HEARTBEAT_URL: 'https://incidents.betterstack.com/api/v1/heartbeat/test-queue',
+      BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL: 'https://incidents.betterstack.com/api/v1/heartbeat/test-refresh',
+    };
     const remote = Object.entries(secrets).map(([name, value]) => ({ name, value: sha256Hex(value) }));
     const vars = {
       SUPABASE_PROJECT_REF: 'ref123',

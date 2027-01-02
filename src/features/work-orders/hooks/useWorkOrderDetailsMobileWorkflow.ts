@@ -9,7 +9,7 @@ import type { useWorkTimer } from '@/features/work-orders/hooks/useWorkTimer';
 type WorkTimer = ReturnType<typeof useWorkTimer>;
 
 type UseWorkOrderDetailsMobileWorkflowParams = {
-  workOrder: Pick<WorkOrder, 'id' | 'status' | 'updated_at'> | null | undefined;
+  workOrder: Pick<WorkOrder, 'id' | 'status' | 'updated_at' | 'assignee_id'> | null | undefined;
   organizationId?: string;
   workTimer: WorkTimer;
 };
@@ -107,6 +107,8 @@ export function useWorkOrderDetailsMobileWorkflow({
         workOrderId: workOrder.id,
         organizationId,
         assigneeId,
+        expectedAssigneeId: workOrder.assignee_id,
+        serverUpdatedAt: workOrder.updated_at ?? undefined,
       });
       setShowFieldAcceptDialog(false);
     },
@@ -116,7 +118,6 @@ export function useWorkOrderDetailsMobileWorkflow({
   const completeMobileWorkOrder = useCallback(() => {
     if (!workOrder) return;
     action.current++;
-    const hoursWorked = Math.round((workTimer.elapsedSeconds / 3600) * 100) / 100;
     mobileStatusMutation.mutate(
       {
         workOrderId: workOrder.id,
@@ -125,15 +126,11 @@ export function useWorkOrderDetailsMobileWorkflow({
       },
       {
         onSuccess: () => {
-          workTimer.stopAndGetHours();
           setShowMobileCompleteDialog(false);
-          if (hoursWorked > 0) {
-            toast.success(`Timer stopped: ${hoursWorked.toFixed(2)} hours worked`);
-          }
         },
       },
     );
-  }, [mobileStatusMutation, workOrder, workTimer]);
+  }, [mobileStatusMutation, workOrder]);
 
   return {
     showMobileActionSheet,

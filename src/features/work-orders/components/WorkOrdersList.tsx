@@ -3,21 +3,19 @@ import { useNavigate } from 'react-router-dom';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
 import WorkOrderCard from './WorkOrderCard';
+import { WorkOrderQueue } from './WorkOrderQueue';
 import { WorkOrdersEmptyState } from './WorkOrdersEmptyState';
 import type { WorkOrder } from '@/features/work-orders/types/workOrder';
 import type { QuickFilterPreset } from '@/features/work-orders/hooks/useWorkOrderFilters';
 
 interface WorkOrdersListProps {
   workOrders: WorkOrder[];
-  onAcceptClick: (workOrder: WorkOrder) => void;
-  onStatusUpdate: (workOrderId: string, newStatus: string) => void;
-  isUpdating: boolean;
-  isAccepting: boolean;
+  showCards?: boolean;
   hasActiveFilters: boolean;
+  searchOnly?: boolean;
   activePresets: Set<QuickFilterPreset>;
-  onCreateClick: () => void;
-  onAssignClick?: () => void;
-  onReopenClick?: () => void;
+  onClearFilters?: () => void;
+  canCreate?: boolean;
   onShowQR?: (workOrder: WorkOrder) => void;
   canDelete?: boolean;
   onDeleteClick?: (workOrder: WorkOrder) => void;
@@ -25,15 +23,12 @@ interface WorkOrdersListProps {
 
 export const WorkOrdersList: React.FC<WorkOrdersListProps> = ({
   workOrders,
-  onAcceptClick,
-  onStatusUpdate,
-  isUpdating,
-  isAccepting,
+  showCards = false,
   hasActiveFilters,
+  searchOnly,
   activePresets,
-  onCreateClick,
-  onAssignClick,
-  onReopenClick,
+  onClearFilters,
+  canCreate,
   onShowQR,
   canDelete = false,
   onDeleteClick,
@@ -49,8 +44,21 @@ export const WorkOrdersList: React.FC<WorkOrdersListProps> = ({
     return (
       <WorkOrdersEmptyState 
         hasActiveFilters={hasActiveFilters}
+        searchOnly={searchOnly}
         activePresets={activePresets}
-        onCreateClick={onCreateClick}
+        onClearFilters={onClearFilters}
+        canCreate={canCreate}
+      />
+    );
+  }
+
+  if (!isMobile && !showCards) {
+    return (
+      <WorkOrderQueue
+        workOrders={workOrders}
+        onNavigate={handleNavigate}
+        canDelete={canDelete}
+        onDeleteClick={onDeleteClick}
       />
     );
   }
@@ -72,12 +80,6 @@ export const WorkOrdersList: React.FC<WorkOrdersListProps> = ({
             workOrder={order}
             variant={isMobile ? 'mobile' : 'desktop'}
             onNavigate={handleNavigate}
-            onAcceptClick={onAcceptClick}
-            onStatusUpdate={onStatusUpdate}
-            isUpdating={isUpdating}
-            isAccepting={isAccepting}
-            onAssignClick={onAssignClick}
-            onReopenClick={onReopenClick}
             onShowQR={isMobile ? onShowQR : undefined}
             canDelete={canDelete}
             onDeleteClick={onDeleteClick}
@@ -88,4 +90,3 @@ export const WorkOrdersList: React.FC<WorkOrdersListProps> = ({
     </div>
   );
 };
-

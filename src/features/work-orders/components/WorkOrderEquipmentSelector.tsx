@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Forklift, Clock, Edit, Plus, Search, ChevronDown } from 'lucide-react';
+import { Forklift, Clock, Edit, Plus, Search, ChevronDown, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
@@ -82,8 +82,7 @@ const EquipmentOptionDetails: React.FC<{ equipment: EquipmentSelectorItem }> = (
 
 const WorkingHoursSection: React.FC<{
   equipmentId: string;
-  setValue: <K extends keyof WorkOrderFormData>(field: K, value: WorkOrderFormData[K]) => void;
-}> = ({ equipmentId, setValue }) => {
+}> = ({ equipmentId }) => {
   const [isUpdating, setIsUpdating] = useState(false);
   const [newHours, setNewHours] = useState('');
 
@@ -97,8 +96,8 @@ const WorkingHoursSection: React.FC<{
 
   const handleSave = () => {
     const hoursValue = parseFloat(newHours);
-    if (!isNaN(hoursValue) && hoursValue >= 0) {
-      setValue('equipmentWorkingHours', hoursValue);
+    if (Number.isFinite(hoursValue) && hoursValue >= 0) {
+      // This control saves immediately. Do not write the reading a second time on submit.
       updateWorkingHours.mutate({
         equipmentId,
         newHours: hoursValue,
@@ -122,6 +121,7 @@ const WorkingHoursSection: React.FC<{
         </div>
         {!isUpdating && (
           <Button
+            type="button"
             variant="ghost"
             size="sm"
             onClick={handleUpdateClick}
@@ -148,17 +148,17 @@ const WorkingHoursSection: React.FC<{
           />
           <HoursQuickDeltas value={newHours} currentHours={currentHours} onChange={setNewHours} />
           <div className="flex gap-2">
-            <Button size="sm" onClick={handleSave} disabled={updateWorkingHours.isPending}>
+            <Button type="button" size="sm" onClick={handleSave} disabled={updateWorkingHours.isPending}>
               Save
             </Button>
-            <Button size="sm" variant="outline" onClick={handleCancel}>
+            <Button type="button" size="sm" variant="outline" onClick={handleCancel}>
               Cancel
             </Button>
           </div>
         </div>
       ) : (
         <div className="mt-1 text-sm text-muted-foreground">
-          Current: {currentHours ? `${currentHours} hours` : '—'}
+          Current: {currentHours != null ? `${currentHours} hours` : '—'}
         </div>
       )}
     </div>
@@ -181,6 +181,7 @@ export const WorkOrderEquipmentSelector: React.FC<WorkOrderEquipmentSelectorProp
 }) => {
   const [mode, setMode] = useState<EquipmentMode>('select');
   const [equipmentSearchOpen, setEquipmentSearchOpen] = useState(false);
+  const searchInput = React.useRef<HTMLInputElement>(null);
   const [equipmentSearchQuery, setEquipmentSearchQuery] = useState('');
   const selectedEquipment = allEquipment.find((equipment) => equipment.id === values.equipmentId);
 
@@ -190,6 +191,7 @@ export const WorkOrderEquipmentSelector: React.FC<WorkOrderEquipmentSelectorProp
   );
 
   const handleEquipmentCreated = (equipmentId: string) => {
+    if (equipmentId !== values.equipmentId) setValue('equipmentWorkingHours', undefined);
     setValue('equipmentId', equipmentId);
     setMode('select');
     onEquipmentCreated?.(equipmentId);
@@ -203,6 +205,7 @@ export const WorkOrderEquipmentSelector: React.FC<WorkOrderEquipmentSelectorProp
   };
 
   const handleSearchSelect = (equipmentId: string) => {
+    if (equipmentId !== values.equipmentId) setValue('equipmentWorkingHours', undefined);
     setValue('equipmentId', equipmentId);
     handleSearchDialogOpenChange(false);
   };
@@ -234,7 +237,7 @@ export const WorkOrderEquipmentSelector: React.FC<WorkOrderEquipmentSelectorProp
             {equipment.team?.name || 'No team'} • {locationDisplay}
           </div>
         </div>
-        {!hideWorkingHours && <WorkingHoursSection equipmentId={equipment.id} setValue={setValue} />}
+        {!hideWorkingHours && <WorkingHoursSection key={equipment.id} equipmentId={equipment.id} />}
       </div>
     );
   }
@@ -260,7 +263,7 @@ export const WorkOrderEquipmentSelector: React.FC<WorkOrderEquipmentSelectorProp
             type="button"
             variant="outline"
             aria-haspopup="dialog"
-            aria-label={selectedEquipment ? `Equipment: ${selectedEquipment.name}. Change` : 'Select equipment'}
+            aria-label={selectedEquipment ? `Equipment: ${formatEquipmentTriggerLabel(selectedEquipment)}. Change` : 'Select equipment'}
             onClick={() => setEquipmentSearchOpen(true)}
             className={cn(
               'h-auto min-h-11 w-full justify-start gap-2 px-3 text-left font-normal',
@@ -268,14 +271,21 @@ export const WorkOrderEquipmentSelector: React.FC<WorkOrderEquipmentSelectorProp
             )}
           >
             <Search className="h-4 w-4 shrink-0 opacity-60" aria-hidden />
-            <span className="min-w-0 flex-1 truncate">
-              {selectedEquipment ? formatEquipmentTriggerLabel(selectedEquipment) : 'Select equipment'}
+            <span className="min-w-0 flex-1 whitespace-normal wrap-anywhere">
+              {selectedEquipment ? (
+                <>
+                  <span className="block">{selectedEquipment.name}</span>
+                  {selectedEquipment.serial_number && (
+                    <span className="block font-mono text-xs text-muted-foreground">S/N {selectedEquipment.serial_number}</span>
+                  )}
+                </>
+              ) : 'Select equipment'}
             </span>
             <ChevronDown className="h-4 w-4 shrink-0 opacity-50" aria-hidden />
           </Button>
 
           <Dialog open={equipmentSearchOpen} onOpenChange={handleSearchDialogOpenChange} modal>
-            <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+            <DialogContent nested className="overflow-y-auto max-sm:flex max-sm:h-dvh max-sm:max-h-dvh max-sm:flex-col max-sm:px-4 sm:max-w-lg">
               <DialogHeader>
                 <DialogTitle>Choose equipment</DialogTitle>
                 <DialogDescription className="sr-only">
@@ -286,15 +296,26 @@ export const WorkOrderEquipmentSelector: React.FC<WorkOrderEquipmentSelectorProp
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
                 <Input
+                  ref={searchInput}
                   placeholder="Search equipment..."
                   value={equipmentSearchQuery}
                   onChange={(event) => setEquipmentSearchQuery(event.target.value)}
-                  className="pl-9"
+                  className="pl-9 pr-12"
                   aria-label="Search equipment"
                 />
+                {equipmentSearchQuery && (
+                  <Button type="button" variant="ghost" size="icon" aria-label="Clear equipment search"
+                    className="absolute right-0 top-1/2 size-11 -translate-y-1/2"
+                    onClick={() => {
+                      setEquipmentSearchQuery('');
+                      searchInput.current?.focus();
+                    }}>
+                    <X className="size-4" aria-hidden />
+                  </Button>
+                )}
               </div>
 
-              <div className="max-h-96 space-y-1 overflow-y-auto overscroll-contain rounded-md border p-2">
+              <div className="min-h-32 flex-1 space-y-1 overflow-y-auto overscroll-contain rounded-md border p-2 sm:max-h-96">
                 {filteredSearchEquipment.length === 0 ? (
                   <p className="py-8 text-center text-sm text-muted-foreground">
                     {allEquipment.length === 0
@@ -343,7 +364,7 @@ export const WorkOrderEquipmentSelector: React.FC<WorkOrderEquipmentSelectorProp
             <p className="text-sm text-destructive">{errors.equipmentId}</p>
           )}
           {values.equipmentId && !hideWorkingHours && (
-            <WorkingHoursSection equipmentId={values.equipmentId} setValue={setValue} />
+            <WorkingHoursSection key={values.equipmentId} equipmentId={values.equipmentId} />
           )}
         </div>
       )}

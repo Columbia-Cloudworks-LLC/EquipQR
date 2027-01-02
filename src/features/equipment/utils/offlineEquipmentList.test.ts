@@ -7,6 +7,10 @@ const row = (overrides: Partial<EquipmentListRow> & { id: string; name: string }
   manufacturer: 'CAT',
   model: '320',
   serial_number: 'SN-1',
+  service_released_at: null,
+  ownership_type: null,
+  asset_classification: null,
+  equipment_kind: null,
   status: 'active',
   team_id: 'team-a',
   location: 'Dallas, TX',
@@ -31,6 +35,20 @@ const names = (result: EquipmentListRow[]) => result.map((item) => item.name);
 const byName = { field: 'name', direction: 'asc' } as const;
 
 describe('filterEquipmentListOffline', () => {
+  it('keeps released machines out of the tracked and inactive fleets', () => {
+    const archived = row({ id: 'sold', name: 'Sold', status: 'inactive', service_released_at: '2026-12-01T10:00:00Z' });
+    const all = [...rows, archived];
+    for (const status of [undefined, 'out_of_service', 'inactive'] as const) {
+      expect(names(filterEquipmentListOffline(all, { status }, byName))).not.toContain('Sold');
+    }
+    expect(filterEquipmentListOffline(all, { status: 'archived' }, byName)).toEqual([archived]);
+  });
+
+  it('finds existing asset IDs offline without dropping leading zeros', () => {
+    const machine = row({ id: 'asset', name: 'Loader', custom_attributes: { unit_number: 'A-0014' } });
+    expect(filterEquipmentListOffline([...rows, machine], { search: 'a-0014' }, byName)).toEqual([machine]);
+  });
+
   it('returns everything, sorted, with no filters', () => {
     expect(names(filterEquipmentListOffline(rows, {}, byName))).toEqual(['Bobcat S650', 'CAT 320 Excavator', 'Genie Lift']);
   });

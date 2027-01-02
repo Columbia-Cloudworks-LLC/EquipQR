@@ -5,7 +5,8 @@
  */
 
 import { useMemo } from 'react';
-import type { EquipmentListRow } from '@/features/equipment/services/EquipmentService';
+import { filterEquipmentListOffline } from '@/features/equipment/utils/offlineEquipmentList';
+import type { EquipmentListFilters, EquipmentListRow } from '@/features/equipment/services/EquipmentService';
 import { useQueuedItems, useQueuedTeamLookup } from '@/features/offline-queue/hooks/useQueuedLookups';
 import {
   applyQueuedEquipmentUpdates,
@@ -33,6 +34,9 @@ export interface MergedEquipment extends EquipmentListRow {
 
 export function useOfflineMergedEquipment(
   serverEquipment: EquipmentListRow[],
+  organizationId?: string,
+  filters?: EquipmentListFilters,
+  page = 1,
 ): MergedEquipment[] {
   const queuedItems = useQueuedItems();
   const teamFor = useQueuedTeamLookup();
@@ -42,11 +46,14 @@ export function useOfflineMergedEquipment(
 
     // Edits still waiting to sync (team, PM template, details) show on the rows they belong to.
     const server = serverEquipment.map((row) => applyQueuedEquipmentUpdates(row, queuedItems, teamFor));
+    if (page !== 1 || filters?.status === 'archived') return server;
     const offlineEquipment: MergedEquipment[] = queuedItems
+      .filter(item => !organizationId || item.organizationId === organizationId)
       .filter(isQueuedEquipmentCreate)
       .map((item) => applyQueuedEquipmentUpdates(buildQueuedEquipmentRecord(item, teamFor), queuedItems, teamFor));
 
-    // Offline items first, then server data
-    return offlineEquipment.length > 0 ? [...offlineEquipment, ...server] : server;
-  }, [serverEquipment, queuedItems, teamFor]);
+    // Pending additions are pinned above the first page and counted separately.
+    const visible = filters ? filterEquipmentListOffline(offlineEquipment, filters, { field: 'name', direction: 'asc' }) : offlineEquipment;
+    return visible.length > 0 ? [...visible, ...server] : server;
+  }, [serverEquipment, queuedItems, teamFor, organizationId, filters, page]);
 }

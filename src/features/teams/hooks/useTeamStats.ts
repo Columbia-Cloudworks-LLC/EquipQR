@@ -37,6 +37,9 @@ export interface UseTeamStatsResult {
   
   // Error states
   hasError: boolean;
+  recentEquipmentFailed: boolean;
+  recentWorkOrdersFailed: boolean;
+  retryFailed: () => void;
 }
 
 // ============================================
@@ -123,5 +126,12 @@ export function useTeamStats(
     
     // Error states
     hasError: results.some(r => r.isError),
+    recentEquipmentFailed: recentEquipmentQuery.isError,
+    recentWorkOrdersFailed: recentWorkOrdersQuery.isError,
+    retryFailed: () => {
+      for (const query of results) {
+        if (query.isError && !query.isFetching) void query.refetch();
+      }
+    },
   };
 }

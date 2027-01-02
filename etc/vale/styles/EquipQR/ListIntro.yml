@@ -1,0 +1,76 @@
+extends: script
+message: "Introduce the list or table with a complete sentence that ends in a colon."
+level: error
+scope: raw
+script: |
+  text := import("text")
+  matches := []
+
+  is_list := func(line) {
+    return text.re_match(`^\s*(?:[-*+]|\d+[.)])\s+\S`, line)
+  }
+  is_table := func(line) {
+    return text.re_match(`^\s*\|.*\|\s*$`, line)
+  }
+  is_fence := func(line) {
+    return text.re_match("^\\s*(?:```|~~~)", line)
+  }
+
+  lines := text.split(scope, "\n")
+  offset := 0
+  in_fence := false
+  in_front := false
+  in_comment := false
+  prev := ""        // previous non-blank line outside code
+  prev_kind := ""   // "list", "table", "text", "code", or ""
+  idx := 0
+
+  for line in lines {
+    trimmed := text.trim_space(line)
+    length := len(line) + 1
+
+    if idx == 0 && trimmed == "---" {
+      in_front = true
+    } else if in_front {
+      if trimmed == "---" { in_front = false }
+    } else if is_fence(line) {
+      in_fence = !in_fence
+      prev_kind = "code"
+      prev = "```"
+    } else if in_fence {
+      // skip code
+    } else if in_comment {
+      if text.contains(line, "-->") { in_comment = false }
+    } else if text.has_prefix(trimmed, "<!--") && !text.contains(line, "-->") {
+      in_comment = true
+    } else if trimmed == "" {
+      // blank lines do not reset context
+    } else {
+      kind := "text"
+      if is_list(line) {
+        kind = "list"
+      } else if prev_kind == "list" && text.re_match(`^\s{2,}\S`, line) {
+        kind = "list"   // indented content continues the list item
+      } else if is_table(line) {
+        kind = "table"
+      }
+
+      // A numbered item above 1 continues a sequence that a code block or image interrupted.
+      continues := text.re_match(`^\s*(?:[2-9]|\d{2,})[.)]\s`, line)
+
+      if (kind == "list" || kind == "table") && prev_kind != kind && !continues {
+        nested := kind == "table" && prev_kind == "list"
+        intro := text.trim_space(prev)
+        // strip trailing emphasis markers before checking for the colon
+        intro = text.trim_right(intro, "*_ ")
+        if !nested && !text.has_suffix(intro, ":") {
+          matches = append(matches, {begin: offset, end: offset + len(line)})
+        }
+      }
+      prev = line
+      prev_kind = kind
+    }
+
+    offset += length
+    idx += 1
+  }
