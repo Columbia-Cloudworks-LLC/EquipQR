@@ -58,12 +58,15 @@ export async function runBatch(org: string, job: string, actions: Operation[], a
   if (atomic && failures.length) throw Error(failures.join(', '));
   return failures;
 }
+export class ManifestRejected extends Error {}
+
 export async function command(org: string, job: string, action: string, params: Payload | Batch = {}) {
   const { data, error } = await supabase.rpc('receive_inventory', {
     p_org: org,
     p_action: action,
     p_params: { job: job || null, request: crypto.randomUUID(), ...params },
   });
+  if (action === 'manifest' && error?.code === 'P0001') throw new ManifestRejected(error.message);
   if (error) throw Error(error.message);
   return data;
 }
