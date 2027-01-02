@@ -11,10 +11,6 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
-### Fixed
-
-- **Offline repairs** — Edit a part after using it on a job, and change the checklist on a new work order before reconnecting.
-
 ## [3.43.0] - 2027-01-02
 
 ### Added
@@ -78,6 +74,7 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Fixed
 
+- **Offline repairs** — Edit a part after using it on a job, and change the checklist on a new work order before reconnecting.
 - **Offline parts and equipment** — Keep edits to a newly created part or machine when sync is interrupted and the app reopens.
 - **Offline status changes** — Accept a job and start work offline without a false conflict if your connection drops during sync.
 - **Offline checklists** — See checklist changes right away and finish a work order after removing an unfinished inspection, even without a connection.
