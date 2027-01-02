@@ -204,6 +204,8 @@ export interface OfflineQueueStatusItem extends OfflineQueueItemBase {
   payload: {
     workOrderId: string;
     newStatus: WorkOrderStatus;
+    requestId?: string;
+    occurredAt?: number;
     /**
      * Assignee to set with the status ("Assign & Start"). `undefined` leaves
      * the assignee unchanged; `null` unassigns.
@@ -657,7 +659,7 @@ function compactQueueItem(item: OfflineQueueItem, state: OfflineQueueCompactionS
       else compactWorkOrderUpdate(state.updateMap, item);
       break;
     case 'work_order_status':
-      if (item.payload.acceptance) state.compacted.push(item);
+      if (item.payload.acceptance || item.payload.requestId || item.interruptedWrite) state.compacted.push(item);
       else compactWorkOrderStatus(state, item);
       break;
     case 'equipment_update':

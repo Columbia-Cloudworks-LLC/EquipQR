@@ -48,7 +48,7 @@ export function applyQueuedWorkOrderChanges<T extends WorkOrder>(
 
     if (item.type === 'work_order_status' && item.payload.workOrderId === workOrder.id) {
       const fields = buildWorkOrderStatusUpdatePayload(item.payload.newStatus, item.payload.assigneeId, {
-        queuedAt: item.timestamp, acceptingRequest: !!item.payload.acceptance,
+        queuedAt: item.payload.occurredAt ?? item.timestamp, acceptingRequest: !!item.payload.acceptance,
       });
       delete fields.updated_at;
       next = { ...next, ...fields };

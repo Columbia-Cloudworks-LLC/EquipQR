@@ -43,7 +43,8 @@ const operations = {
     title: order.title, equipmentId: id, description: order.description, priority: order.priority.optional(),
     estimatedHours: order.estimatedHours, equipmentWorkingHours: order.equipmentWorkingHours,
   }),
-  work_order_status: z.object({ workOrderId: id, newStatus: z.enum([
+  work_order_status: z.object({ workOrderId: id, requestId: id.optional(),
+    occurredAt: z.number().int().min(0).max(8640000000000000).optional(), newStatus: z.enum([
     'submitted', 'accepted', 'assigned', 'in_progress', 'on_hold', 'completed', 'cancelled',
   ]), assigneeId: id.nullish(), acceptance: z.object({ expectedAssigneeId: id.nullable() }).optional() }),
   work_order_update: z.object({ workOrderId: id, data: z.strictObject({

@@ -6250,6 +6250,41 @@ COMMENT ON FUNCTION "public"."cancel_ownership_transfer"("p_transfer_id" "uuid")
 
 
 
+CREATE OR REPLACE FUNCTION "public"."change_order_status_once"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  job uuid := (p_body->>'job')::uuid;
+  expected timestamptz := (p_body->>'version')::timestamptz;
+  patch jsonb := p_body->'patch';
+  receipt jsonb;
+begin
+  if maintenance.previous(p_org,'order-status',p_key,p_body) is not null then
+    select revisions into strict receipt from maintenance.completed_operations
+      where actor=auth.uid() and org=p_org and kind='order-status' and request_id=p_key;
+    return receipt;
+  end if;
+  if expected is null or patch->>'status' is null then return null; end if;
+  update public.work_orders w set
+    status=(patch->>'status')::public.work_order_status,
+    assignee_id=case when patch ? 'assignee_id' then (patch->>'assignee_id')::uuid else w.assignee_id end,
+    acceptance_date=case when patch ? 'acceptance_date' then (patch->>'acceptance_date')::timestamptz else w.acceptance_date end,
+    completed_date=case when patch ? 'completed_date' then (patch->>'completed_date')::timestamptz else w.completed_date end
+    where w.organization_id=p_org and w.id=job and w.updated_at=expected
+      and (not (p_body ? 'acceptance') or (w.status='submitted'
+        and w.assignee_id is not distinct from (p_body#>>'{acceptance,expectedAssigneeId}')::uuid))
+    returning jsonb_build_object('id',w.id,'status',w.status,'updated_at',w.updated_at) into receipt;
+  if not found then return null; end if;
+  insert into maintenance.completed_operations(actor,org,kind,request_id,fingerprint,result,revisions)
+    values(auth.uid(),p_org,'order-status',p_key,md5(p_body::text),job,receipt);
+  return receipt;
+end $$;
+
+
+ALTER FUNCTION "public"."change_order_status_once"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."check_admin_bypass_fixed"("user_uuid" "uuid", "org_id" "uuid") RETURNS boolean
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -41529,6 +41564,12 @@ GRANT ALL ON FUNCTION "public"."can_user_manage_quickbooks"("p_user_id" "uuid", 
 REVOKE ALL ON FUNCTION "public"."cancel_ownership_transfer"("p_transfer_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."cancel_ownership_transfer"("p_transfer_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."cancel_ownership_transfer"("p_transfer_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."change_order_status_once"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."change_order_status_once"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") TO "service_role";
+GRANT ALL ON FUNCTION "public"."change_order_status_once"("p_org" "uuid", "p_key" "uuid", "p_body" "jsonb") TO "authenticated";
 
 
 

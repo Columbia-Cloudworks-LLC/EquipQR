@@ -8,6 +8,26 @@ import type { UpdateWorkOrderData } from '@/features/work-orders/hooks/useWorkOr
 import { logger } from '@/utils/logger';
 import type { WorkOrderServerSnapshot, InspectionChange } from './offlineQueueService';
 
+/** The event timestamp is fixed on the device. The server owns the revision. */
+export async function writeOrderStatus(
+  org: string, job: string, version: string, key: string,
+  fields: WorkOrderTableUpdate, acceptance?: { expectedAssigneeId: string | null },
+) {
+  const patch = { ...fields };
+  delete patch.updated_at;
+  const { data: saved, error } = await supabase.rpc('change_order_status_once', {
+    p_org: org, p_key: key, p_body: { job, version, patch, ...(acceptance ? { acceptance } : {}) },
+  });
+  if (error?.code === 'P0001') throw new SyncConflictError(error.message);
+  if (error) throw error;
+  if (saved === null) return null;
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved) ||
+      saved.id !== job || typeof saved.updated_at !== 'string') {
+    throw new Error('Missing work order status receipt.');
+  }
+  return { id: job, status: fields.status, updated_at: saved.updated_at };
+}
+
 export async function editOrderInspection(org: string, job: string, data: UpdateWorkOrderData,
   version: string | undefined, pm: InspectionChange, key: string) {
   if (!version) throw new SyncConflictError('Review the latest work order before editing its inspection.');

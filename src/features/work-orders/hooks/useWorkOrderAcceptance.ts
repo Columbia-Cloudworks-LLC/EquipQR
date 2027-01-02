@@ -56,6 +56,12 @@ export const useWorkOrderAcceptance = () => {
 
       const solo = currentOrganization?.id === organizationId &&
         isSingleUserShop({ ...currentOrganization, memberCount: organization.member_count });
+      if (serverUpdatedAt) {
+        const result = await service.updateStatus(workOrderId, solo ? 'in_progress' : assigneeId ? 'assigned' : 'accepted',
+          serverUpdatedAt, solo ? user.id : assigneeId, { expectedAssigneeId: expectedAssigneeId ?? null });
+        if (result.queuedOffline) offlineCtx?.refresh();
+        return result.data;
+      }
       const updateData: Database['public']['Tables']['work_orders']['Update'] = {
         status: solo ? 'in_progress' : assigneeId ? 'assigned' : 'accepted',
         acceptance_date: new Date().toISOString(),
@@ -70,7 +76,6 @@ export const useWorkOrderAcceptance = () => {
       update = expectedAssigneeId
         ? update.eq('assignee_id', expectedAssigneeId)
         : update.is('assignee_id', null);
-      if (serverUpdatedAt) update = update.eq('updated_at', serverUpdatedAt);
       const { data, error } = await update.select('id, status').maybeSingle();
       if (error) throw error;
       if (!data) throw new Error('Work order already changed');

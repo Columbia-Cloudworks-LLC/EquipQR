@@ -381,6 +381,24 @@ describe('OfflineAwareWorkOrderService', () => {
       );
     });
 
+    it('keeps the exact operation and time if the online acceptance reply is lost', async () => {
+      Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
+      const svc = new OfflineAwareWorkOrderService(ORG_ID, USER_ID);
+      detailRpc.mockResolvedValueOnce({ error: { message: 'TypeError: Failed to fetch' } });
+      const result = await svc.updateStatus('wo-1', 'assigned', 'v1', USER_ID, { expectedAssigneeId: null });
+      expect(result.queuedOffline).toBe(true);
+      const [entry] = queueReader.getAll();
+      if (entry.type !== 'work_order_status' || !entry.payload.occurredAt) throw new Error('Missing status event');
+      expect(entry.payload.requestId).toEqual(expect.any(String));
+      expect(detailRpc).toHaveBeenCalledWith('change_order_status_once', {
+        p_org: ORG_ID, p_key: entry.payload.requestId, p_body: {
+          job: 'wo-1', version: 'v1', acceptance: { expectedAssigneeId: null },
+          patch: { status: 'assigned', assignee_id: USER_ID,
+            acceptance_date: new Date(entry.payload.occurredAt).toISOString(), completed_date: null },
+        },
+      });
+    });
+
     it('queues the assignee with the status when offline', async () => {
       Object.defineProperty(navigator, 'onLine', { value: false, configurable: true, writable: true });
 
@@ -390,6 +408,8 @@ describe('OfflineAwareWorkOrderService', () => {
       const [item] = queueReader.getAll();
       expect(item.type).toBe('work_order_status');
       expect(item.payload).toEqual({
+        requestId: expect.any(String),
+        occurredAt: expect.any(Number),
         workOrderId: 'wo-1',
         newStatus: 'in_progress',
         serverUpdatedAt: '2026-01-01T00:00:00.000Z',
