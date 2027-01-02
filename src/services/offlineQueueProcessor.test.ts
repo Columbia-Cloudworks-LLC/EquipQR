@@ -955,15 +955,35 @@ describe('OfflineQueueProcessor', () => {
     });
     localStorage.setItem(STORAGE_KEY, JSON.stringify([item]));
 
-    mockEquipmentCreate.mockResolvedValueOnce({ success: true, data: { id: 'eq-dup-1' } });
+    mockEquipmentCreate.mockResolvedValueOnce({ success: true, data: { id: 'eq-dup-1', updated_at: 'v1' } });
     const markSynced = vi.spyOn(queueService, 'updateSyncedEquipmentId');
     const result = await processor.processAll();
 
     expect(result.succeeded).toBe(1);
     expect(mockEquipmentCreate).toHaveBeenCalledTimes(1);
     expect(markSynced).toHaveBeenCalledTimes(1);
-    expect(markSynced).toHaveBeenCalledWith(itemId, 'eq-dup-1');
+    expect(markSynced).toHaveBeenCalledWith(itemId, 'eq-dup-1', 'v1');
     expect(queueService.getCount()).toBe(0);
+  });
+
+  it('recovers the equipment id and original revision if storing the remap fails', async () => {
+    const scope = { userId: USER_ID, organizationId: ORG_ID };
+    const parent = queueService.enqueue({ ...scope, type: 'equipment_create_full', payload: makeEquipmentCreatePayload() });
+    queueService.enqueue({ ...scope, type: 'equipment_update', payload: {
+      equipmentId: 'offline-equip-' + parent.id, data: { location: 'Yard' }, serverUpdatedAt: 'device',
+    } });
+    mockEquipmentCreate.mockResolvedValueOnce({
+      success: true, data: { id: 'saved', created_at: 'created', updated_at: 'other-writer' },
+    });
+    vi.spyOn(queueService, 'applyPlaceholderRemap').mockImplementationOnce(() => { throw new Error('Storage full'); });
+    await processor.processAll();
+    expect(mockEquipmentUpdate).not.toHaveBeenCalled();
+    const reopened = new OfflineQueueService(USER_ID, ORG_ID);
+    expect(reopened.getById(parent.id)).toMatchObject({ syncedEquipmentId: 'saved', syncedEquipmentRevision: 'created' });
+    mockEquipmentUpdate.mockResolvedValueOnce({ success: false, error: 'Equipment changed or unavailable' });
+    expect(await new OfflineQueueProcessor(reopened, queryClient).processAll()).toMatchObject({ succeeded: 1, failed: 1 });
+    expect(mockEquipmentCreate).toHaveBeenCalledTimes(1);
+    expect(mockEquipmentUpdate.mock.calls[0]).toMatchObject([ORG_ID, 'saved', { location: 'Yard' }, 'created', expect.any(String)]);
   });
 
   it('processes equipment_update via EquipmentService.update()', async () => {

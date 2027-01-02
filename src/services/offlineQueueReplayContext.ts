@@ -18,24 +18,24 @@ export class OfflineReplayContext {
   private readonly pmByParentQueueItem = new Map<string, string>();
 
   registerEquipment(queueItemId: string, serverEquipmentId: string, queue: OfflineQueueService, revision?: string): void {
-    this.equipmentByQueueItem.set(queueItemId, serverEquipmentId);
     queue.applyPlaceholderRemap({
       equipment: { [offlineEquipPlaceholder(queueItemId)]: serverEquipmentId },
     }, revision);
+    this.equipmentByQueueItem.set(queueItemId, serverEquipmentId);
   }
 
   registerWorkOrder(queueItemId: string, serverWorkOrderId: string, queue: OfflineQueueService, revision?: string): void {
-    this.workOrdersByQueueItem.set(queueItemId, serverWorkOrderId);
     queue.applyPlaceholderRemap({
       workOrders: { [offlineWorkOrderPlaceholder(queueItemId)]: serverWorkOrderId },
     }, revision);
+    this.workOrdersByQueueItem.set(queueItemId, serverWorkOrderId);
   }
 
   registerPm(parentQueueItemId: string, serverPmId: string, queue: OfflineQueueService, revision?: string): void {
-    this.pmByParentQueueItem.set(parentQueueItemId, serverPmId);
     queue.applyPlaceholderRemap({
       pm: { [offlinePmPlaceholder(parentQueueItemId)]: serverPmId },
     }, revision);
+    this.pmByParentQueueItem.set(parentQueueItemId, serverPmId);
   }
 
   resolveEquipmentId(equipmentId: string): string {

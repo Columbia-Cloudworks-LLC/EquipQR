@@ -470,7 +470,7 @@ export const useCreateInventoryItem = () => {
           organizationId,
           userId: user.id,
           formData,
-          queuedAt: Date.now(),
+          queuedAt: result.queuedAt ?? Date.now(),
         });
       }
       return result.data satisfies QueuedInventoryItem;

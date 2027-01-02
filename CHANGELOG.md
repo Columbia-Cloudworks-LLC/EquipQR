@@ -11,6 +11,10 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
+### Fixed
+
+- **Offline parts and equipment** — Keep edits to a newly created part or machine when sync is interrupted and the app reopens.
+
 ## [3.43.0] - 2027-01-02
 
 ### Added

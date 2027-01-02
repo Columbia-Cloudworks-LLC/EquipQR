@@ -76,6 +76,8 @@ export interface OfflineAwareResult<T> {
   data: T | null;
   queuedOffline: boolean;
   queueItemId?: string;
+  /** The exact timestamp used to display a newly queued record. */
+  queuedAt?: number;
 }
 
 // ─── Queue helpers ───────────────────────────────────────────────────────────
@@ -299,7 +301,8 @@ export class OfflineAwareWorkOrderService {
         userId: this.userId,
       });
       logger.info(log.queued, { queueItemId: item.id, ...log.context });
-      return { data: null, queuedOffline: true, queueItemId: item.id };
+      return { data: null, queuedOffline: true, queueItemId: item.id,
+        ...(item.type === 'inventory_create' ? { queuedAt: item.timestamp } : {}) };
     } catch (err) {
       throw toEnqueueFailure(err, log.failed);
     }

@@ -12,6 +12,7 @@ const common = z.object({
   id, userId: id, organizationId: id, type: z.string(), timestamp: z.int().nonnegative(),
   status: z.enum(['pending', 'processing', 'failed']), maxRetries: z.int().min(1).max(20),
   retryCount: z.int().nonnegative(), payloadSizeBytes: z.int().nonnegative(),
+  syncedEquipmentId: id.optional(), syncedEquipmentRevision: text.optional(),
   lastError: text.optional(), interruptedWrite: z.boolean().optional(), payload: z.looseObject({
     imageRefs: z.array(photo).max(100).optional(), uploadedBlobKeys: z.array(text).optional(),
     changedFields: z.array(id).optional(), serverUpdatedAt: text.optional(),
