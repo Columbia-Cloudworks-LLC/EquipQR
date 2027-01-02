@@ -106,6 +106,24 @@ describe('WorkOrderAssignmentSelector', () => {
   });
 
   describe('Assignment Actions', () => {
+    it('passes the displayed revision when unassigning from the details panel', async () => {
+      const mutation = idleAssignmentMutation();
+      vi.mocked(useQuickWorkOrderAssignment).mockReturnValue(mutation);
+      render(
+        <WorkOrderAssignmentSelector
+          workOrder={{ ...mockWorkOrder, updated_at: '2026-12-30T12:00:00Z', status: 'assigned' }}
+          organizationId="org-1"
+          onCancel={mockOnCancel}
+        />,
+      );
+      const list = await openAssignmentOptions();
+      fireEvent.click(within(list).getByRole('option', { name: /Unassign/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Update Assignment' }));
+      expect(mutation.mutate).toHaveBeenCalledWith(expect.objectContaining({
+        assigneeId: null, currentStatus: 'assigned', serverUpdatedAt: '2026-12-30T12:00:00Z',
+      }), expect.any(Object));
+    });
+
     it('calls onCancel when cancel button is clicked', () => {
       render(
         <WorkOrderAssignmentSelector
@@ -152,6 +170,7 @@ describe('WorkOrderAssignmentSelector', () => {
           workOrderId: 'wo-1',
           organizationId: 'org-1',
           assigneeId: 'user-1',
+          serverUpdatedAt: '2026-12-30T12:00:00Z',
         },
         reset: vi.fn(),
         isIdle: false,

@@ -4,6 +4,7 @@ import { OfflineQueueProcessor } from './offlineQueueProcessor';
 import { OfflineQueueService } from './offlineQueueService';
 
 type Row = Record<string, unknown>;
+let loseGroupReply = false;
 const { mockCharge } = vi.hoisted(() => ({ mockCharge: vi.fn() }));
 
 /** Rows each table answers a lookup with, and every insert the processor made. */
@@ -27,6 +28,10 @@ vi.mock('@/integrations/supabase/client', () => {
       maybeSingle: () => Promise.resolve({ data: rows()[0] ?? null, error: null }),
       insert: (row: Row) => {
         inserts.push({ table, row });
+        if (table === 'part_alternate_groups' && loseGroupReply) {
+          loseGroupReply = false;
+          return Promise.reject(new Error('Failed to fetch'));
+        }
         return Promise.resolve({ error: null });
       },
     };
@@ -70,6 +75,7 @@ describe('offline replay of teams and inventory', () => {
   beforeEach(() => {
     localStorage.clear();
     inserts.length = 0;
+    loseGroupReply = false;
     mockCharge.mockReset().mockResolvedValue({ error: null });
     for (const table of Object.keys(lookupRows)) delete lookupRows[table];
     mockCreateItem.mockReset().mockResolvedValue({ id: ITEM_ID });
@@ -140,6 +146,50 @@ describe('offline replay of teams and inventory', () => {
     expect(result.succeeded).toBe(1);
     expect(mockCreateItem).toHaveBeenCalledWith(ORG, itemForm, USER, ITEM_ID);
     expect(mockUpdateItem).not.toHaveBeenCalled();
+  });
+
+  it('links an offline part to the selected existing group after the part syncs', async () => {
+    const { queue, processor } = setup();
+    lookupRows.part_alternate_groups = [{ id: TEAM_ID }];
+    queue.enqueue({
+      type: 'inventory_create', organizationId: ORG, userId: USER,
+      payload: { itemId: ITEM_ID, pendingGroupId: TEAM_ID,
+        formData: { ...itemForm, alternateGroupMode: 'existing', alternateGroupId: TEAM_ID } },
+    });
+    expect(await processor.processAll()).toMatchObject({ succeeded: 1 });
+    expect(inserts).toEqual([{ table: 'part_alternate_group_members',
+      row: { group_id: TEAM_ID, inventory_item_id: ITEM_ID, is_primary: false } }]);
+  });
+
+  it('reuses a new group after losing the response and retries the link without duplicating the group', async () => {
+    const { queue, processor } = setup();
+    queue.enqueue({
+      type: 'inventory_create', organizationId: ORG, userId: USER,
+      payload: { itemId: ITEM_ID, pendingGroupId: TEAM_ID,
+        formData: { ...itemForm, alternateGroupMode: 'new', newAlternateGroupName: 'Filters' } },
+    });
+    loseGroupReply = true;
+    expect(await processor.processAll()).toMatchObject({ interrupted: true, remaining: 1 });
+    const group = { id: TEAM_ID, organization_id: ORG, created_by: USER, name: 'Filters', status: 'unverified' };
+    expect(inserts).toEqual([{ table: 'part_alternate_groups', row: group }]);
+    lookupRows.part_alternate_groups = [group];
+
+    expect(await setup().processor.processAll()).toMatchObject({ succeeded: 1, remaining: 0 });
+    expect(inserts).toHaveLength(2);
+    expect(inserts[1]).toMatchObject({ table: 'part_alternate_group_members',
+      row: { group_id: TEAM_ID, inventory_item_id: ITEM_ID } });
+  });
+
+  it('keeps a missing group for review and never silently creates a replacement', async () => {
+    const { queue, processor } = setup();
+    queue.enqueue({
+      type: 'inventory_create', organizationId: ORG, userId: USER,
+      payload: { itemId: ITEM_ID, pendingGroupId: TEAM_ID,
+        formData: { ...itemForm, alternateGroupMode: 'existing', alternateGroupId: TEAM_ID } },
+    });
+    expect(await processor.processAll()).toMatchObject({ succeeded: 0 });
+    expect(queue.getCount()).toBe(1);
+    expect(inserts).toEqual([]);
   });
 
   it('marks a create as attempted before sending it, so a lost answer is not mistaken for "never sent"', async () => {

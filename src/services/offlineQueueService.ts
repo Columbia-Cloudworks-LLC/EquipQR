@@ -52,6 +52,22 @@ export class OfflineQueuePayloadError extends Error {
 /** Fired on `window` whenever a queue is written, from any service instance in this tab. */
 export const OFFLINE_QUEUE_CHANGED_EVENT = 'equipqr:offline-queue-changed';
 
+function queueStorageKey(userId: string, orgId: string): string {
+  return `${STORAGE_KEY_PREFIX}_${userId}_${orgId}`;
+}
+
+/** The browser sends storage events only to the other tabs sharing this queue. */
+export function subscribeToQueueStorage(userId: string, orgId: string, onChange: () => void) {
+  const key = queueStorageKey(userId, orgId);
+  const onStorage = (event: StorageEvent) => {
+    if (event.storageArea && event.storageArea !== window.localStorage) return;
+    // A null key means localStorage.clear().
+    if (event.key === key || event.key === null) onChange();
+  };
+  window.addEventListener('storage', onStorage);
+  return () => window.removeEventListener('storage', onStorage);
+}
+
 // ─── Types ───────────────────────────────────────────────────────────────────
 
 export type OfflineQueueItemType =
@@ -363,6 +379,8 @@ export interface OfflineQueueInventoryCreateItem extends OfflineQueueItemBase {
      * marker existed, which is treated like `true`.
      */
     createAttempted?: boolean;
+    /** Only new queues defer group membership. Older clients attempted it separately. */
+    pendingGroupId?: string;
   };
 }
 
@@ -706,7 +724,7 @@ export class OfflineQueueService {
   private quarantined: unknown[] = [];
 
   constructor(readonly userId: string, readonly orgId: string) {
-    this.storageKey = `${STORAGE_KEY_PREFIX}_${userId}_${orgId}`;
+    this.storageKey = queueStorageKey(userId, orgId);
   }
 
   // ── Read operations ──────────────────────────────────────────────────────

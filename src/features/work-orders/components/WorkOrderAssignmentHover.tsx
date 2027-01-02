@@ -6,7 +6,6 @@ import { User, UserX, Shield, AlertTriangle } from 'lucide-react';
 import { useWorkOrderContextualAssignment, type AssignmentWorkOrderContext } from '@/features/work-orders/hooks/useWorkOrderContextualAssignment';
 import { useQuickWorkOrderAssignment } from '@/hooks/useQuickWorkOrderAssignment';
 import { useToast } from '@/hooks/use-toast';
-import { logger } from '@/utils/logger';
 
 interface WorkOrderAssignmentHoverProps {
   workOrder: AssignmentWorkOrderContext & {
@@ -52,25 +51,14 @@ export const WorkOrderAssignmentHover: React.FC<WorkOrderAssignmentHoverProps> =
         assigneeId,
         organizationId,
         currentStatus: workOrder.status,
+        serverUpdatedAt: workOrder.updated_at,
       });
-      
-      toast({
-        title: "Assignment Updated",
-        description: assignmentData.type === 'unassign' 
-          ? "Work order unassigned successfully"
-          : `Work order assigned successfully`,
-      });
-    } catch (error) {
-      logger.error('Failed to update assignment', error);
-      toast({
-        title: "Error",
-        description: "Failed to update assignment",
-        variant: "destructive",
-      });
+    } catch {
+      // The mutation reports errors and distinguishes saved offline from synced.
     } finally {
       setIsAssigning(false);
     }
-  }, [assignmentMutation, isAssigning, toast, workOrder.id, workOrder.organizationId, workOrder.organization_id, workOrder.status]);
+  }, [assignmentMutation, isAssigning, toast, workOrder.id, workOrder.organizationId, workOrder.organization_id, workOrder.status, workOrder.updated_at]);
 
   if (disabled) return <>{children}</>;
 

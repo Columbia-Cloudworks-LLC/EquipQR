@@ -65,7 +65,10 @@ const operations = {
   pm_update: z.object({ ...pm, pmId: id, status: z.enum(['pending','in_progress','completed','cancelled']).optional() }),
   pm_delete: z.object({ pmId: id, reviewed: z.object({ version: text, status: text }).optional() }),
   team_create: z.object({ team: z.object({ id, name: text }), creatorId: id }),
-  inventory_create: z.object({ itemId: id, formData: inventoryItemFormSchema.safeExtend({ compatibleEquipmentIds: equipmentLinks.default([]) }) }),
+  inventory_create: z.object({
+    itemId: id, pendingGroupId: z.uuid().optional(),
+    formData: inventoryItemFormSchema.safeExtend({ compatibleEquipmentIds: equipmentLinks.default([]) }),
+  }),
   inventory_update: z.object({ itemId: id, formData: inventoryItemUpdateSchema.safeExtend({ compatibleEquipmentIds: equipmentLinks.optional() }) }),
   inventory_delete: z.object({ itemId: id }),
   inventory_adjust: z.object({ itemId: id, delta: z.int().refine(n => n !== 0), reason: text,

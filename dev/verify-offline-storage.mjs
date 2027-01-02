@@ -19,7 +19,7 @@ const { outputFiles } = await build({
       export * from './src/lib/offlineKeys';
       export * from './src/lib/offlineCipher';
       export * from './src/services/offlineBlobStore';
-      export { OfflineQueueService } from './src/services/offlineQueueService';
+      export { OfflineQueueService, subscribeToQueueStorage } from './src/services/offlineQueueService';
       export { keys, get, set, del } from 'idb-keyval';
     `,
   },
@@ -51,6 +51,28 @@ for (const engine of [chromium, firefox, webkit]) {
     };
     const [a, b] = await Promise.all([open(), open()]);
     await Promise.all([a, b].map(page => page.evaluate(() => globalThis.offlineTest.activateOfflineAccount('u1'))));
+    // The second tab should learn about a write and a removal through native
+    // storage events alone, including when the final item removes the key.
+    await b.evaluate(() => {
+      const api = globalThis.offlineTest;
+      const queue = new api.OfflineQueueService('u1', 'shop');
+      globalThis.pendingCounts = [];
+      globalThis.stopWatching = api.subscribeToQueueStorage('u1', 'shop', () => {
+        globalThis.pendingCounts.push(queue.getPendingCount());
+      });
+    });
+    const change = await a.evaluate(() => {
+      const queue = new globalThis.offlineTest.OfflineQueueService('u1', 'shop');
+      return queue.enqueue({
+        type: 'equipment_hours', userId: 'u1', organizationId: 'shop',
+        payload: { equipmentId: 'unit', newHours: 125 },
+      }).id;
+    });
+    await b.waitForFunction(() => globalThis.pendingCounts.includes(1));
+    await a.evaluate(id => new globalThis.offlineTest.OfflineQueueService('u1', 'shop').remove(id), change);
+    await b.waitForFunction(() => globalThis.pendingCounts.at(-1) === 0);
+    await b.evaluate(() => globalThis.stopWatching());
+
     const ref = await a.evaluate(async () => {
       const api = globalThis.offlineTest;
       const queue = new api.OfflineQueueService('u1', 'shop');
@@ -87,6 +109,7 @@ for (const engine of [chromium, firefox, webkit]) {
     }, ref);
     const expected = [1.25, 'private.jpg', 'field photo'];
     assert.deepEqual(await read(b), expected);
+    assert.deepEqual(await b.evaluate(() => globalThis.pendingCounts), [1, 0]);
     await a.close();
     await b.close();
     const restarted = await open();

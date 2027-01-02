@@ -44,12 +44,18 @@ export function InlineEditWorkOrderAssignee({
     }
 
     const assigneeId = selectedValue === 'unassign' ? null : selectedValue;
-    await assignmentMutation.mutateAsync({
-      workOrderId: workOrder.id,
-      assigneeId,
-      organizationId,
-      currentStatus: workOrder.status,
-    });
+    try {
+      await assignmentMutation.mutateAsync({
+        workOrderId: workOrder.id,
+        assigneeId,
+        organizationId,
+        currentStatus: workOrder.status,
+        serverUpdatedAt: workOrder.updated_at,
+      });
+    } catch {
+      // Keep the selection open after the mutation reports an error.
+      return;
+    }
     setIsEditing(false);
     setSelectedValue('');
   };

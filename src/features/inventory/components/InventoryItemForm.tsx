@@ -1,3 +1,4 @@
+import { isPendingSyncItem } from '@/features/offline-queue/utils/queuedInventory';
 import { ReceiptMatches, useReceiptMatches } from '../receiving/ReceiptMatches';
 import { matchNumber, inventoryLocation } from '../utils/inventorySearch';
 import React, { useEffect, useRef } from 'react';
@@ -176,6 +177,11 @@ export const InventoryItemForm: React.FC<InventoryItemFormProps> = ({
           organizationId: currentOrganization.id,
           formData: data,
         });
+        // The queued create owns the group request. It must wait for the part.
+        if (isPendingSyncItem(createdItem)) {
+          onClose();
+          return;
+        }
         createdItemId = createdItem.id;
       }
 

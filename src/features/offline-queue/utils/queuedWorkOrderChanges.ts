@@ -45,11 +45,8 @@ export function applyQueuedWorkOrderChanges<T extends WorkOrder>(
     }
 
     if (item.type === 'work_order_status' && item.payload.workOrderId === workOrder.id) {
-      const queuedAt = new Date(item.timestamp).toISOString();
-      const fields = buildWorkOrderStatusUpdatePayload(item.payload.newStatus, item.payload.assigneeId);
+      const fields = buildWorkOrderStatusUpdatePayload(item.payload.newStatus, item.payload.assigneeId, item.timestamp);
       delete fields.updated_at;
-      if (fields.completed_date) fields.completed_date = queuedAt;
-      if (fields.acceptance_date) fields.acceptance_date = queuedAt;
       next = { ...next, ...fields };
       if (item.payload.assigneeId !== undefined) {
         const name = item.payload.assigneeId ? assigneeNameFor?.(item.payload.assigneeId) : undefined;

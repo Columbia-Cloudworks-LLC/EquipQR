@@ -24,6 +24,7 @@ interface ContextualAssignmentResult {
 
 export interface AssignmentWorkOrderContext {
   id: string;
+  updated_at?: string | null;
   organization_id?: string;
   organizationId?: string;
   equipment_id?: string;

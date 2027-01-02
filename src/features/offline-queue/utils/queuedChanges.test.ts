@@ -93,6 +93,7 @@ describe('work order changes waiting in the offline queue', () => {
       names,
     );
     expect(unassigned.assignee_id).toBeNull();
+    expect(unassigned.acceptance_date).toBeNull();
     expect(unassigned.assigneeName).toBeUndefined();
   });
 

@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { supabase } from '@/integrations/supabase/client';
+import { isOfflinePlaceholderId } from '@/services/offlineQueuePlaceholders';
 import { toast } from 'sonner';
 import type { Database } from '@/integrations/supabase/types';
 import { logger } from '@/utils/logger';
@@ -12,6 +12,7 @@ type WorkOrderStatus = Database['public']['Enums']['work_order_status'];
 
 interface QuickAssignmentVariables {
   workOrderId: string;
+  serverUpdatedAt: string | null | undefined;
   assigneeId?: string | null;
   organizationId: string;
   /** Preserve workflow state when reassigning from details/list inline editors. */
@@ -46,44 +47,22 @@ export const useQuickWorkOrderAssignment = () => {
   const offlineCtx = useOfflineQueueOptional();
 
   return useMutation({
-    mutationFn: async ({ workOrderId, assigneeId, currentStatus, organizationId }: QuickAssignmentVariables) => {
-      const newStatus = resolveStatusAfterAssignment(currentStatus, assigneeId);
-
-      // No connection, or earlier changes still waiting to sync: queue the
-      // assignment with its status so it is sent in order.
-      const service = user?.id ? new OfflineAwareWorkOrderService(organizationId, user.id) : null;
-      if (service?.shouldQueue(workOrderId)) {
-        // The work order's version is not known here, so sync checks its
-        // current state: it must not reopen one completed in the meantime.
-        await service.updateStatus(workOrderId, newStatus, UNKNOWN_SERVER_VERSION, assigneeId || null);
-        offlineCtx?.refresh();
-        return { queuedOffline: true };
+    mutationFn: async ({ workOrderId, assigneeId, currentStatus, organizationId, serverUpdatedAt }: QuickAssignmentVariables) => {
+      if (!user?.id) throw new Error('Sign in to assign work orders.');
+      // A queued create supplies the revision when it syncs. Existing jobs must
+      // carry the version the dispatcher saw, or replay cannot detect changes.
+      if ((!serverUpdatedAt || serverUpdatedAt === UNKNOWN_SERVER_VERSION) && !isOfflinePlaceholderId(workOrderId)) {
+        throw new Error('Refresh the work order before assigning it.');
       }
-
-      const updateData: Database['public']['Tables']['work_orders']['Update'] = {
-        assignee_id: assigneeId || null,
-        status: newStatus,
-      };
-
-      if (assigneeId) {
-        if (
-          newStatus === 'assigned'
-          || newStatus === 'accepted'
-          || newStatus === 'in_progress'
-        ) {
-          updateData.acceptance_date = new Date().toISOString();
-        }
-      } else if (newStatus === 'accepted' || newStatus === 'submitted') {
-        updateData.acceptance_date = null;
-      }
-
-      const { error } = await supabase
-        .from('work_orders')
-        .update(updateData)
-        .eq('id', workOrderId);
-
-      if (error) throw error;
-      return { queuedOffline: false };
+      const service = new OfflineAwareWorkOrderService(organizationId, user.id);
+      const { queuedOffline } = await service.updateStatus(
+        workOrderId,
+        resolveStatusAfterAssignment(currentStatus, assigneeId),
+        serverUpdatedAt ?? undefined,
+        assigneeId || null,
+      );
+      if (queuedOffline) offlineCtx?.refresh();
+      return { queuedOffline };
     },
     onSuccess: ({ queuedOffline }, { assigneeId, organizationId, workOrderId }: QuickAssignmentVariables) => {
       if (queuedOffline) {
@@ -99,7 +78,9 @@ export const useQuickWorkOrderAssignment = () => {
     },
     onError: (error) => {
       logger.error('Error assigning work order', error);
-      toast.error('Failed to assign work order');
+      toast.error('Failed to assign work order', {
+        description: 'Refresh the work order and check the current assignment before trying again.',
+      });
     },
   });
 };

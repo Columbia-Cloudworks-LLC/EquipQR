@@ -78,10 +78,13 @@ vi.mock('@/components/location/LiveLocationCaptureDialog', () => ({
   LiveLocationCaptureDialog: () => null,
 }));
 
+const createPart = vi.fn().mockResolvedValue({ id: 'new-item-1' });
+const createGroup = vi.fn().mockResolvedValue({ id: 'alt-group-1' });
+
 // Mock inventory mutation hooks
 vi.mock('@/features/inventory/hooks/useInventory', () => ({
   useCreateInventoryItem: vi.fn(() => ({
-    mutateAsync: vi.fn().mockResolvedValue({ id: 'new-item-1' }),
+    mutateAsync: createPart,
     isPending: false
   })),
   useUpdateInventoryItem: vi.fn(() => ({
@@ -96,7 +99,7 @@ vi.mock('@/features/inventory/hooks/useInventory', () => ({
 vi.mock('@/features/inventory/hooks/useAlternateGroups', () => ({
   useAlternateGroups: vi.fn(() => ({ data: [] })),
   useCreateAlternateGroup: vi.fn(() => ({
-    mutateAsync: vi.fn().mockResolvedValue({ id: 'alt-group-1' }),
+    mutateAsync: createGroup,
     isPending: false
   })),
   useAddInventoryItemToGroup: vi.fn(() => ({
@@ -188,6 +191,22 @@ describe('InventoryItemForm', () => {
       fireEvent.change(input, { target: { value: '12' } });
       expect(input).toHaveDisplayValue('12');
     }
+  });
+
+  it('does not submit a second group request for a part already queued offline', async () => {
+    const close = vi.fn();
+    createPart.mockResolvedValueOnce({ id: 'new-item-1', _isPendingSync: true });
+    render(<InventoryItemForm open onClose={close} editingItem={null} />);
+    fireEvent.change(screen.getByLabelText(/^name/i), { target: { value: 'Oil filter' } });
+    fireEvent.click(screen.getByRole('button', { name: /alternate parts group/i }));
+    fireEvent.click(screen.getByRole('radio', { name: /create new group/i }));
+    fireEvent.change(screen.getByLabelText(/new group name/i), { target: { value: 'Filters' } });
+    fireEvent.click(screen.getByRole('button', { name: /^create item$/i }));
+    await waitFor(() => expect(close).toHaveBeenCalled());
+    expect(createPart).toHaveBeenCalledWith(expect.objectContaining({
+      formData: expect.objectContaining({ alternateGroupMode: 'new', newAlternateGroupName: 'Filters' }),
+    }));
+    expect(createGroup).not.toHaveBeenCalled();
   });
 
   it('includes structured storage address fields in submitted form data', async () => {

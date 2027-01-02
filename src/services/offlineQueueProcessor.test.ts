@@ -352,6 +352,35 @@ describe('OfflineQueueProcessor', () => {
     });
   });
 
+  it.each([
+    ['accepted', 'acceptance_date'],
+    ['completed', 'completed_date'],
+  ] as const)('keeps the offline %s time when replay happens on a later day', async (newStatus, field) => {
+    const savedAt = '2026-01-01T23:58:00.000Z';
+    const item = createPendingItem({
+      type: 'work_order_status',
+      payload: { workOrderId: 'wo-123', serverUpdatedAt: 'v1', newStatus },
+      timestamp: Date.parse(savedAt),
+    });
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([item]));
+    const query = {
+      update: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: { id: 'wo-123', updated_at: 'v2' }, error: null }),
+    };
+    mockSupabaseFrom.mockReturnValue(query);
+
+    expect(await processor.processAll()).toMatchObject({ succeeded: 1, failed: 0 });
+    expect(query.update).toHaveBeenCalledWith(expect.objectContaining({
+      status: newStatus,
+      [field]: savedAt,
+      updated_at: expect.any(String),
+    }));
+    expect(query.update.mock.calls[0][0].updated_at).not.toBe(savedAt);
+    expect(query.eq).toHaveBeenCalledWith('updated_at', 'v1');
+  });
+
   it('invalidates query caches after successful sync', async () => {
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
 

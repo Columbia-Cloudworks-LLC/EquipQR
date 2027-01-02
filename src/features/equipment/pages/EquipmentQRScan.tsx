@@ -41,7 +41,7 @@ import {
   queueOfflineScan,
   readPendingQRWorkingHours,
 } from '@/features/equipment/services/equipmentQRActionService';
-import { OFFLINE_QUEUE_CHANGED_EVENT } from '@/services/offlineQueueService';
+import { OFFLINE_QUEUE_CHANGED_EVENT, subscribeToQueueStorage } from '@/services/offlineQueueService';
 import {
   OfflineQueueProviderForOrganization,
   useOfflineQueueOptional,
@@ -260,7 +260,11 @@ const EquipmentQRRecord = ({ resolved }: EquipmentQRScanProps): React.JSX.Elemen
     };
     readPending();
     window.addEventListener(OFFLINE_QUEUE_CHANGED_EVENT, readPending);
-    return () => window.removeEventListener(OFFLINE_QUEUE_CHANGED_EVENT, readPending);
+    const unsubscribe = subscribeToQueueStorage(userId, cacheOrgId, readPending);
+    return () => {
+      unsubscribe();
+      window.removeEventListener(OFFLINE_QUEUE_CHANGED_EVENT, readPending);
+    };
   }, [userId, cacheOrgId, equipmentId]);
 
   useEffect(() => {
