@@ -1,6 +1,6 @@
 -- Contract tests for the internal tables and their foreign-key lookups.
 BEGIN;
-SELECT plan(10);
+SELECT plan(17);
 
 SELECT is((
   SELECT count(*) FROM pg_policy p JOIN pg_class t ON t.oid = p.polrelid
@@ -58,6 +58,21 @@ SELECT hasnt_index('public', 'organization_invitations', 'idx_org_invitations_or
   'no duplicate pending organization lookup');
 SELECT hasnt_index('public', 'organization_invitations', 'idx_invitations_offers_account_creation',
   'the legacy account creation flag has no write-time index cost');
+
+SELECT has_index('public', 'preventative_maintenance', 'pm_organization_history_idx',
+  ARRAY['organization_id', 'is_historical'], 'maintenance lists and history share a shop-first lookup');
+SELECT has_index('public', 'equipment_notes', 'idx_equipment_notes_equipment_created',
+  ARRAY['equipment_id', 'created_at'], 'equipment notes retain chronological access');
+SELECT has_index('public', 'equipment_notes', 'idx_equipment_notes_author_id',
+  ARRAY['author_id'], 'account operations retain note attribution access');
+SELECT has_index('public', 'support_access_events', 'support_access_events_grant_idx',
+  ARRAY['grant_id', 'recorded_at'], 'support events remain searchable in grant order');
+SELECT hasnt_index('public', 'preventative_maintenance', 'idx_pm_historical',
+  'history no longer needs a separate flag-first index');
+SELECT hasnt_index('public', 'preventative_maintenance', 'idx_preventative_maintenance_organization_id',
+  'no duplicate shop prefix on maintenance');
+SELECT hasnt_index('public', 'equipment_notes', 'idx_equipment_notes_equipment_author',
+  'no separate equipment and author index on note writes');
 
 SELECT * FROM finish();
 ROLLBACK;
