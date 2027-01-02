@@ -11,10 +11,6 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
-### Fixed
-
-- **Offline parts and equipment** — Keep edits to a newly created part or machine when sync is interrupted and the app reopens.
-
 ## [3.43.0] - 2027-01-02
 
 ### Added
@@ -78,6 +74,7 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Fixed
 
+- **Offline parts and equipment** — Keep edits to a newly created part or machine when sync is interrupted and the app reopens.
 - **Offline status changes** — Accept a job and start work offline without a false conflict if your connection drops during sync.
 - **Offline checklists** — See checklist changes right away and finish a work order after removing an unfinished inspection, even without a connection.
 - **Stock and equipment sync** — Edit a part after adjusting its stock offline, and retry interrupted equipment saves without repeating changes.
