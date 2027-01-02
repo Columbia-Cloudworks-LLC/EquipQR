@@ -72,6 +72,8 @@ test('the locked audit and full JS/TS CodeQL suite run independently and block C
   assert.match(audit, /install-locked\.sh\s+- name: Audit the locked dependency graph\s+run: npm audit --audit-level=moderate\s/);
   assert.match(codeql, /github\/codeql-action\/init@[a-f0-9]{40}\s+with:\s+languages: javascript\s+queries: security-and-quality\s/);
   assert.match(codeql, /github\/codeql-action\/analyze@[a-f0-9]{40}\s+with:\s+category: "\/language:javascript"/);
+  const pins = [...codeql.matchAll(/github\/codeql-action\/(?:init|analyze)@([a-f0-9]{40})/g)];
+  assert.equal(new Set(pins.map(match => match[1])).size, 1, 'CodeQL init and analyze must use the same release');
   for (const job of [audit, codeql]) {
     assert.doesNotMatch(job, /needs:|continue-on-error:|^\s+if:/m);
   }
