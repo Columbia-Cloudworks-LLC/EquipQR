@@ -263,10 +263,10 @@ async function replayCharge(item: OfflineCharge, replay: OfflineReplayContext, q
   if (!item.payload.submitted && !queue.updatePayload(item.id, { submitted: true }, { syncBookkeeping: true })) {
     throw new Error('Unable to record pending charge');
   }
-  await recordCharge(item.organizationId, {
+  const stock = await recordCharge(item.organizationId, {
     ...item.payload, workOrderId: replay.resolveWorkOrderId(item.payload.workOrderId),
   });
-  return { success: true };
+  return { success: true, stock };
 }
 
 
@@ -405,7 +405,7 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
         }, item.id);
 
         if (pmRecord?.id) {
-          replay.registerPm(item.id, pmRecord.id, queueService, pmRecord.updated_at);
+          replay.registerPm(item.id, pmRecord.id, queueService, pmRecord.created_at ?? pmRecord.updated_at);
         }
 
         if (!pmRecord) {
@@ -627,7 +627,7 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
     if (pmRecord.id) {
       // Queued checklist edits address the PM as `offline-pm-<work order create id>`,
       // so a retried init must resolve that same placeholder.
-      replay.registerPm(placeholderParentId ?? item.id, pmRecord.id, queueService, pmRecord.updated_at);
+      replay.registerPm(placeholderParentId ?? item.id, pmRecord.id, queueService, pmRecord.created_at ?? pmRecord.updated_at);
     }
 
     return { success: true };
@@ -917,7 +917,8 @@ export class OfflineQueueProcessor {
         if (earlier.id === item.id) break;
         if (earlier.type === 'inventory_create' && earlier.payload.itemId === item.payload.itemId) return earlier;
         if (item.type !== 'inventory_update' || !item.payload.version) continue;
-        if (earlier.type === 'inventory_adjust' && earlier.payload.itemId === item.payload.itemId) return earlier;
+        if ((earlier.type === 'inventory_adjust' || earlier.type === 'work_order_part_use') &&
+            earlier.payload.itemId === item.payload.itemId) return earlier;
         if (earlier.type === 'inventory_update' && earlier.payload.itemId === item.payload.itemId &&
             earlier.payload.version === item.payload.version) return earlier;
       }
@@ -998,7 +999,7 @@ export class OfflineQueueProcessor {
         this.queueService.updateStatus(item.id, 'failed', result.conflict.details);
         return { outcome: 'failed', conflict: result.conflict };
       }
-      if (result.stock && item.type === 'inventory_adjust') {
+      if (result.stock && (item.type === 'inventory_adjust' || item.type === 'work_order_part_use')) {
         this.queueService.acknowledgeRevision(item, result.stock.savedRevision, result.stock);
       } else if (result.meter && item.type === 'equipment_hours') {
         this.queueService.acknowledgeMeter(item, result.meter);

@@ -20,7 +20,7 @@ const { pickerItems } = vi.hoisted(() => ({ pickerItems: vi.fn(() => ({
   items: [{ id: 'filter-1', name: 'Oil filter', sku: 'FLT-123', quantity_on_hand: 4, default_unit_cost: 12.50 }],
   isLoading: false, isOfflineFallback: false, isError: false,
 })) }));
-const { chargeRpc } = vi.hoisted(() => ({ chargeRpc: vi.fn().mockResolvedValue({ error: null }) }));
+const { chargeRpc } = vi.hoisted(() => ({ chargeRpc: vi.fn().mockResolvedValue({ data: { saved: true }, error: null }) }));
 
 const { mockUseIsMobile } = vi.hoisted(() => ({
   mockUseIsMobile: vi.fn(() => false),
@@ -274,9 +274,8 @@ describe('Add Cost Item for parts consumers', () => {
       await user.click(submit);
       await waitFor(() =>
         expect(chargeRpc).toHaveBeenCalledWith(
-          'receive_inventory',
+          'record_part_use_once',
           expect.objectContaining({
-            p_action: 'work_pick',
             p_org: 'org-1',
             p_params: expect.objectContaining({
               work: 'wo-1',
@@ -314,8 +313,8 @@ describe('Add Cost Item for parts consumers', () => {
       await user.click(screen.getByRole('radio', { name: /oil filter/i }));
       expect(screen.getByText(/Charge \$14.06 · 12.5% markup/)).toBeVisible();
       await user.click(screen.getByRole('button', { name: 'Add to Work Order' }));
-      await waitFor(() => expect(chargeRpc).toHaveBeenCalledWith('record_work_order_charge', expect.objectContaining({
-        p_item_id: 'filter-1', p_unit_price_cents: 1406,
+      await waitFor(() => expect(chargeRpc).toHaveBeenCalledWith('record_part_use_once', expect.objectContaining({
+        p_params: expect.objectContaining({ item: 'filter-1', price: 1406 }),
       })));
     } finally {
       priceTiers.mockReturnValue({ data: [] });
@@ -333,8 +332,8 @@ describe('Add Cost Item for parts consumers', () => {
     expect(screen.queryByPlaceholderText('Enter description...')).not.toBeInTheDocument();
     await user.click(screen.getByRole('radio', { name: /oil filter/i }));
     await user.click(screen.getByRole('button', { name: 'Add to Work Order' }));
-    await waitFor(() => expect(chargeRpc).toHaveBeenCalledWith('record_work_order_charge', expect.objectContaining({
-      p_work_order_id: 'wo-1', p_item_id: 'filter-1', p_quantity: 1, p_unit_price_cents: 1250,
+    await waitFor(() => expect(chargeRpc).toHaveBeenCalledWith('record_part_use_once', expect.objectContaining({
+      p_params: expect.objectContaining({ work: 'wo-1', item: 'filter-1', qty: 1, price: 1250 }),
     })));
     expect(chargeRpc).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(refreshStock).toHaveBeenCalledWith(

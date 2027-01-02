@@ -216,6 +216,13 @@ select ok((select status='in_progress' from public.work_orders where id=:'log'),
 select throws_ok(format('select public.change_order_status_once(%L,%L,%L)',:'org',:'eq',
   jsonb_set(:'accept_order','{patch,status}','"accepted"')),'P0001','Operation ID reused for different data',
   'The status receipt belongs only to this change');
+select jsonb_build_object('item',:'part','request',:'u','work',:'log','price',200,'qty',1,'description','Filter') as charge \gset
+select public.record_part_use_once(:'org',:'charge') as part_receipt \gset
+select is(public.record_part_use_once(:'org',:'charge'),:'part_receipt'::jsonb,'Same part usage receipt on retry');
+select is((select count(*) from public.inventory_transactions where id=:'u'),1::bigint,'One stock movement');
+select is((select count(*) from public.work_order_costs where id=:'u'),1::bigint,'One part charge');
+select throws_ok(format('select public.record_part_use_once(%L,%L)',:'org',jsonb_set(:'charge','{qty}','2')),
+  'P0001','Operation ID reused for different data','The charge identity is bound to the quantity');
 reset role;
 select jsonb_build_object('p_equipment_id',:'other','p_title','History','p_description','Inspection',
   'p_priority','medium','p_status','completed','p_assignee_id',:'u','p_historical_start_date',now()-interval '3 days',

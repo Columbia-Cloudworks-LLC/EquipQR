@@ -11,6 +11,10 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
+### Fixed
+
+- **Offline repairs** — Edit a part after using it on a job, and change the checklist on a new work order before reconnecting.
+
 ## [3.43.0] - 2027-01-02
 
 ### Added

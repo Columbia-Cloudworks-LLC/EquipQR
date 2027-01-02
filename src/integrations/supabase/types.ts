@@ -7754,6 +7754,10 @@ export type Database = {
         Args: { p_body: Json; p_key: string; p_org: string }
         Returns: Json
       }
+      record_part_use_once: {
+        Args: { p_org: string; p_params: Json }
+        Returns: Json
+      }
       record_work_order_charge: {
         Args: {
           p_cost_id: string

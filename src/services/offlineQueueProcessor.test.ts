@@ -1587,6 +1587,33 @@ describe('OfflineQueueProcessor', () => {
     }), order.id);
   });
 
+  it.each(['remove', 'replace'] as const)('preserves separate order and nested PM versions through a retried %s', async action => {
+    const scope = { userId: USER_ID, organizationId: ORG_ID };
+    const parent = queueService.enqueue({ ...scope, type: 'work_order_create',
+      payload: { title: 'PM service', description: 'Quarterly', equipmentId: 'equip-1', priority: 'medium', hasPM: true } });
+    const edit = queueService.enqueue({ ...scope, type: 'work_order_update', payload: {
+      workOrderId: 'offline-' + parent.id, serverUpdatedAt: 'device-order', data: { title: 'Change' },
+      inspection: { action, id: 'offline-pm-' + parent.id, status: 'pending', version: 'device-pm' },
+    } });
+    mockCreate.mockResolvedValueOnce({ success: true, data: { id: 'job', updated_at: 'order-v1' } });
+    mockCreatePM.mockResolvedValueOnce(null);
+    await processor.processAll();
+    expect(queueService.getById(edit.id)?.payload).toMatchObject({
+      workOrderId: 'job', serverUpdatedAt: 'order-v1', inspection: { version: 'device-pm' },
+    });
+    mockCreatePM.mockResolvedValueOnce({ id: 'pm', created_at: 'pm-v1', updated_at: 'later' });
+    await new OfflineQueueProcessor(queueService, queryClient, () => mockCreatePM.mock.calls.length < 2).processAll();
+    const reopened = new OfflineQueueService(USER_ID, ORG_ID);
+    expect(reopened.getById(edit.id)?.payload).toMatchObject({
+      workOrderId: 'job', serverUpdatedAt: 'order-v1', inspection: { id: 'pm', version: 'pm-v1' },
+    });
+    detailRpc.mockResolvedValueOnce({ data: { id: 'job', updated_at: 'order-v2' } });
+    expect((await new OfflineQueueProcessor(reopened, queryClient).processAll()).succeeded).toBe(1);
+    expect(detailRpc.mock.calls[0][1].p_body).toMatchObject({
+      version: 'order-v1', pm: { action, id: 'pm', version: 'pm-v1' },
+    });
+  });
+
   it('resolves queued PM edits after the PM init is retried separately', async () => {
     const parent = queueService.enqueue({
       type: 'work_order_create',
