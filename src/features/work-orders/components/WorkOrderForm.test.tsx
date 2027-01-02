@@ -1,7 +1,3 @@
-vi.mock('@/features/work-orders/hooks/useCanViewWorkOrderCosts', () => ({
-  useCanViewWorkOrderCostsForWorkOrder: () => true,
-}));
-
 import { mockFilePreview } from '@vitest-harness/utils/mockFilePreview';
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +5,10 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import WorkOrderForm from './WorkOrderForm';
 import type { WorkOrderFormData } from '@/features/work-orders/hooks/useWorkOrderForm';
 import { serviceDateInputValue, todayServiceDate } from '@/features/work-orders/utils/serviceDate';
+
+vi.mock('@/features/work-orders/hooks/useCanViewWorkOrderCosts', () => ({
+  useCanViewWorkOrderCostsForWorkOrder: () => true,
+}));
 
 const mocks = vi.hoisted(() => ({
   memberCount: 2,

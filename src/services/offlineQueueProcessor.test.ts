@@ -590,6 +590,9 @@ describe('OfflineQueueProcessor', () => {
           if (column === 'updated_at') expected = value;
           return query;
         },
+        async single() {
+          return { data: { updated_at: revision, description: 'original' }, error: null };
+        },
         async maybeSingle() {
           writes(expected);
           if (expected !== revision) return { data: null, error: null };
@@ -618,6 +621,84 @@ describe('OfflineQueueProcessor', () => {
       expect(db.query.update).toHaveBeenCalledWith(expect.objectContaining({
         status: 'accepted', assignee_id: null, acceptance_date: new Date(item.timestamp).toISOString(),
       }));
+    });
+
+    function editThenStart() {
+      const scope = { organizationId: ORG_ID, userId: USER_ID };
+      const job = { workOrderId: 'wo-123', serverUpdatedAt: 'v1' };
+      queueService.enqueue({ ...scope, type: 'work_order_update', payload: {
+        ...job, data: { description: 'offline edit' }, changedFields: ['description'],
+        serverSnapshot: { description: 'original' },
+      } });
+      queueService.enqueue({ ...scope, type: 'work_order_status', payload: { ...job, newStatus: 'in_progress' } });
+    }
+
+    it('uses the saved edit revision for Start in the same sync', async () => {
+      editThenStart();
+      const db = server();
+      expect(await processor.processAll()).toMatchObject({ succeeded: 2, failed: 0, conflicts: [] });
+      expect(db.writes.mock.calls).toEqual([['v1'], ['v2']]);
+      expect(db.query.select).toHaveBeenNthCalledWith(2, 'id, updated_at');
+      expect(queueService.getCount()).toBe(0);
+    });
+
+    it.each([true, false])('persists the edit revision across restart and checks a later dispatch edit (%s)', async edited => {
+      editThenStart();
+      const db = server();
+      const first = new OfflineQueueProcessor(queueService, queryClient, () => !db.writes.mock.calls.length);
+      expect(await first.processAll()).toMatchObject({ succeeded: 1, interrupted: true, remaining: 1 });
+      const reopened = new OfflineQueueService(USER_ID, ORG_ID);
+      expect(reopened.getAll()).toMatchObject([{ payload: { newStatus: 'in_progress', serverUpdatedAt: 'v2' } }]);
+      if (edited) db.dispatchEdit();
+      const result = await new OfflineQueueProcessor(reopened, queryClient).processAll();
+      expect(db.writes.mock.calls).toEqual([['v1'], ['v2']]);
+      expect(result.conflicts).toHaveLength(edited ? 1 : 0);
+      if (edited) expect(reopened.getAll()).toMatchObject([{ status: 'failed', payload: { serverUpdatedAt: 'v2' } }]);
+      else expect(reopened.getCount()).toBe(0);
+    });
+
+    it('does not carry a dispatcher revision through a field merge into Start', async () => {
+      editThenStart();
+      const db = server();
+      db.dispatchEdit();
+      expect(await processor.processAll()).toMatchObject({
+        succeeded: 1, failed: 1, conflicts: [{ type: 'status_conflict' }],
+      });
+      expect(db.writes.mock.calls).toEqual([['dispatcher'], ['v1']]);
+    });
+
+    it('keeps other jobs, newer revisions and explicit acceptance on their reviewed baselines', async () => {
+      editThenStart();
+      const [edit] = queueService.getAll();
+      if (edit.type !== 'work_order_update') throw new Error('Missing edit');
+      const scope = { type: 'work_order_status' as const, organizationId: ORG_ID, userId: USER_ID };
+      queueService.enqueue({ ...scope, payload: {
+        workOrderId: 'wo-other', newStatus: 'in_progress', serverUpdatedAt: 'v1',
+      } });
+      queueService.enqueue({ ...scope, payload: {
+        workOrderId: 'wo-123', newStatus: 'completed', serverUpdatedAt: 'newer',
+      } });
+      queueService.enqueue({ ...scope, payload: {
+        workOrderId: 'wo-123', newStatus: 'accepted', serverUpdatedAt: 'v1',
+        acceptance: { expectedAssigneeId: USER_ID },
+      } });
+      queueService.acknowledgeRevision(edit, 'v2');
+      expect(queueService.getAll()).toMatchObject([
+        { payload: { serverUpdatedAt: 'v2' } },
+        { payload: { serverUpdatedAt: 'v1' } },
+        { payload: { serverUpdatedAt: 'newer' } },
+        { payload: { serverUpdatedAt: 'v1' } },
+      ]);
+    });
+
+    it('holds Start until a retrying edit has saved', async () => {
+      editThenStart();
+      const db = server();
+      vi.spyOn(db.query, 'maybeSingle').mockRejectedValueOnce(new Error('Write rejected'));
+      expect(await processor.processAll()).toMatchObject({ succeeded: 0, remaining: 2 });
+      expect(queueService.getAll()).toMatchObject([{ retryCount: 1 }, { retryCount: 0 }]);
+      expect(await processor.processAll()).toMatchObject({ succeeded: 2, failed: 0, conflicts: [] });
+      expect(db.writes.mock.calls).toEqual([['v1'], ['v2']]);
     });
 
     it('uses the revision returned by Accept for Start in the same sync', async () => {

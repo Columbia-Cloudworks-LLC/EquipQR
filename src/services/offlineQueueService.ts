@@ -885,7 +885,10 @@ export class OfflineQueueService {
   }
 
   /** Persist the acknowledgement and the new baseline together, even across a restart. */
-  acknowledgeRevision(item: OfflineQueuePMUpdateItem | OfflineQueueStatusItem, revision: string): void {
+  acknowledgeRevision(
+    item: OfflineQueuePMUpdateItem | OfflineQueueStatusItem | OfflineQueueUpdateItem,
+    revision: string,
+  ): void {
     const queue = this.getAll();
     const index = queue.findIndex(entry => entry.id === item.id);
     if (index < 0) return;
@@ -895,8 +898,8 @@ export class OfflineQueueService {
       if (entry.type === 'pm_update') {
         if (item.type !== 'pm_update' || entry.payload.pmId !== item.payload.pmId) continue;
       } else if (entry.type === 'work_order_status') {
-        // A second explicit acceptance must still prove the originally reviewed state.
-        if (item.type !== 'work_order_status' || entry.payload.acceptance ||
+        // Explicit acceptance must still prove the originally reviewed state.
+        if (item.type === 'pm_update' || entry.payload.acceptance ||
             entry.payload.workOrderId !== item.payload.workOrderId) continue;
       } else continue;
       if (entry.payload.serverUpdatedAt !== item.payload.serverUpdatedAt) continue;
