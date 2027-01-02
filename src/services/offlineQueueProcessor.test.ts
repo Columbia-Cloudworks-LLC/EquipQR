@@ -16,8 +16,10 @@ const { mockCreate, mockSupabaseAuth, mockSupabaseFrom, mockGetSession, mockRefr
   mockGetUser: vi.fn(),
 }));
 
+const detailRpc = vi.hoisted(() => vi.fn());
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
+    rpc: detailRpc,
     from: (...args: unknown[]) => mockSupabaseFrom(...args),
     auth: {
       getClaims: () => mockSupabaseAuth(),
@@ -270,28 +272,12 @@ describe('OfflineQueueProcessor', () => {
     });
     localStorage.setItem(STORAGE_KEY, JSON.stringify([item]));
 
-    const eqCalls: Array<[string, string]> = [];
-    const eqMock = vi.fn((column: string, value: string) => {
-      eqCalls.push([column, value]);
-      return {
-        eq: eqMock,
-        select: vi.fn().mockReturnValue({
-          maybeSingle: vi.fn().mockResolvedValue({ data: {}, error: null }),
-        }),
-      };
+    detailRpc.mockResolvedValueOnce({ data: { id: 'wo-123', updated_at: 'v2', advance: true }, error: null });
+    expect((await processor.processAll()).succeeded).toBe(1);
+    expect(detailRpc).toHaveBeenCalledWith('edit_work_order_once', {
+      p_org: ORG_ID, p_key: item.id,
+      p_body: { job: 'wo-123', version: 'v1', patch: { title: 'Updated title' } },
     });
-
-    mockSupabaseFrom.mockReturnValue({
-      update: vi.fn().mockReturnValue({
-        eq: eqMock,
-      }),
-    });
-
-    const result = await processor.processAll();
-    expect(result.succeeded).toBe(1);
-    expect(eqCalls).toContainEqual(['updated_at', 'v1']);
-    expect(eqCalls).toContainEqual(['id', 'wo-123']);
-    expect(eqCalls).toContainEqual(['organization_id', ORG_ID]);
   });
 
   it('processes work_order_status items via supabase with organization scoping', async () => {
@@ -600,6 +586,18 @@ describe('OfflineQueueProcessor', () => {
           return { data: { id: 'wo-123', updated_at: revision }, error: null };
         },
       };
+      const receipts = new Map<string, { id: string; updated_at: string; advance: boolean }>();
+      detailRpc.mockImplementation(async (_name, { p_key, p_body, p_merge }) => {
+        if (receipts.has(p_key)) return { data: receipts.get(p_key), error: null };
+        const version = p_merge?.version ?? p_body.version;
+        if (version !== revision) return { data: null, error: null };
+        query.eq('updated_at', version);
+        const { data } = await query.maybeSingle();
+        if (!data) return { data: null, error: null };
+        const receipt = { ...data, advance: !p_merge };
+        receipts.set(p_key, receipt);
+        return { data: receipt, error: null };
+      });
       mockSupabaseFrom.mockReturnValue(query);
       return { writes, query, dispatchEdit: () => { revision = 'dispatcher'; } };
     }
@@ -643,12 +641,17 @@ describe('OfflineQueueProcessor', () => {
     }
 
     it.each([true, false])('saves Start before a detail edit across restart, checking for dispatcher changes (%s)', async edited => {
-      startThenEdit();
+      const time = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+      try {
+        startThenEdit();
+      } finally {
+        time.mockRestore();
+      }
       const db = server();
       const first = new OfflineQueueProcessor(queueService, queryClient, () => !db.writes.mock.calls.length);
       expect(await first.processAll()).toMatchObject({ succeeded: 1, interrupted: true, remaining: 1 });
       const reopened = new OfflineQueueService(USER_ID, ORG_ID);
-      expect(reopened.getAll()).toMatchObject([{ payload: { serverUpdatedAt: 'v2' } }]);
+      expect(reopened.getAll()).toMatchObject([{ type: 'work_order_update', payload: { serverUpdatedAt: 'v2' } }]);
       if (edited) db.dispatchEdit();
       const result = await new OfflineQueueProcessor(reopened, queryClient).processAll();
       if (edited) {
@@ -670,12 +673,29 @@ describe('OfflineQueueProcessor', () => {
       expect(db.writes.mock.calls).toEqual([['v1'], ['v2']]);
     });
 
+    it('replays the original detail receipt after a lost response, then starts exactly once', async () => {
+      editThenStart();
+      const db = server();
+      const commit = detailRpc.getMockImplementation();
+      if (!commit) throw new Error('Missing test server');
+      detailRpc.mockImplementationOnce(async (...args: unknown[]) => {
+        await commit(...args);
+        throw new TypeError('Failed to fetch');
+      });
+      expect((await processor.processAll()).interrupted).toBe(true);
+      const reopened = new OfflineQueueService(USER_ID, ORG_ID);
+      expect(await new OfflineQueueProcessor(reopened, queryClient).processAll())
+        .toMatchObject({ succeeded: 2, failed: 0, remaining: 0 });
+      expect(detailRpc.mock.calls.at(-1)).toEqual(detailRpc.mock.calls.at(-2));
+      expect(db.writes.mock.calls).toEqual([['v1'], ['v2']]);
+    });
+
     it('uses the saved edit revision for Start in the same sync', async () => {
       editThenStart();
       const db = server();
       expect(await processor.processAll()).toMatchObject({ succeeded: 2, failed: 0, conflicts: [] });
       expect(db.writes.mock.calls).toEqual([['v1'], ['v2']]);
-      expect(db.query.select).toHaveBeenNthCalledWith(2, 'id, updated_at');
+      expect(db.query.select).toHaveBeenCalledWith('id, updated_at');
       expect(queueService.getCount()).toBe(0);
     });
 
@@ -1509,7 +1529,7 @@ describe('OfflineQueueProcessor', () => {
 
     expect(first.succeeded).toBe(1);
     const afterFirst = queueService.getAll();
-    expect(afterFirst.map(i => i.type).sort()).toEqual(['pm_init', 'pm_update']);
+    expect(afterFirst.map(i => i.type)).toEqual(['pm_init', 'pm_update']);
     expect(queueService.getById(pmUpdate.id)).toMatchObject({ status: 'pending', retryCount: 0 });
 
     mockCreatePM.mockResolvedValueOnce({ id: 'server-pm-3', updated_at: '2026-01-01T12:00:00Z' });

@@ -65,6 +65,24 @@ select is(public.set_work_order_creation_image(:'org',:'job',:'job',:'original_r
   :'photo_revision'::timestamptz,'Photo replay returns the original saved version');
 select ok((select primary_image_id=:'job' and updated_at=:'photo_revision'::timestamptz
   from public.work_orders where id=:'job'),'Photo version belongs to the updated order');
+select jsonb_build_object('job',:'job','version',updated_at,'patch',jsonb_build_object('description','Saved detail'))
+  as details from public.work_orders where id=:'job' \gset
+select public.edit_work_order_once(:'org',:'job',:'details') as receipt \gset
+select ok((:'receipt'::jsonb->>'advance')::boolean and
+  (select description='Saved detail' and updated_at=(:'receipt'::jsonb->>'updated_at')::timestamptz
+   from public.work_orders where id=:'job'),'Detail edit acknowledges the committed version');
+update public.work_orders set description='Later dispatch change' where id=:'job';
+select is(public.edit_work_order_once(:'org',:'job',:'details'),:'receipt'::jsonb,'Lost response returns original receipt');
+select is((select description from public.work_orders where id=:'job'),'Later dispatch change','Replay preserves later updates');
+select throws_ok(format('select public.edit_work_order_once(%L,%L,%L)',:'org',:'job',
+  jsonb_set(:'details','{patch,description}','"different"')),'P0001','Operation ID reused for different data','Receipt bound to patch');
+select jsonb_set(:'details','{version}','"2000-01-01"') as old_detail \gset
+select is(public.edit_work_order_once(:'org',:'other',:'old_detail'),null::jsonb,'No receipt for a stale update');
+select public.edit_work_order_once(:'org',:'other',:'old_detail',
+  jsonb_build_object('version',updated_at,'patch',:'old_detail'::jsonb->'patch')) as merged_receipt
+  from public.work_orders where id=:'job' \gset
+select is(public.edit_work_order_once(:'org',:'other',:'old_detail')->>'advance','false',
+  'Even a replay of a disjoint merge cannot advance a queued status');
 select jsonb_build_object('job',:'job','version',w.updated_at,'patch',jsonb_build_object('title','Changed'),
   'pm',jsonb_build_object('action','remove','id',:'pm','version',p.updated_at,'status',p.status)) as edit
   from public.work_orders w join public.preventative_maintenance p on w.id=p.work_order_id where p.id=:'pm' \gset

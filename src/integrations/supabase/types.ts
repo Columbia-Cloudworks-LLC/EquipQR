@@ -6644,6 +6644,10 @@ export type Database = {
         Args: { p_body: Json; p_key: string; p_org: string }
         Returns: string
       }
+      edit_work_order_once: {
+        Args: { p_body: Json; p_key: string; p_merge?: Json; p_org: string }
+        Returns: Json
+      }
       enqueue_export_job: {
         Args: {
           p_organization_id: string

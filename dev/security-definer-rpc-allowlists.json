@@ -214,6 +214,7 @@
     "create_work_order_once",
     "edit_inventory_item",
     "edit_order_pm",
+    "edit_work_order_once",
     "equipment_delete_impact",
     "equipment_manuals",
     "export_shop_page",
