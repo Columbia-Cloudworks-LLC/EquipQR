@@ -255,7 +255,7 @@
     "istanbul-reports": "^3.2.0",
     "jsdom": "31.3.0",
     "markdownlint-cli2": "0.24.0",
-    "postcss": "^8.5.14",
+    "postcss": "^8.5.35",
     "size-limit": "14.3.0",
     "supabase": "2.116.0",
     "tailwindcss": "4.3.5",
