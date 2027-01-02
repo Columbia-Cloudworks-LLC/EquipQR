@@ -3,9 +3,9 @@ import type { QueuedNoteCreateResult } from '@/components/common/noteSubmitTypes
 import type { NoteCreateMutationInput } from '@/components/common/noteCreateMutationTypes';
 import { logger } from '@/utils/logger';
 
-/** Whether note creation should use the offline queue path (text-only when offline). */
 export type { NoteCreateMutationInput };
 
+/** Offline saves stage photos in the local queue. Online uploads can report partial results. */
 export async function runOfflineAwareNoteCreate<TData>(options: {
   input: NoteCreateMutationInput;
   organizationId: string | undefined;
@@ -34,31 +34,12 @@ export function shouldUseOfflineNotePath(images: File[]): boolean {
   return !navigator.onLine || images.length === 0;
 }
 
-export type QueuedNoteToastOptions = {
-  /** Equipment-style combined message when images were dropped offline. */
-  combinedOfflineMessage?: boolean;
-  /** Work-order-style separate photo warning after offline save. */
-  photoWarningMessage?: string;
-};
-
-/** Toast feedback after a queued offline note create succeeds. */
-export function showQueuedNoteCreateToasts(
-  hadImages: boolean,
-  options: QueuedNoteToastOptions = {},
-): void {
-  if (options.combinedOfflineMessage) {
-    toast.success(
-      hadImages
-        ? 'Note saved offline — text and photos will sync when you reconnect.'
-        : 'Note saved offline — will sync when you reconnect.',
-    );
-    return;
-  }
-
-  toast.success('Note saved offline — will sync when you reconnect.');
-  if (hadImages && options.photoWarningMessage) {
-    toast.warning(options.photoWarningMessage);
-  }
+export function showQueuedNoteCreateToasts(hadImages: boolean): void {
+  toast.success(
+    hadImages
+      ? 'Note and photos saved offline. They will sync when you reconnect.'
+      : 'Note saved offline — will sync when you reconnect.',
+  );
 }
 
 export function handleNoteCreateMutationSuccess(

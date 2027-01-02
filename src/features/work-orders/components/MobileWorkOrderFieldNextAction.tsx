@@ -68,7 +68,7 @@ function syncBannerCopy(sync: MobileWorkOrderFieldNextActionProps['sync']): {
     return { tone: 'warning', message: sync.isOnline ? 'Sync pending' : 'Saved offline - will sync when you reconnect.' };
   }
   if (!sync.isOnline) {
-    return { tone: 'warning', message: 'Saved offline - text and status changes sync when you reconnect.' };
+    return { tone: 'warning', message: 'Offline. Notes, photos and status changes sync when you reconnect.' };
   }
   return null;
 }

@@ -71,7 +71,7 @@ const EquipmentNotesTab: React.FC<EquipmentNotesTabProps> = ({
   const [visibilityFilter, setVisibilityFilter] = useState<NotesVisibilityFilterValue>('all');
   const [mutatingNoteId, setMutatingNoteId] = useState<string | null>(null);
   const { attachedImages, handleImagesAdd, handleImageRemove, clearAttachedImages } =
-    useAttachedNoteImages();
+    useAttachedNoteImages({ allowOffline: true });
   const activeOrganizationId = organizationId ?? currentOrganization?.id;
   const { formatDate: formatNoteDate } = useFormatTimestamp();
 
@@ -108,7 +108,7 @@ const EquipmentNotesTab: React.FC<EquipmentNotesTabProps> = ({
 
   const callbacks = createNoteCreateMutationCallbacks({
     onQueuedOffline: (hadImages) => {
-      showQueuedNoteCreateToasts(hadImages, { combinedOfflineMessage: true });
+      showQueuedNoteCreateToasts(hadImages);
       offlineCtx?.refresh();
     },
     onOnlineSuccess: () => {
