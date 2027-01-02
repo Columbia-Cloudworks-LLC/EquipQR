@@ -254,7 +254,7 @@
     "istanbul-lib-report": "^3.0.1",
     "istanbul-reports": "^3.2.0",
     "jsdom": "31.3.0",
-    "markdownlint-cli2": "0.24.0",
+    "markdownlint-cli2": "0.25.0",
     "postcss": "^8.5.14",
     "size-limit": "14.3.0",
     "supabase": "2.116.0",
