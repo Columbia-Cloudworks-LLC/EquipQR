@@ -1,3 +1,4 @@
+import { mockFilePreview } from '@vitest-harness/utils/mockFilePreview';
 import React from 'react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi, beforeAll, beforeEach, afterEach } from 'vitest';
@@ -229,6 +230,7 @@ describe('QRWorkOrderDialog', () => {
     );
 
     await screen.findByRole('combobox', { name: /pm template/i });
+    mockFilePreview();
     const file = new File(['fake-bytes'], 'site-photo.jpg', { type: 'image/jpeg' });
     await user.upload(screen.getByLabelText(/^photos/i), file);
     await user.click(screen.getByRole('button', { name: /create work order/i }));
