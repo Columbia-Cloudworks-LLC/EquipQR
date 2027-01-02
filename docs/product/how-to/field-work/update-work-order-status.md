@@ -38,9 +38,15 @@ Confirm that the status shows **Completed**. You must reopen a completed job to 
 
 <GuidePlayer guide="close" />
 
+Owners and admins can [review completed work and invoices](../work-orders/review-completed-work) after you finish. Completing a job leaves billing to the office.
+
 ::: tip Waiting on parts
 When you wait on parts, select **Put On Hold** to show why the job has paused.
 :::
+
+## When work spans multiple shifts
+
+After 24 hours in **In Progress**, the office can [check with the technician](../work-orders/review-progress). Work stays open until someone changes the status. Add a note about what remains so the next shift can pick up the job.
 
 ## Related pages
 

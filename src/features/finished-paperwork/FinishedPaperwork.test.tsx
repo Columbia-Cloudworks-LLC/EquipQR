@@ -191,6 +191,18 @@ describe('Finished paperwork desk', () => {
     expect(reviewInvoice).not.toHaveBeenCalled();
   });
 
+  it('keeps a name from the paper separate from the person filing it', async () => {
+    const slip = fixture();
+    open(slip);
+    await screen.findByLabelText('Performed by');
+    change('Performed by', 'written');
+    change('Name on the service record', 'Lee');
+    await click('Save & next');
+    expect(saveSlip).toHaveBeenCalledWith('org', slip.id, slip.revision,
+      expect.objectContaining({ performerName: 'Lee' }));
+    expect(vi.mocked(saveSlip).mock.calls[0][3].performerId).toBeUndefined();
+  });
+
   it('documents a separate approval without unlocking the recorded costs', async () => {
     const slip = fixture();
     slip.state = 'ready';

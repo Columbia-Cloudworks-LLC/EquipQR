@@ -13,7 +13,7 @@ vi.mock('@/hooks/useFormatTimestamp', () => ({
   useFormatTimestamp: () => ({ formatDate: String, formatDateTime: String }),
 }));
 vi.mock('@/contexts/OrganizationContext', () => ({
-  useOrganization: () => ({ currentOrganization: { id: 'org', name: 'Workshop' } }),
+  useOrganization: () => ({ currentOrganization: { id: 'org', name: 'Workshop', userStatus: 'active', userRole: 'owner', memberCount: 1 } }),
 }));
 vi.mock('@/features/organization/hooks/useOrganizationInvitations', () => ({
   useCreateInvitation: () => ({ mutateAsync: send, isPending: false }),
@@ -34,6 +34,8 @@ describe('Invitation lifecycle', () => {
   it.each(['Cancel', 'Send Invitation'])('clears Admin and the address on %s even if email fails', async action => {
     const user = userEvent.setup();
     render(<Invite />);
+    expect(screen.getByText(/until they accept/)).toBeVisible();
+    expect(screen.getByRole('status')).toHaveTextContent(/add them to the equipment team/);
     send.mockRejectedValueOnce(new Error('Email failed'));
     await user.type(screen.getByLabelText('Email Address'), 'test@example.org');
     screen.getByRole('combobox').focus();

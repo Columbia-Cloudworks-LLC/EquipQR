@@ -7,12 +7,12 @@ test('a visitor can try a repair and find the matching work order guide @pr-evid
   await page.goto('/');
   await page.getByRole('button', { name: /^(Reject|Essential Only)$/ }).click();
   await page.evaluate(() => document.fonts.ready);
-  const how = page.getByRole('link', { name: 'See how it works', exact: true }).first();
+  const how = page.getByRole('link', { name: 'Try a sample repair', exact: true }).first();
   await evidenceScreenshot(page, '01-home', { target: how });
   await evidencePause(page, 950);
 
   await how.click();
-  await page.getByRole('button', { name: 'Scan sample tag' }).click();
+  await page.getByRole('button', { name: 'Open sample ticket' }).click();
   await page.getByLabel('Labor (hours)').selectOption('2.5');
   await page.getByLabel('Hoses used').selectOption('3');
   const log = page.getByRole('button', { name: 'Log labor and parts' });

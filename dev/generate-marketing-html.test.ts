@@ -167,6 +167,33 @@ describe('writeAppShellHtml', () => {
 });
 
 describe('writeMarketingHtmlFiles', () => {
+  it('removes only whitespace between head nodes in the marketing output', () => {
+    const projectRoot = mkdtempSync(join(tmpdir(), 'equipqr-marketing-head-'));
+    const distDir = join(projectRoot, 'dist');
+    const comment = '<!-- build\n    <link rel="test"> -->';
+    const preload = '<link rel="modulepreload" crossorigin href="/assets/shared.js">';
+    const css = '<style>\n  body { color: red; }\n</style>';
+    const data = '<script type="application/ld+json">\n  {"name":"A  B <!-- keep -->"}\n</script>';
+    const body = '<!-- keep body -->\n    <noscript>Sign in  here</noscript>';
+    const nodes = [comment, preload, css, data];
+    const template = MINIMAL_DIST_TEMPLATE
+      .replace('</head>', nodes.join('\n    ') + '\n  </head>')
+      .replace('<body>', '<body>\n    ' + body);
+    try {
+      mkdirSync(distDir);
+      writeFileSync(join(distDir, 'index.html'), template);
+
+      writeMarketingHtmlFiles(projectRoot);
+
+      expect(readFileSync(join(distDir, 'app-shell.html'), 'utf-8')).toBe(template);
+      const html = readFileSync(join(distDir, 'faq', 'index.html'), 'utf-8');
+      expect(html).toContain(nodes.join('') + '</head>');
+      expect(html).toContain('<body>\n    ' + body);
+    } finally {
+      rmSync(projectRoot, { recursive: true, force: true });
+    }
+  });
+
   it('preserves app-shell.html before prerendering marketing routes', () => {
     const projectRoot = mkdtempSync(join(tmpdir(), 'equipqr-marketing-dist-'));
     const distDir = join(projectRoot, 'dist');

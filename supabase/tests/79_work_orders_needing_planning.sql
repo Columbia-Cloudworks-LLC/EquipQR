@@ -14,7 +14,8 @@ select ok(not has_function_privilege('anon', 'repair_desk.planning_labels(uuid,u
   and not has_table_privilege('authenticated', 'service_passport.custody', 'select'),
   'the private helper does not grant direct access to custody records');
 select columns_are('public', 'work_orders_needing_planning',
-  array['organization_id','id','title','equipment_name','assignee_id','scheduled_for','visit_passed','created_date','has_pm','team_id'],
+  array['organization_id','id','title','equipment_name','assignee_id','scheduled_for','visit_passed','created_date','has_pm','team_id','in_shop',
+    'start_check_at','start_check_count','in_shop_since'],
   'planning omits private descriptions, costs, dates from invoices and service notes');
 
 \set org '79000000-0000-0000-0000-000000000001'
@@ -109,25 +110,32 @@ select is((select array_agg(id order by id) from public.work_orders_needing_plan
 select is((select id from public.work_orders_needing_planning order by created_date,id limit 1 offset 2),
   :'elapsed'::uuid,'creation ties have stable page boundaries');
 select ok((select has_pm and assignee_id is null and scheduled_for > now() and not visit_passed
-  and title not like '%450%' from public.work_orders_needing_planning where id=:'no_tech'),
+  and start_check_at is null and in_shop_since is null and title not like '%450%' from public.work_orders_needing_planning where id=:'no_tech'),
   'a booked PM request still needs an assignee and omits price text');
-select ok((select scheduled_for is null and not visit_passed and assignee_id=:'tech'
+select ok((select scheduled_for is null and not visit_passed and start_check_at is null and assignee_id=:'tech'
   from public.work_orders_needing_planning where id=:'no_visit'),
   'a timed due date, a view and parts updates never count as a booked visit');
-select ok((select visit_passed and scheduled_for=now()-interval '1 hour'
+select ok((select visit_passed and start_check_at=scheduled_for and scheduled_for=now()-interval '1 hour'
   from public.work_orders_needing_planning where id=:'elapsed'),
   'the last confirmation wins when a visit moves earlier and the visit has passed');
-select ok((select team_id is null and visit_passed and assignee_id is null
+select ok((select team_id is null and visit_passed and start_check_at=now() and assignee_id is null
   from public.work_orders_needing_planning where id=:'no_team'),
   'a visit due now has elapsed even when it also needs an assignee');
+select is((select start_check_count from public.work_orders_needing_planning
+  order by start_check_at nulls last,created_date,id limit 1 offset 4),2::bigint,
+  'missed visits are counted across the full queue even on a later page');
 select ok((select has_pm from public.work_orders_needing_planning where id=:'field_job'),
   'a checklist PM is identifiable without a title prefix');
 select set_config('request.jwt.claim.sub',:'admin',true);
 select is((select count(*) from public.work_orders_needing_planning),5::bigint,'an active admin sees all teams');
+select is((select start_check_count from public.work_orders_needing_planning limit 1),2::bigint,
+  'an admin counts both assigned and unassigned missed visits');
 select set_config('request.jwt.claim.sub',:'manager',true);
 select is((select array_agg(id order by id) from public.work_orders_needing_planning),
   array[:'no_tech',:'no_visit',:'elapsed']::uuid[],
   'a mixed-role manager sees managed teams only and the latest booking from the timeline');
+select is((select start_check_count from public.work_orders_needing_planning limit 1),1::bigint,
+  'a manager counts the assigned late visit only within their team');
 select is((select count(*) from repair_desk.planning_labels(:'org',:'truck','Test title')),0::bigint,
   'the private label lookup also excludes a technician-only team');
 select set_config('request.jwt.claim.sub',:'tech',true);
@@ -154,13 +162,88 @@ select ok(public.record_work_order_milestone(:'org',:'incoming','scheduled',now(
   'an active owner can book the visit through the real scheduling RPC');
 select is((select count(*) from public.work_orders_needing_planning where id=:'incoming'),0::bigint,
   'a future booking plus an assignment completes the plan immediately');
+select ok(public.record_work_order_milestone(:'org',:'incoming','in_shop'),
+  'an owner can replace a visit with in-shop work');
+select ok(not public.record_work_order_milestone(:'org',:'incoming','in_shop'),
+  'repeated in-shop choices are idempotent');
+select is((select count(*) from public.work_orders_needing_planning where id=:'incoming'),0::bigint,
+  'fresh assigned in-shop work needs no visit');
+select ok(public.record_work_order_milestone(:'org',:'incoming','scheduled',now()+interval '3 hours'),
+  'the same time can be booked again after an in-shop decision');
 update public.work_orders set assignee_id=null where id=:'incoming';
 select is((select count(*) from public.work_orders_needing_planning where id=:'incoming'),1::bigint,
   'removing the technician also reopens a booked assigned job');
+select ok(public.record_work_order_milestone(:'org',:'incoming','in_shop'),
+  'an unassigned job can be marked in shop');
+select ok((select in_shop and scheduled_for is null and not visit_passed
+  from public.work_orders_needing_planning where id=:'incoming'),
+  'an unassigned in-shop job needs only an assignee');
 update public.work_orders set status='cancelled' where id=:'incoming';
 update public.work_orders set status='in_progress' where id=:'elapsed';
 select is((select count(*) from public.work_orders_needing_planning where id in (:'incoming',:'elapsed')),0::bigint,
   'cancelled and started jobs leave the queue without fabricated plan changes');
+
+-- now() is fixed in this transaction. Exercise the exact elapsed-hour
+-- boundary, one second before it and the order of competing confirmations.
+reset role;
+update public.work_orders set assignee_id=:'owner' where id=:'field_job';
+insert into public.work_order_milestones(organization_id,work_order_id,milestone,created_at) values
+  (:'org',:'no_visit','in_shop',now()-interval '24 hours'),
+  (:'org',:'no_tech','in_shop',now()-interval '26 hours'),
+  (:'org',:'field_job','in_shop',now()-interval '23 hours 59 minutes 59 seconds'),
+  (:'org',:'no_team','in_shop',now()-interval '23 hours'),
+  (:'org',:'planned','in_shop',now()-interval '36 hours');
+insert into public.work_order_milestones(organization_id,work_order_id,milestone,created_at)
+select organization_id,id,'in_shop',now()-interval '3 days' from public.work_orders
+where organization_id=:'org' and (is_historical or equipment_id=:'released'
+  or status in ('in_progress','on_hold','completed','cancelled'));
+select count(*) as alerts from public.notifications where organization_id=:'org' \gset
+set local role authenticated;
+select is((select array_agg(id order by start_check_at nulls last,created_date,id) from public.work_orders_needing_planning),
+  array[:'no_tech',:'no_visit',:'no_team']::uuid[],
+  'oldest due checks come first, excluding fresh assigned, rebooked, historical, transferred and inactive work');
+select ok((select in_shop and scheduled_for is null and not visit_passed and in_shop_since=now()-interval '24 hours'
+  and start_check_at=now() and start_check_count=2 and assignee_id=:'tech'
+  from public.work_orders_needing_planning where id=:'no_visit'),
+  'assigned shop work returns at exactly 24 hours despite a later deadline, view and parts updates');
+select ok((select in_shop and assignee_id is null and start_check_at=now()-interval '2 hours'
+  and scheduled_for is null from public.work_orders_needing_planning where id=:'no_tech'),
+  'an overdue in-shop switch supersedes a future booking and still needs an assignee');
+select ok((select in_shop and assignee_id is null and start_check_at is null and not visit_passed
+  from public.work_orders_needing_planning where id=:'no_team'),
+  'switching a missed visit to fresh in-shop work clears just the start check');
+select is((select count(*) from public.work_orders_needing_planning where id=:'field_job'),0::bigint,
+  'accepted in-shop work with an assignee is still fresh one second before 24 hours');
+select ok(not public.record_work_order_milestone(:'org',:'no_visit','in_shop'),
+  'repeating in-shop work after parts updates does not move the check');
+update public.work_orders set description='Edited without starting', due_date=null where id=:'no_visit';
+select ok((select start_check_at=now() from public.work_orders_needing_planning where id=:'no_visit'),
+  'an ordinary edit and clearing a deadline do not postpone a check');
+reset role;
+select is((select count(*) from public.notifications where organization_id=:'org'),:'alerts'::bigint,
+  'reaching or reviewing a start check sends no alerts');
+update public.work_order_milestones set created_at=now()-interval '27 hours'
+where work_order_id=:'field_job' and milestone='in_shop';
+set local role authenticated;
+select ok((select start_check_at=now()-interval '3 hours' and start_check_count=3 and has_pm
+  from public.work_orders_needing_planning where id=:'field_job'),
+  'an accepted and assigned PM without a deadline also returns for review');
+select set_config('request.jwt.claim.sub',:'manager',true);
+select is((select start_check_count from public.work_orders_needing_planning order by start_check_at,id limit 1 offset 1),
+  2::bigint,'a manager never counts due starts from a technician-only team');
+select set_config('request.jwt.claim.sub',:'owner',true);
+select ok(public.record_work_order_milestone(:'org',:'no_visit','scheduled',now()+interval '1 hour'),
+  'a future appointment replaces the old shop plan');
+select is((select count(*) from public.work_orders_needing_planning where id=:'no_visit'),0::bigint,
+  'an assigned job leaves review after rebooking');
+select ok(public.record_work_order_milestone(:'org',:'no_visit','in_shop'),
+  'switch back to the shop after rebooking');
+select is((select count(*) from public.work_orders_needing_planning where id=:'no_visit'),0::bigint,
+  'a genuine switch starts a new in-shop window');
+update public.work_orders set status='in_progress' where id=:'field_job';
+update public.work_orders set status='cancelled' where id=:'no_tech';
+select ok((select id=:'no_team' and start_check_count=0 from public.work_orders_needing_planning),
+  'starting and cancelling remove due checks while the missing assignee stays visible');
 
 select * from finish();
 rollback;

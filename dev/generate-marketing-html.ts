@@ -6,6 +6,7 @@
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'fs';
 import { dirname, join } from 'path';
 import { pathToFileURL } from 'node:url';
+import { compactMarketingHead } from './compact-marketing-head.mjs';
 import { scanPhoto } from '../src/lib/landingImage';
 import { shopPages } from '../src/lib/shopPages';
 import {
@@ -221,11 +222,12 @@ export function writeMarketingHtmlFiles(cwd: string = process.cwd()): void {
 
   const template = readFileSync(sourceIndex, 'utf-8');
   writeAppShellHtml(distDir, template);
+  const marketingTemplate = compactMarketingHead(template);
 
   for (const route of MARKETING_ROUTES) {
     const outPath = distPathForRoute(route.path, distDir);
     mkdirSync(dirname(outPath), { recursive: true });
-    const html = prerenderMarketingHtmlTemplate(template, route);
+    const html = prerenderMarketingHtmlTemplate(marketingTemplate, route);
     writeFileSync(outPath, html, 'utf-8');
   }
 

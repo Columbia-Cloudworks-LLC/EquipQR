@@ -53,7 +53,7 @@ jobs:
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
     steps:
       - name: Set up Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '24'
 
@@ -115,6 +115,9 @@ jobs:
           SUPABASE_PROJECT_REF: ${{ env.SUPABASE_PROJECT_REF }}
         run: node dev/ci/check-auth-config.mjs
 
+      - name: Require empty Supabase security and performance reports (read only)
+        run: node dev/ci/check-advisors.mjs
+
   locked-dependencies:
     name: Verify release dependency graph
     if: github.event_name == 'push' || inputs.mode == 'apply'
@@ -126,7 +129,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .nvmrc
       - run: bash dev/ci/install-locked.sh --ignore-scripts
@@ -148,7 +151,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
       - name: Set up Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '24'
 

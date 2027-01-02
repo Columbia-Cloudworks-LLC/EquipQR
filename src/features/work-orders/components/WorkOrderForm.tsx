@@ -1,3 +1,4 @@
+import { isSingleUserShop } from '@/utils/singleUserShop';
 import { VideoGuideLink } from '@/components/support/VideoGuideLink';
 import { formatItemCount } from '@/features/pm-templates/utils/formatItemCount';
 import { useCanViewWorkOrderCostsForWorkOrder } from '@/features/work-orders/hooks/useCanViewWorkOrderCosts';
@@ -136,7 +137,8 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
 }) => {
   const { currentOrganization } = useOrganization();
   const { getUserTeamIds } = useSession();
-  const { equipment: equipmentPerms, workOrders: orderPerms } = useUnifiedPermissions();
+  const { equipment: equipmentPerms, workOrders: orderPerms, context } = useUnifiedPermissions();
+  const solo = isSingleUserShop(currentOrganization) && !!context?.userId && context.organizationId === currentOrganization?.id;
   const { canManageOrganization } = usePermissions();
   // Logging completed work writes historical records, which the database limits to admins.
   const canViewLabor = useCanViewWorkOrderCostsForWorkOrder(workOrder);
@@ -246,6 +248,10 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
     if (submitted.isHistorical) {
       const nextServiceDate =
         pinned.completedDate && submitted.completedDate ? submitted.completedDate : todayServiceDate();
+      if (pinned.assignee) {
+        carryOver.performerMode = submitted.performerMode;
+        carryOver.performerName = submitted.performerName;
+      }
       carryOver.isHistorical = true;
       carryOver.status = 'completed';
       carryOver.completedDate = nextServiceDate;
@@ -274,7 +280,10 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
   // A logged PM is saved as completed with this checklist, so hold the save
   // (button and Ctrl/Cmd+Enter) until the selected template's items are in hand.
   const isOnline = useBrowserOnline();
-  const missingPerformer = isLogMode && !form.values.assigneeId;
+  const previousMember = !isEditMode && solo && !!form.values.assigneeId && form.values.assigneeId !== context?.userId;
+  const missingPerformer = isLogMode && (form.values.performerMode === 'named'
+    ? !form.values.performerName?.trim()
+    : form.values.performerMode !== 'unknown' && !form.values.assigneeId);
   const isChecklistPending = isLogMode && Boolean(form.values.hasPM) && !logChecklist.isReady;
 
   const chosenMachine = preSelectedEquipment?.id === form.values.equipmentId
@@ -286,7 +295,7 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
   const missingStep = !form.values.title?.trim() ? 'Enter a title.'
     : !form.values.equipmentId ? 'Choose equipment.'
     : missingChecklist ? 'Choose a PM template or turn off Include PM.' : null;
-  const saveDisabled = missingChecklist || cannotCreate || isSubmitting || missingPerformer || isChecklistPending || (isLogMode && !isOnline);
+  const saveDisabled = previousMember || missingChecklist || cannotCreate || isSubmitting || missingPerformer || isChecklistPending || (isLogMode && !isOnline);
 
   const handleSubmit = async () => {
     if (saveDisabled) return;
@@ -321,6 +330,9 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
       form.setValue('completedDate', undefined);
       form.setValue('historicalStartDate', undefined);
     }
+    form.setValue('performerMode', undefined);
+    form.setValue('performerName', undefined);
+    form.setValue('assigneeId', null);
     // Both modes reuse this field for different things; never carry a reading across.
     form.setValue('equipmentWorkingHours', undefined);
     form.setValue('quickBooksSyncReady', false);
@@ -627,31 +639,75 @@ const WorkOrderForm: React.FC<WorkOrderFormProps> = ({
                 )}
               </div>
 
-              {(
-                <WorkOrderAssignment
-                  values={{ assigneeId: form.values.assigneeId }}
-                  errors={{ assigneeId: form.errors.assigneeId }}
-                  setValue={form.setValue}
-                  organizationId={currentOrganization?.id || ''}
-                  equipmentId={form.values.equipmentId || undefined}
-                  label={isLogMode ? 'Performed by' : 'Assignee'}
-                  hint={
-                    isLogMode && !form.values.assigneeId
-                      ? 'Choose who did the work. If unknown, keep this form open and ask your team. Closing it discards these entries.'
-                      : !isEditMode && !isLogMode
-                        ? 'Taking a call? Confirm the machine, job site and problem. Assign the person heading out and have them open the job before you hang up.'
-                        : undefined
-                  }
-                  labelAction={
-                    isRapidEntry ? (
-                      <WorkOrderPinToggle
-                        field={isLogMode ? 'Performed by' : 'Assignee'}
-                        pinned={pinned.assignee}
-                        onPinnedChange={(value) => setPinned((prev) => ({ ...prev, assignee: value }))}
-                      />
-                    ) : undefined
-                  }
-                />
+              {!isEditMode && !isLogMode && solo && !form.values.assigneeId ? (
+                <p className="text-sm">Assigned to you. You can plan a visit or mark this as in-shop work after saving.</p>
+              ) : isLogMode && ((solo && !previousMember) || form.values.performerMode) ? (
+                <fieldset className="space-y-2">
+                  <legend className="flex items-center gap-2 text-sm font-medium">
+                    Performed by
+                    {isRapidEntry && (
+                      <WorkOrderPinToggle field="Performed by" pinned={pinned.assignee}
+                        onPinnedChange={value => setPinned(prev => ({ ...prev, assignee: value }))} />
+                    )}
+                  </legend>
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" variant={form.values.assigneeId ? 'default' : 'outline'}
+                      aria-pressed={!!form.values.assigneeId} onClick={() => {
+                        form.setValue('performerMode', undefined);
+                        form.setValue('assigneeId', solo ? context?.userId : null);
+                      }}>{solo ? 'I did the work' : 'Choose a member'}</Button>
+                    {(['named', 'unknown'] as const).map(choice => (
+                      <Button key={choice} type="button" variant={form.values.performerMode === choice ? 'default' : 'outline'}
+                        aria-pressed={form.values.performerMode === choice} onClick={() => {
+                          form.setValue('assigneeId', null);
+                          form.setValue('performerMode', choice);
+                        }}>{choice === 'named' ? 'Enter a name' : 'Unknown'}</Button>
+                    ))}
+                  </div>
+                  {form.values.performerMode === 'named' && (
+                    <Input aria-label="Name on the service record" placeholder="Name on the service record"
+                      maxLength={100} value={form.values.performerName ?? ''}
+                      onChange={event => form.setValue('performerName', event.target.value)} />
+                  )}
+                  <p className="text-xs text-muted-foreground">
+                    Choose who did the work. The signed-in account is recorded separately.
+                    {solo && ' “I did the work” credits the shop owner.'}
+                  </p>
+                </fieldset>
+              ) : (
+                <div className="space-y-1">
+                  <WorkOrderAssignment
+                    values={{ assigneeId: form.values.assigneeId }}
+                    errors={{ assigneeId: form.errors.assigneeId }}
+                    setValue={form.setValue}
+                    organizationId={currentOrganization?.id || ''}
+                    equipmentId={form.values.equipmentId || undefined}
+                    label={isLogMode ? 'Performed by' : 'Assignee'}
+                    hint={
+                      previousMember ? 'That person is no longer active. Choose a new assignment.'
+                        : isLogMode && !form.values.assigneeId
+                        ? 'Choose who did the work or record a name from the service sheet.'
+                        : !isEditMode && !isLogMode
+                          ? 'Taking a call? Confirm the machine, job site and problem. Assign the person heading out and have them open the job before you hang up.'
+                          : undefined
+                    }
+                    labelAction={
+                      isRapidEntry ? (
+                        <WorkOrderPinToggle
+                          field={isLogMode ? 'Performed by' : 'Assignee'}
+                          pinned={pinned.assignee}
+                          onPinnedChange={(value) => setPinned((prev) => ({ ...prev, assignee: value }))}
+                        />
+                      ) : undefined
+                    }
+                  />
+                  {isLogMode && (
+                    <Button type="button" variant="link" className="px-0" onClick={() => {
+                      form.setValue('assigneeId', null);
+                      form.setValue('performerMode', 'named');
+                    }}>Record a name or unknown performer</Button>
+                  )}
+                </div>
               )}
 
               {isLogMode ? (

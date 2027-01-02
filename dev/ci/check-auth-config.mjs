@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Read-only guard for the hosted Supabase Auth settings that Done-For-You
- * claiming depends on (issue #1648 review).
+ * claiming depends on (issue #1648 review) and the hosted Auth advisors.
  *
  * A staged yard is claimed by whoever proves control of the staged email.
  * That proof is auth.users.email_confirmed_at, which only means something
@@ -36,6 +36,14 @@ export function evaluateAuthConfig(config) {
   report.push(`mailer_secure_email_change_enabled: ${String(config.mailer_secure_email_change_enabled)}`);
   if (config.mailer_secure_email_change_enabled !== true) {
     errors.push('mailer_secure_email_change_enabled must be true: changing to a staged email claims its yard.');
+  }
+
+  if (!Number.isInteger(config.mailer_otp_length) || config.mailer_otp_length < 8) {
+    errors.push('mailer_otp_length must be at least 8 for email verification.');
+  }
+  if (config.db_max_pool_size_unit !== 'percent' || !Number.isInteger(config.db_max_pool_size)
+      || config.db_max_pool_size < 1 || config.db_max_pool_size > 100) {
+    errors.push('Set the Auth database pool to a valid percentage of available connections.');
   }
 
   const enabled = Object.entries(config)

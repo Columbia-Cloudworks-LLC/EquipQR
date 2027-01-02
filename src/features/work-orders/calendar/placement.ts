@@ -1,3 +1,4 @@
+import { type WorkPlan, startReviewAt } from '../utils/workPlan';
 import {
   applyDueWrite,
   isDueOverdue,
@@ -24,12 +25,14 @@ export type CalendarWorkOrderSource = DueColumns & {
   estimatedHours?: number | null;
   estimated_hours?: number | null;
   _isPendingSync?: boolean;
+  is_historical?: boolean | null;
+  visitPlan?: WorkPlan;
 };
 
 export type CalendarItem = {
   readonly workOrderId: string;
   readonly title: string;
-  readonly placement: CalendarPlacement;
+  readonly placement: CalendarPlacement | { kind: 'plan'; plan: WorkPlan; noStart: boolean };
   readonly editability: CalendarEditability;
   readonly status: WorkOrderStatus;
   readonly priority: WorkOrderPriority;
@@ -78,6 +81,27 @@ export function toCalendarItem(
     priority: source.priority,
     overdue: isDueOverdue(due, source.status, nowMs, timeZone),
   };
+}
+
+// A plan is a read-only milestone. A deadline is separate and retains its own
+// edit rules, even when both fall on the same day or at exactly the same time.
+export function toCalendarItems(
+  source: CalendarWorkOrderSource,
+  editability: CalendarEditability,
+  timeZone?: string,
+  nowMs: number = Date.now(),
+): CalendarItem[] {
+  const deadline = toCalendarItem(source, editability, timeZone, nowMs);
+  const plan = source.visitPlan;
+  if (!plan || source.is_historical || source.status === 'cancelled' || source.status === 'completed') return [deadline];
+  const reviewAt = startReviewAt(source, plan);
+  const visit: CalendarItem = {
+    ...deadline,
+    editability: { kind: 'readOnly', reason: 'plan' },
+    overdue: false,
+    placement: { kind: 'plan', plan, noStart: reviewAt !== undefined && reviewAt <= nowMs },
+  };
+  return deadline.placement.kind === 'unscheduled' ? [visit] : [visit, deadline];
 }
 
 export function applyCalendarDrag(

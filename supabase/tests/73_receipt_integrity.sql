@@ -50,6 +50,13 @@ select is((select is_matching_input from public.get_alternates_for_part_number(:
  false,'an alternate is not itself the searched number');
 select pg_temp.receive('receive',jsonb_build_object('version',0,'source','C1','tag','MIX','unit','ea','qty',1,
  'bin','A-02','item',:'part','data','{"sku":"CAT-1R-0749","barcode":"GN-105295","condition":"sealed"}'::jsonb));
+-- An alternate may explain a hold without becoming a direct catalog hit.
+select pg_temp.receive('find','{"trace":"GN 105295"}') as related_hits \gset
+select is(:'related_hits'::jsonb#>>'{0,tag}','MIX','a restricted alternate remains visible');
+select is(:'related_hits'::jsonb#>>'{0,related}','true','a group search flags related stock');
+select is(:'related_hits'::jsonb#>>'{0,direct}','false','group membership alone is not a direct match');
+select is(jsonb_array_length(pg_temp.receive('find','{"numbers":["CAT1R0749"],"trace":"GN-105295"}')),
+  1,'a lot matching both a marking and a related hold appears once');
 select '{"version":1,"decision":{"keep":"1","fit":"shop","reason":"restock","test":"sealed","fitConfirmed":"true","finalLabels":"true"}}' as approval \gset
 select ok(pg_temp.rejected('approve',:'approval'),'direct SKU cannot hide a pending alternate');
 select is((select quantity_on_hand from public.inventory_items where id=:'part'),3,'failed approval posts nothing');

@@ -146,7 +146,7 @@ const TemplateCard: React.FC<TemplateCardProps> = ({
               onClick={() => onClone(template.id)}
               className="flex-1"
               disabled={!canClone}
-              title={!canClone ? 'Custom PM templates require user licenses' : ''}
+              title={!canClone ? 'Custom PM templates are unavailable for this account' : ''}
             >
               {!canClone && <Lock className="mr-1 h-3 w-3" />}
               <Copy className="mr-1 h-3 w-3" />
@@ -411,7 +411,7 @@ const PMTemplates = () => {
             <Button
               onClick={handleCreateTemplate}
               disabled={!canCreateCustomTemplates}
-              title={!canCreateCustomTemplates ? 'Custom PM templates require user licenses' : ''}
+              title={!canCreateCustomTemplates ? 'Custom PM templates are unavailable for this account' : ''}
               className="shrink-0"
             >
               {!canCreateCustomTemplates && <Lock className="mr-2 h-4 w-4" />}
@@ -425,8 +425,7 @@ const PMTemplates = () => {
         <Alert>
           <Lock className="h-4 w-4" />
           <AlertDescription>
-            Custom PM templates require user licenses. You can still use global templates like the Forklift PM checklist. 
-            <strong> Purchase user licenses to create, edit, and clone custom PM templates.</strong>
+            Custom PM templates are unavailable for this account. You can still use global templates like the Forklift PM checklist.
           </AlertDescription>
         </Alert>
       )}
@@ -530,7 +529,7 @@ const PMTemplates = () => {
             <p className="text-muted-foreground mb-6">
               {canCreateCustomTemplates 
                 ? 'Create your first PM checklist template to get started.'
-                : 'Purchase user licenses to create custom PM templates, or use the available global templates.'}
+                : 'Choose an available global template.'}
             </p>
             {isAdmin && canCreateCustomTemplates && (
               <Button onClick={handleCreateTemplate}>

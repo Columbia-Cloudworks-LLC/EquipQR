@@ -39,8 +39,9 @@ export function WorkOrderAgenda({ items, range, anchor, onDateChange, onRangeCha
   const grouped = new Map<string, CalendarItem[]>();
   for (const item of items) {
     const p = item.placement;
-    const day =
-      p.kind === 'timed'
+    const day = p.kind === 'plan'
+      ? calendarDayInTimeZone(Date.parse(p.plan.at), timeZone)
+      : p.kind === 'timed'
         ? calendarDayInTimeZone(p.dueAt.epochMs, timeZone)
         : p.kind === 'dueDay'
           ? p.day
@@ -79,12 +80,14 @@ export function WorkOrderAgenda({ items, range, anchor, onDateChange, onRangeCha
           <Button variant="outline" size="icon" className="h-11 w-11 shrink-0" aria-label={`Next ${grain}`} onClick={() => move(1)}><ChevronRight className="h-4 w-4" /></Button>
         </div>
         <h2 className="text-base font-semibold" aria-live="polite">{grain === 'day' ? dayLabel(anchorDate) : `Week of ${dayLabel(start)}`}</h2>
-        <p className="text-xs text-muted-foreground">Local dates and times. Unscheduled work appears on its creation date.</p>
+        <p className="text-xs text-muted-foreground">Local times. Visits and deadlines appear separately. Jobs without a visible plan or deadline appear on the date created.</p>
       </div>
       {days.map(date => {
         const key = calendarDayToIso(todayLocal(date.getTime()));
         const rows = [...(grouped.get(key) ?? [])].sort((a, b) => {
-          const time = (item: CalendarItem) => item.placement.kind === 'timed' ? item.placement.dueAt.epochMs : 0;
+          const time = (item: CalendarItem) => item.placement.kind === 'plan'
+            ? Date.parse(item.placement.plan.at)
+            : item.placement.kind === 'timed' ? item.placement.dueAt.epochMs : 0;
           return time(a) - time(b) || a.title.localeCompare(b.title);
         });
         return (
@@ -93,11 +96,19 @@ export function WorkOrderAgenda({ items, range, anchor, onDateChange, onRangeCha
             {rows.length === 0 ? <p className="py-2 text-sm text-muted-foreground">No work orders for this date.</p> : (
               <ul className="space-y-2">
                 {rows.map(item => (
-                  <li key={item.workOrderId}>
+                  <li key={item.placement.kind + item.workOrderId}>
                     <button type="button" onClick={() => onSelect(item.workOrderId)} className="w-full rounded-lg border p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                      <span className="block break-words font-medium">{item.title}</span>
+                      <span className="block wrap-anywhere font-medium">{item.title}</span>
                       <span className="my-1 block text-sm">
-                        {item.placement.kind === 'timed' ? `Due ${formatTime(new Date(item.placement.dueAt.epochMs))}` : item.placement.kind === 'unscheduled' ? 'Unscheduled' : 'All-day due date'}
+                        {item.placement.kind === 'plan' ? (
+                          <>
+                            {item.placement.plan.kind === 'scheduled'
+                              ? 'Visit ' + formatTime(item.placement.plan.at)
+                              : 'In-shop plan posted · No visit needed'}
+                            {item.placement.noStart && <span className="block font-semibold text-destructive">No start recorded</span>}
+                          </>
+                        ) : item.placement.kind === 'timed' ? `Due ${formatTime(new Date(item.placement.dueAt.epochMs))}`
+                          : item.placement.kind === 'unscheduled' ? 'No deadline' : 'All-day due date'}
                         {isItemOverdue(item) && <span className="ml-2 font-medium text-destructive">Overdue</span>}
                       </span>
                       <Badge className={getWorkOrderStatusColor(item.status)}>{formatStatus(item.status)}</Badge>

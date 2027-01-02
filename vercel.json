@@ -57,6 +57,22 @@
   },
   "rewrites": [
     {
+      "source": "/images/brand/eqr-logo/black.png",
+      "destination": "/images/brand/logos/EquipQR-Logo-Black.png"
+    },
+    {
+      "source": "/images/brand/eqr-logo/grayscale.png",
+      "destination": "/images/brand/logos/EquipQR-Logo-Grey.png"
+    },
+    {
+      "source": "/images/brand/eqr-logo/inverse.png",
+      "destination": "/images/brand/logos/EquipQR-Logo-Purple-White-Text.png"
+    },
+    {
+      "source": "/images/brand/eqr-logo/transparent.png",
+      "destination": "/images/brand/logos/EquipQR-Logo-Purple-Dark-Text.png"
+    },
+    {
       "source": "/images/brand/logos/columbia-cloudworks-logo.png",
       "destination": "/images/brand/logos/Columbia-Cloudworks-Logo-Large.png"
     },

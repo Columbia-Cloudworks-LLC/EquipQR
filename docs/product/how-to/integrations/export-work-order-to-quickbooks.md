@@ -19,6 +19,8 @@ An export creates an unsent invoice in QuickBooks Online from a completed work o
 
 <GuidePlayer guide="how-export-work-order-to-quickbooks" />
 
+Use [Review completed work](../work-orders/review-completed-work) to find jobs that still need a review or an invoice. Confirm that someone sent each draft before you close out the job.
+
 ## Before you begin
 
 Finalize the work order before you export, because completion locks the notes, images, and costs. Confirm each of the following conditions:
@@ -67,6 +69,8 @@ To check and send the invoice, complete the following steps:
 2. Check the PM charge, labor, parts, customer, tax, and dates. Adjust them in QuickBooks if needed. EquipQR includes the PM charge you confirmed during export.
 3. Set the payment options that you want. EquipQR creates each invoice with online payments turned off.
 4. Send the invoice from QuickBooks.
+
+After sending, [follow up on unpaid invoices](../work-orders/follow-up-on-invoices) in **Review payments**.
 
 To show service dates next to the service lines, open QuickBooks and select **Manage**, then **Customization**, then **Service date**. The printed column carries the label **Date**. Check your customer view and your printable invoice, because a phone can hide the dates behind the invoice details.
 

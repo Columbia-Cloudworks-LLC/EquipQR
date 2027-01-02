@@ -254,7 +254,7 @@ describe('usePMTemplates', () => {
       });
 
       await waitFor(() => {
-        expect(toast.error).toHaveBeenCalledWith('Custom PM templates require user licenses. Please upgrade your plan.');
+        expect(toast.error).toHaveBeenCalledWith('Your current role cannot change this PM template.');
       });
       expect(toast.error).toHaveBeenCalledTimes(1);
       expect(toast.success).not.toHaveBeenCalled();
@@ -326,7 +326,7 @@ describe('usePMTemplates', () => {
       });
 
       await waitFor(() => {
-        expect(toast.error).toHaveBeenCalledWith('Custom PM templates require user licenses. Please upgrade your plan.');
+        expect(toast.error).toHaveBeenCalledWith('Your current role cannot change this PM template.');
       });
       expect(toast.error).toHaveBeenCalledTimes(1);
       expect(toast.success).not.toHaveBeenCalled();
@@ -399,7 +399,7 @@ describe('usePMTemplates', () => {
       });
 
       await waitFor(() => {
-        expect(toast.error).toHaveBeenCalledWith('Custom PM templates require user licenses. Please upgrade your plan.');
+        expect(toast.error).toHaveBeenCalledWith('Your current role cannot change this PM template.');
       });
       expect(toast.error).toHaveBeenCalledTimes(1);
       expect(toast.success).not.toHaveBeenCalled();

@@ -31,7 +31,7 @@ test('shop walkthrough and product images lead to signup @pr-evidence', async ({
   await page.keyboard.press('Escape');
   await tag.click();
   await expect(page).toHaveURL(/\/#how-it-works$/);
-  await page.getByRole('button', { name: /scan sample tag/i }).click();
+  await page.getByRole('button', { name: /open sample ticket/i }).click();
   await page.getByLabel('Labor (hours)').selectOption('2');
   await page.getByLabel('Hoses used').selectOption('3');
   await page.getByRole('button', { name: /log labor and parts/i }).click();

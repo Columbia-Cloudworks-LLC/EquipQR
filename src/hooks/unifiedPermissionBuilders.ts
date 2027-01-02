@@ -17,7 +17,6 @@ type HasPermission = (
 ) => boolean;
 type HasRole = (roles: string | string[]) => boolean;
 type TeamCheck = (teamId: string) => boolean;
-type CurrentOrganizationSummary = { memberCount?: number } | null | undefined;
 const OPERATIONAL_TEAM_ROLES = new Set<UserContext['teamMemberships'][number]['role']>([
   'owner',
   'manager',
@@ -209,7 +208,6 @@ export function buildInventoryPermissions(hasRole: HasRole) {
 }
 
 export function buildEquipmentNotesPermissions(
-  currentOrganization: CurrentOrganizationSummary,
   userContext: UserContext | null,
   hasRole: HasRole,
   isTeamMember: TeamCheck,
@@ -219,7 +217,6 @@ export function buildEquipmentNotesPermissions(
     const hasTeamAccess = equipmentTeamId ? isTeamMember(equipmentTeamId) : true;
     const isTeamManager = equipmentTeamId ? canManageTeam(equipmentTeamId) : false;
     const isOrgAdmin = hasRole(['owner', 'admin']);
-    const isSingleUserOrg = currentOrganization?.memberCount === 1;
 
     return {
       canViewNotes: hasTeamAccess || isOrgAdmin,
@@ -229,7 +226,7 @@ export function buildEquipmentNotesPermissions(
       canEditAnyNote: isOrgAdmin || isTeamManager,
       canDeleteOwnNote: note => note.author_id === userContext?.userId,
       canDeleteAnyNote: isOrgAdmin || isTeamManager,
-      canUploadImages: !isSingleUserOrg && (hasTeamAccess || isOrgAdmin),
+      canUploadImages: hasTeamAccess || isOrgAdmin,
       canDeleteImages: isOrgAdmin || isTeamManager,
       canSetDisplayImage: isOrgAdmin || isTeamManager,
     };

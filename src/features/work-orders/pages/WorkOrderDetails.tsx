@@ -1,3 +1,6 @@
+import { PaymentFollowUp } from '../components/PaymentFollowUp';
+import { OfficeReview } from '../components/OfficeReview';
+import { isOrgAdminRole } from '@/features/teams/utils/teamAccessScope';
 import RequestUpdates from '../components/RequestUpdates';
 import { isOfflineId } from '../types/offlineMergedWorkOrder';
 import { EvidenceLink } from '@/features/private-evidence/EvidenceLink';
@@ -401,6 +404,20 @@ const WorkOrderDetails = () => {
     costsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  const officeReview = user && currentOrganization.id === workOrder.organization_id &&
+    isOrgAdminRole(currentOrganization.userRole) && currentOrganization.userStatus === 'active' &&
+    !currentOrganization.isSupportAccess &&
+    !isOfflineId(workOrder.id) && (
+      <>
+        {workOrder.status === 'completed' && (
+          <OfficeReview key={'review-' + workOrder.id + user.id} org={currentOrganization.id} job={workOrder.id}
+            open={searchParams.get('billing') === 'review'} />
+        )}
+        <PaymentFollowUp key={'payment-' + workOrder.id + user.id} org={currentOrganization.id} job={workOrder.id}
+          open={searchParams.get('payments') === 'review'} delivery={searchParams.get('delivery')} />
+      </>
+    );
+
   const jobTools = (
     <>
       {user && currentOrganization.id === workOrder.organization_id &&
@@ -492,6 +509,7 @@ const WorkOrderDetails = () => {
                   Notes &amp; activity
                 </Button>
               </div>
+              {officeReview}
               {jobTools}
             </>
           )}
@@ -509,6 +527,7 @@ const WorkOrderDetails = () => {
                 </div>
                 <span className="text-muted-foreground">{formatStatus(workOrder.status)}</span>
               </div>
+              {officeReview}
               <WorkOrderDetailsMobileContent
                 workOrder={workOrder}
                 equipment={equipment}

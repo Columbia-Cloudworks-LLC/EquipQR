@@ -9,6 +9,9 @@ const mocks = vi.hoisted(() => ({
   success: vi.fn(), error: vi.fn(), queued: false, queueStatus: vi.fn(),
 }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: () => mocks } }));
+vi.mock('@/contexts/OrganizationContext', () => ({
+  useOrganization: () => ({ currentOrganization: { id: 'shop', memberCount: 1, userRole: 'owner', userStatus: 'active' } }),
+}));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'me' } }) }));
 vi.mock('@/contexts/OfflineQueueContext', () => ({ useOfflineQueueOptional: () => null }));
 vi.mock('@/services/offlineAwareService', () => ({
@@ -62,6 +65,14 @@ describe('accepting a submitted order', () => {
       await expect(result.current.mutateAsync(input)).rejects.toThrow('offline');
     });
     expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it('leaves an accepted assignment unstarted when a new member has joined', async () => {
+    mocks.single.mockResolvedValue({ data: { member_count: 2 } });
+    mocks.maybeSingle.mockResolvedValue({ data: { id: 'order', status: 'assigned' } });
+    const result = renderMutation();
+    await act(async () => { await result.current.mutateAsync(input); });
+    expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({ status: 'assigned', assignee_id: 'me' }));
   });
 
   it('confirms the solo start once', async () => {

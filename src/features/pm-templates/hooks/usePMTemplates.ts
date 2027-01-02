@@ -99,7 +99,7 @@ export const useCreatePMTemplate = () => {
     onError: (error) => {
       console.error('Error creating template:', error);
       if (error.message?.includes('insufficient privileges') || error.message?.includes('permission')) {
-        toast.error('Custom PM templates require user licenses. Please upgrade your plan.');
+        toast.error('Your current role cannot change this PM template.');
       } else {
         toast.error('Failed to create template');
       }
@@ -150,7 +150,7 @@ export const useUpdatePMTemplate = () => {
     onError: (error) => {
       console.error('Error updating template:', error);
       if (error.message?.includes('insufficient privileges') || error.message?.includes('permission')) {
-        toast.error('Custom PM templates require user licenses. Please upgrade your plan.');
+        toast.error('Your current role cannot change this PM template.');
       } else {
         toast.error('Failed to update template');
       }
@@ -241,7 +241,7 @@ export const useClonePMTemplate = () => {
     onError: (error) => {
       console.error('Error cloning template:', error);
       if (error.message?.includes('insufficient privileges') || error.message?.includes('permission')) {
-        toast.error('Custom PM templates require user licenses. Please upgrade your plan.');
+        toast.error('Your current role cannot change this PM template.');
       } else {
         toast.error('Failed to clone template');
       }

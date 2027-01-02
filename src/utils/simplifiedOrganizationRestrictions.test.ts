@@ -27,7 +27,7 @@ describe('simplifiedOrganizationRestrictions', () => {
   describe('getRestrictionMessage', () => {
     it('should return message for canManageTeams', () => {
       expect(getRestrictionMessage('canManageTeams')).toContain('Team management');
-      expect(getRestrictionMessage('canManageTeams')).toContain('user licenses');
+      expect(getRestrictionMessage('canManageTeams')).toContain('owner');
     });
 
     it('should return message for canAssignEquipmentToTeams', () => {
@@ -40,11 +40,11 @@ describe('simplifiedOrganizationRestrictions', () => {
 
     it('should return message for canAccessFleetMap', () => {
       expect(getRestrictionMessage('canAccessFleetMap')).toContain('Fleet Map');
-      expect(getRestrictionMessage('canAccessFleetMap')).toContain('premium');
+      expect(getRestrictionMessage('canAccessFleetMap')).toContain('unavailable');
     });
 
     it('should return message for canInviteMembers', () => {
-      expect(getRestrictionMessage('canInviteMembers')).toContain('licenses');
+      expect(getRestrictionMessage('canInviteMembers')).toContain('invite members');
     });
 
     it('should return message for canCreateCustomPMTemplates', () => {
@@ -52,11 +52,11 @@ describe('simplifiedOrganizationRestrictions', () => {
     });
 
     it('should return message for hasAvailableSlots', () => {
-      expect(getRestrictionMessage('hasAvailableSlots')).toContain('No available user licenses');
+      expect(getRestrictionMessage('hasAvailableSlots')).toContain('pending invitations');
     });
 
     it('should return message for upgradeMessage', () => {
-      expect(getRestrictionMessage('upgradeMessage')).toContain('Purchase licenses');
+      expect(getRestrictionMessage('upgradeMessage')).toContain('People & access');
     });
   });
 });

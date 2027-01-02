@@ -11,6 +11,7 @@ import type { WorkOrderFormData } from '@/features/work-orders/hooks/useWorkOrde
 import { serviceDateInputValue, todayServiceDate } from '@/features/work-orders/utils/serviceDate';
 
 const mocks = vi.hoisted(() => ({
+  memberCount: 2,
   submitForm: vi.fn(),
   submissionProps: { current: null as null | Record<string, unknown> },
   canManageOrganization: vi.fn(() => true),
@@ -25,7 +26,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/contexts/OrganizationContext', () => ({
-  useOrganization: () => ({ currentOrganization: { id: 'org-1', userRole: 'owner' } }),
+  useOrganization: () => ({ currentOrganization: { id: 'org-1', userRole: 'owner', userStatus: 'active', memberCount: mocks.memberCount } }),
 }));
 
 vi.mock('@/hooks/useSession', () => ({
@@ -38,6 +39,7 @@ vi.mock('@/hooks/usePermissions', () => ({
 
 vi.mock('@/hooks/useUnifiedPermissions', () => ({
   useUnifiedPermissions: () => ({
+    context: { userId: 'owner', organizationId: 'org-1' },
     equipment: { canCreateForTeam: () => false },
     workOrders: { canCreateAny: true, canCreateForTeam: () => true },
   }),
@@ -196,6 +198,7 @@ describe('WorkOrderForm', () => {
     mocks.quickBooksEnabled.mockReturnValue(true);
     mocks.submitForm.mockResolvedValue(undefined);
     mocks.loadingTemplate = false;
+    mocks.memberCount = 2;
   });
 
   describe('New Work Order mode', () => {
@@ -373,13 +376,47 @@ describe('WorkOrderForm', () => {
       expect(titleInput().value).toBe('Hydraulic line');
     });
 
+    it('keeps an in-progress service sheet when another person joins', async () => {
+      mocks.memberCount = 1;
+      const form = <WorkOrderForm open onClose={vi.fn()} />;
+      const view = render(form);
+      expect(screen.getByText(/Assigned to you/)).toBeVisible();
+      fireEvent.click(screen.getByRole('radio', { name: 'Log Completed' }));
+      enterJobDetails('Repair from old sheet');
+      expect(screen.getByTestId('submit-button')).toBeDisabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Enter a name' }));
+      expect(screen.getByTestId('submit-button')).toBeDisabled();
+      fireEvent.change(screen.getByLabelText('Name on the service record'), { target: { value: 'Lee' } });
+      mocks.memberCount = 2;
+      view.rerender(<WorkOrderForm open onClose={vi.fn()} />);
+      expect(screen.getByRole('button', { name: 'Choose a member' })).toBeVisible();
+      expect(titleInput().value).toBe('Repair from old sheet');
+      await waitFor(() => expect(screen.getByTestId('submit-button')).toBeEnabled());
+      fireEvent.click(screen.getByTestId('submit-button'));
+      await waitFor(() => expect(mocks.submitForm).toHaveBeenCalledOnce());
+      expect(lastSubmitted()).toMatchObject({ performerMode: 'named', performerName: 'Lee', assigneeId: null });
+    });
+
+    it('lets a sole owner choose their own work or explicitly record unknown', async () => {
+      mocks.memberCount = 1;
+      renderForm();
+      fireEvent.click(screen.getByRole('radio', { name: 'Log Completed' }));
+      enterJobDetails('Unmarked sheet');
+      fireEvent.click(screen.getByRole('button', { name: 'I did the work' }));
+      await waitFor(() => expect(screen.getByTestId('submit-button')).toBeEnabled());
+      fireEvent.click(screen.getByRole('button', { name: 'Unknown' }));
+      fireEvent.click(screen.getByTestId('submit-button'));
+      await waitFor(() => expect(mocks.submitForm).toHaveBeenCalledOnce());
+      expect(lastSubmitted()).toMatchObject({ performerMode: 'unknown', assigneeId: null });
+    });
+
     it('blocks saving and Ctrl+Enter until the actual performer has been selected', async () => {
       renderForm();
       fireEvent.click(screen.getByRole('radio', { name: 'Log Completed' }));
       enterJobDetails('Hydraulic hose swap');
 
       expect(screen.getByLabelText('Performed by')).toHaveValue('');
-      expect(screen.getByText(/If unknown, keep this form open and ask your team/i)).toBeVisible();
+      expect(screen.getByText(/Choose who did the work or record a name/i)).toBeVisible();
       expect(screen.getByTestId('submit-button')).toBeDisabled();
       fireEvent.click(screen.getByTestId('submit-button'));
       fireEvent.keyDown(titleInput(), { key: 'Enter', ctrlKey: true });

@@ -278,7 +278,7 @@ function TeamReport({ org, id }: { org: string; id: string }) {
     </div>
   );
 }
-export function ShopReadiness({ desk, draft, org }: { desk: Desk; draft: Settings; org: string }) {
+export function ShopReadiness({ desk, draft, org, solo }: { solo?: boolean; desk: Desk; draft: Settings; org: string }) {
   const [selectedTeamId, setSelectedTeamId] = useState(desk.teams[0]?.id || '');
   const team = desk.teams.find((t) => t.id === selectedTeamId && /^[a-zA-Z0-9_-]+$/.test(t.id))?.id ?? '';
   if (!desk.admin) return null;
@@ -295,13 +295,12 @@ export function ShopReadiness({ desk, draft, org }: { desk: Desk; draft: Setting
     ...unlinked.map((t) => 'Link a payer for ' + t.name + '.'),
     ...(noRates.length ? ['Set rates before billing ' + noRates.join(', ') + '.'] : []),
     ...(!draft.units.length ? ['Add stock units, sources and prices.'] : []),
-    ...(!draft.grants.some((g) => g.invoice && g.issueStock && g.teamIds.length)
+    ...(!solo && !draft.grants.some((g) => g.invoice && g.issueStock && g.teamIds.length)
       ? ['No employee has both stock and invoice access.']
       : []),
   ];
-  return (
+  const checks = (
     <section className="space-y-3 rounded-lg border bg-muted/40 p-4 text-sm">
-      <h3 className="text-base font-semibold">Before handing over the stack</h3>
       {issues.length ? (
         <ul className="ml-4 list-disc">
           {issues.map((issue) => (
@@ -309,7 +308,7 @@ export function ShopReadiness({ desk, draft, org }: { desk: Desk; draft: Setting
           ))}
         </ul>
       ) : (
-        <p>Assigned teams have payers. Review employee access and unit conversions below.</p>
+        <p>{solo ? 'Review pricing and unit conversions below.' : 'Assigned teams have payers. Review employee access and unit conversions below.'}</p>
       )}
       <div className="rounded border bg-background px-3 py-2">
         <p className="font-medium">Invoice status checks</p>
@@ -343,5 +342,13 @@ export function ShopReadiness({ desk, draft, org }: { desk: Desk; draft: Setting
       </p>}
       <TeamReport key={org + team} id={team} org={org} />
     </section>
+  );
+  return (
+    <details open={!solo || (!!desk.sync?.issue && !firstCheck) || !!expired}>
+      <summary className="cursor-pointer font-semibold">
+        {solo ? 'QuickBooks and stock setup' : 'Before handing over the stack'}
+      </summary>
+      {checks}
+    </details>
   );
 }

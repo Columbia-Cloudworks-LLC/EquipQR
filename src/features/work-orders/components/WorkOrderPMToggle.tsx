@@ -146,7 +146,10 @@ export const WorkOrderPMToggle: React.FC<WorkOrderPMToggleProps> = ({
         </button>
       )}
       {includePM && selectedEquipment && !isError && !isLoading && !templates.length && (
-        <p className="text-sm text-muted-foreground">No saved templates available. Ask an admin to add one or turn off Include PM.</p>
+        <p className="text-sm text-muted-foreground">
+          {allowStandard ? 'Use the standard checklist if it fits this machine. ' : 'No saved templates available. '}
+          Add a checklist in PM Templates or turn off Include PM.
+        </p>
       )}
     </div>
   );

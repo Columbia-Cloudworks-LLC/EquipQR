@@ -486,6 +486,76 @@
       "Choose Approve or Decline, type your full name and confirm your choice. Sign once. Print or save a copy before leaving the page."
     ]
   },
+  "how-follow-up-on-invoices": {
+    "title": "Follow up on unpaid invoices",
+    "device": "All devices",
+    "seconds": 36,
+    "article": "work-orders/follow-up-on-invoices",
+    "steps": [
+      "Find sent invoices. On Home or Work Orders, select Review payments. Owners and admins see every team.",
+      "Check the balance. Match the invoice and verify any payments in your billing records before contacting a customer.",
+      "Set the next check. Choose Set next check, enter a time and a private note for the next shift, then select Save check.",
+      "Return to the list. Scheduled checks stay visible. Look for Check now when the time arrives.",
+      "Verify full payment. For a manual invoice, select Confirm payment and enter a payment reference. Save the confirmation only after checking your records.",
+      "Correct a mistake. Use Correct payment and Reopen payment follow-up to restore the invoice to the list."
+    ]
+  },
+  "how-review-completed-work": {
+    "title": "Review completed work and invoices",
+    "device": "All devices",
+    "seconds": 36,
+    "article": "work-orders/review-completed-work",
+    "steps": [
+      "Find completed work. Open Home or Work Orders. Owners and admins select Review completed work to check the whole shop.",
+      "Open the job. Check the machine, technician notes, labor and parts. Check whether someone already sent an invoice.",
+      "Record the review. If the customer still needs an invoice, choose Reviewed · Invoice still needed and select Save review.",
+      "Check the list again. The job stays visible for billing. A QuickBooks draft still needs someone to send it.",
+      "Confirm delivery. For a copy you handed to a customer, select Invoice sent manually. Enter the invoice reference and select Save review.",
+      "Check the outcome. The job leaves the list once review and billing are complete. Choose No customer invoice and give a reason for a repair without a charge."
+    ]
+  },
+  "how-confirm-starts": {
+    "title": "Check a visit with no recorded start",
+    "device": "All devices",
+    "seconds": 36,
+    "article": "work-orders/confirm-starts",
+    "steps": [
+      "Review planning. Open Home or Work Orders. Look for starts to confirm. A visit counts at the agreed time, even when there is no deadline.",
+      "Confirm the start. Find No start recorded. Check the machine, technician and time zone. Check your own job or call the technician.",
+      "Check the current plan. Open the work order. Confirm when the technician can start. In-shop work returns for review after 24 hours without a start.",
+      "Move a visit. In Post shop update, select Work scheduled. Enter the new agreed time and select Share update. Leave the deadline alone.",
+      "Check again. If the new time arrives and nobody has started the job, the office sees it again in Review planning.",
+      "Start work. Technicians can check Assigned to you on Calendar or Agenda. Select Start work when you begin. The job leaves the planning list."
+    ]
+  },
+  "how-review-progress": {
+    "title": "Check work still in progress after 24 hours",
+    "device": "All devices",
+    "seconds": 36,
+    "article": "work-orders/review-progress",
+    "steps": [
+      "Start work. Select Start work. Working alone? Accept & start also starts the 24-hour clock when online.",
+      "Review the list. At shift change, open Home or Work Orders. Select Review follow-ups even when the bell is clear.",
+      "Check progress. Find Check progress. Review your own work or call the technician. Agree on the next step.",
+      "Set a private check. If work continues, select Set next check. Choose a time in the displayed zone and save it.",
+      "Check back. The repair stays visible. When Check due appears, confirm what changed and update the record.",
+      "Confirm the outcome. Complete finished work. Put blocked work on hold. Resuming starts a new 24-hour window."
+    ]
+  },
+  "how-review-holds": {
+    "title": "Follow up on held jobs and parts",
+    "device": "All devices",
+    "seconds": 36,
+    "article": "work-orders/review-holds",
+    "steps": [
+      "Find jobs to check. Open Home or Work Orders. At shift change, select Review follow-ups for holds and parts.",
+      "Check with the supplier. Look for No check set or Check due. Open the job and confirm what is missing. Use Back to return.",
+      "Set the next check. Select Set next check. Choose a time in the displayed zone and save it. Only the shop sees this reminder.",
+      "Follow up when due. The job stays on the list. When the time comes, call the supplier again. If needed, change the next check.",
+      "Confirm receipt. When all expected parts arrive, open Post shop update. Select Parts received, then Share update.",
+      "Resume work. The job is still on hold. Confirm the technician can restart, then select Resume work."
+    ]
+  },
   "how-review-planning": {
     "title": "Find accepted work that needs planning",
     "device": "All devices",
@@ -493,7 +563,7 @@
     "article": "work-orders/review-planning",
     "steps": [
       "Open Review planning. Start on Home or Work Orders. Check this list at shift change, even if the bell is clear.",
-      "Start with the oldest job. The lift repair needs a technician and a visit. Open the job to see what the shop has promised.",
+      "Check missing starts first, then the oldest jobs. The lift repair needs a technician and a visit. Open the job to see what the shop has promised.",
       "Assign a technician. Select the pencil by Assigned to. Choose a technician and select Save. Use browser Back to check the list.",
       "Check what remains. The lift still needs a visit. A deadline leaves the start time open. Agree on a time to visit.",
       "Share the visit time. Open Post shop update and choose Work scheduled. Check the time zone, enter the start and select Share update.",

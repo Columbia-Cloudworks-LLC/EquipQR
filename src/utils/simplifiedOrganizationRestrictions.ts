@@ -28,15 +28,15 @@ export const getSimplifiedOrganizationRestrictions = (): SimplifiedOrganizationR
 
 export const getRestrictionMessage = (restriction: keyof SimplifiedOrganizationRestrictions): string => {
   const messages = {
-    canManageTeams: 'Team management requires user licenses. Purchase licenses to unlock collaboration features.',
-    canAssignEquipmentToTeams: 'Equipment team assignment requires user licenses. Purchase licenses to unlock this feature.',
-    canUploadImages: 'Image uploads require user licenses. Purchase licenses to unlock this feature.',
-    canAccessFleetMap: 'Fleet Map is a premium add-on. Enable it from your billing settings.',
-    canInviteMembers: 'Purchase licenses to invite team members.',
-    canCreateCustomPMTemplates: 'Custom PM templates require user licenses. Purchase licenses to create and manage custom preventative maintenance checklists.',
-    hasAvailableSlots: 'No available user licenses. Purchase more licenses to invite team members.',
-    upgradeMessage: 'Purchase licenses to unlock collaboration features.'
+    canManageTeams: 'Team management requires an owner or administrator.',
+    canAssignEquipmentToTeams: 'Equipment team assignment is unavailable for this account.',
+    canUploadImages: 'Image uploads require access to this equipment.',
+    canAccessFleetMap: 'Fleet Map is unavailable for this account.',
+    canInviteMembers: 'Only owners and administrators can invite members.',
+    canCreateCustomPMTemplates: 'Custom PM templates require an owner or administrator.',
+    hasAvailableSlots: 'Check pending invitations before inviting another member.',
+    upgradeMessage: 'Check your role in People & access.'
   };
-  
-  return messages[restriction] || 'This feature requires user licenses for your organization.';
+
+  return messages[restriction];
 };

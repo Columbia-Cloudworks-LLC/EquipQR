@@ -6,6 +6,9 @@ export const workOrders = {
   list: (orgId: string, filters?: Record<string, unknown>) =>
     filters ? ['work-orders', orgId, 'filtered', filters] as const
             : ['work-orders', orgId] as const,
+  // The billing segment also excludes office details from offline storage.
+  billing: (orgId: string) => ['work-orders', orgId, 'paged', 'billing'] as const,
+  followUp: (orgId: string) => ['work-orders', orgId, 'paged', 'follow-up'] as const,
   planning: (orgId: string) => ['work-orders', orgId, 'paged', 'planning'] as const,
   pagedList: (orgId: string, spec?: WorkOrderPagedListKeySpec) =>
     spec

@@ -43,6 +43,26 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 describe('Owner setup', () => {
+  it('keeps a solo draft while revealing delegation when someone joins', () => {
+    const client = new QueryClient();
+    const view = (solo: boolean) => (
+      <QueryClientProvider client={client}>
+        <Setup org="org" user="owner" desk={desk} solo={solo} onSaved={vi.fn()} />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(view(true));
+    expect(screen.getByText(/finish paperwork yourself/)).toBeVisible();
+    expect(screen.queryByText('Employee access')).toBeNull();
+    expect(screen.queryByText(/No employee has/)).toBeNull();
+    input('Your label for paperwork to review later', 'Look over Friday');
+    tick(/Enable finished paperwork/);
+    rerender(view(false));
+    expect(screen.getByLabelText('Who reviews exceptions?')).toHaveValue('Look over Friday');
+    expect(screen.getByRole('checkbox', { name: /Enable finished paperwork/ })).toBeChecked();
+    expect(screen.getByLabelText('Add employee')).toBeVisible();
+    expect(configure).not.toHaveBeenCalled();
+  });
+
   it('does not offer shop settings to a clerk', () => {
     setup(false);
     expect(screen.queryByText('Employee access')).not.toBeInTheDocument();

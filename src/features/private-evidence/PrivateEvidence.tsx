@@ -1,3 +1,4 @@
+import { isSingleUserShop } from '@/utils/singleUserShop';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -44,10 +45,10 @@ export default function PrivateEvidence() {
     return <Link className="inline-block p-6 underline" to={pathFor()}>Open the private document register</Link>;
   }
   return <Register key={[org.id, user.id, org.userRole, subjectId, subject.data].join('/')}
-    org={org.id} context={context} user={user.id} />;
+    org={org.id} context={context} user={user.id} solo={isSingleUserShop(org)} />;
 }
 
-function Register({ org, context, user }: { org: string; context?: Context; user: string }) {
+function Register({ org, context, user, solo }: { solo: boolean; org: string; context?: Context; user: string }) {
   const client = useQueryClient();
   const { timeZone, formatDateTime } = useFormatTimestamp();
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone }).format(new Date());
@@ -99,7 +100,7 @@ function Register({ org, context, user }: { org: string; context?: Context; user
     </div>
   );
   if (!data) return <p role="status" className="p-6">Loading private documents…</p>;
-  const details = { org, people: data.reviewers, owner: data.owner, context };
+  const details = { org, self: solo ? user : undefined, people: data.reviewers, owner: data.owner, context };
   const term = search.toLowerCase().trim();
   const rows = data.documents.filter(doc => (!mine || doc.assignedTo === user) && (!kind || kind === doc.kind) &&
       (!linked || doc.linked.length) &&
@@ -155,7 +156,8 @@ function Register({ org, context, user }: { org: string; context?: Context; user
               </Link>
             </>
           ) : <p className="max-w-2xl text-sm text-muted-foreground">
-            Owners and admins can open private files. Only owners can open files attached to finished paperwork.
+            {solo ? 'You can review and verify files here. Unverified files stay in Needs action until you review them.' :
+              'Owners and admins can open private files. Only owners can open files attached to finished paperwork.'}
           </p>}
         </div>
         {!id && !creating && !adding && (
@@ -200,8 +202,8 @@ function Register({ org, context, user }: { org: string; context?: Context; user
                 <option value="">All document types</option>
                 {Object.entries(documentKinds).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
               </select>
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={mine}
-                onChange={e => setMine(e.target.checked)} />Assigned to me</label>
+              {(!solo || mine) && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={mine}
+                onChange={e => setMine(e.target.checked)} />Assigned to me</label>}
               {context && ['equipment','ticket','paper','transport','finance'].includes(context.subject) &&
                 <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={linked}
                   onChange={e => setLinked(e.target.checked)} />Linked here</label>}

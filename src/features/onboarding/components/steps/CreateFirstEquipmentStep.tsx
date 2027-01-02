@@ -1,3 +1,4 @@
+import { isSingleUserShop } from '@/utils/singleUserShop';
 import React, { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -44,6 +45,7 @@ export const CreateFirstEquipmentStep: React.FC<CreateFirstEquipmentStepProps> =
   const [manufacturer, setManufacturer] = useState('');
   const [model, setModel] = useState('');
   const [serialNumber, setSerialNumber] = useState('');
+  const [unitNumber, setUnitNumber] = useState('');
   const [location, setLocation] = useState('');
   const [status, setStatus] = useState<'active' | 'maintenance' | 'inactive'>('active');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -78,6 +80,7 @@ export const CreateFirstEquipmentStep: React.FC<CreateFirstEquipmentStepProps> =
           manufacturer: manufacturer.trim(),
           model: model.trim(),
           serial_number: serialNumber.trim(),
+          custom_attributes: unitNumber.trim() ? { unit_number: unitNumber.trim() } : {},
           status,
           location: location.trim(),
           installation_date: installationDate,
@@ -112,7 +115,7 @@ export const CreateFirstEquipmentStep: React.FC<CreateFirstEquipmentStepProps> =
         onCreateModeChange={setCreatingTeam}
         disabled={isSubmitting}
         requireTeam
-        showBillingCallout
+        showBillingCallout={!isSingleUserShop(currentOrganization)}
         id="onboarding-equipment-team"
       />
       {errors.team_id && <p className="text-sm text-destructive">{errors.team_id}</p>}
@@ -150,6 +153,12 @@ export const CreateFirstEquipmentStep: React.FC<CreateFirstEquipmentStepProps> =
           )}
         </div>
         <div className="space-y-2">
+          <Label htmlFor="onboarding-unit">Unit number or asset ID (optional)</Label>
+          <Input id="onboarding-unit" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+            placeholder="EX-014" value={unitNumber} onChange={e => setUnitNumber(e.target.value)} />
+          <p className="text-sm text-muted-foreground">Enter your existing tag number for search. Print an EquipQR tag for scanning.</p>
+        </div>
+        <div className="space-y-2">
           <Label htmlFor="onboarding-location">Location *</Label>
           <Input
             id="onboarding-location"
@@ -181,7 +190,9 @@ export const CreateFirstEquipmentStep: React.FC<CreateFirstEquipmentStepProps> =
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-sm text-sm text-muted-foreground">
-          {creatingTeam ? 'Create and select the team or cancel before continuing.' : 'You can change the team above without losing these details.'}
+          {creatingTeam ? 'Create and select the team or cancel before continuing.'
+            : isSingleUserShop(currentOrganization) ? 'Keep your own equipment in My shop or choose a customer team for billing.'
+            : 'You can change the team above without losing these details.'}
         </p>
         {saveFailed && isOnline && (
           <p role="alert" className="text-sm text-destructive">

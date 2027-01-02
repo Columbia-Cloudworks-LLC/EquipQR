@@ -21,7 +21,8 @@ export function isDashboardQuery(queryKey: readonly unknown[], organizationId: s
   const [key, org, scope] = queryKey;
   if (key === 'pm-status') return org === 'org' && scope === organizationId;
   return org === organizationId && typeof key === 'string' && (
-    (key === 'work-orders' && scope === 'paged' && queryKey[3] === 'planning') ||
+    (key === 'work-orders' && scope === 'paged' && (queryKey[3] === 'planning' || queryKey[3] === 'follow-up' ||
+      (queryKey[3] === 'billing' && queryKey[4] === 'queue'))) ||
     key.startsWith('dashboard-') || key === 'team-based-dashboard-stats' ||
     key === 'team-based-equipment' || key === 'team-based-recent-work-orders' ||
     key === 'team-fleet-efficiency' || key === 'first-job'

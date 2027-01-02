@@ -1,3 +1,7 @@
+import { areRecordsOnAccessibleTeam } from '@/features/teams/utils/teamAccessScope';
+import { canReadDashboardTeam } from '@/features/dashboard/utils/dashboardTeamScope';
+import { AssignedVisits } from '../calendar/AssignedVisits';
+import { usePlanClock } from '../hooks/usePlanClock';
 import { isWorkOrderEditLocked } from '@/features/work-orders/utils/workOrderNotePermissions';
 import { DEVICE_NAVIGATION_ENABLED } from '@/lib/flags';
 import { PartsDesk } from '../commercial/PartsDesk';
@@ -24,6 +28,9 @@ import PageHeader from '@/components/layout/PageHeader';
 import WorkOrderForm from '@/features/work-orders/components/WorkOrderForm';
 import { SubmittedRequestsNotice } from '../components/SubmittedRequestsNotice';
 import { WorkPlanningQueue } from '../components/WorkPlanningQueue';
+import { WorkFollowUpQueue } from '../components/WorkFollowUpQueue';
+import { WorkOfficeQueue } from '../components/WorkOfficeQueue';
+import { WorkPaymentQueue } from '../components/WorkPaymentQueue';
 import { AutoAssignmentBanner } from '@/features/work-orders/components/AutoAssignmentBanner';
 import { WorkOrderFilters } from '@/features/work-orders/components/WorkOrderFilters';
 import { WorkOrdersList } from '@/features/work-orders/components/WorkOrdersList';
@@ -49,7 +56,7 @@ import {
   persistDue,
   resolveWorkOrdersChrome,
   serializeChromeParams,
-  toCalendarItem,
+  toCalendarItems,
   WORK_ORDERS_VIEW_MODE_KEY,
   CalendarRangeToggle,
   WorkOrdersViewToggle,
@@ -159,11 +166,19 @@ const WorkOrders = () => {
 
   const { data: calendarServerRows = [], isLoading: calendarLoading, isError: calendarError, refetch: refetchCalendar } = useTeamBasedWorkOrders(
     {},
-    { enabled: chrome.surface === 'calendar', selectedTeamId },
+    // One authorized read for both the selected calendar and my visits.
+    { enabled: chrome.surface === 'calendar', selectedTeamId: null },
   );
   const calendarMerged = useOfflineMergedWorkOrders(calendarServerRows);
+  const accessibleOrders = useMemo(() => {
+    if (chrome.surface !== 'calendar' || teamAccessLoading || currentOrganization?.userStatus !== 'active') return [];
+    // Recheck persisted reads and pending offline creates against current access.
+    return calendarMerged.filter(order => order.organization_id === currentOrganization.id &&
+      (!order._isPendingSync || order.created_by === currentUser?.id) &&
+      areRecordsOnAccessibleTeam(isManager, userTeamIds, order.teamId, order.equipmentTeamId, order.equipment?.team_id));
+  }, [calendarMerged, chrome.surface, teamAccessLoading, currentOrganization, currentUser?.id, isManager, userTeamIds]);
   const calendarRows = useMemo(() => {
-    if (chrome.surface !== 'calendar') return [];
+    if (!canReadDashboardTeam(selectedTeamId, userTeamIds, isManager)) return [];
     const effectiveTeamFilter =
       selectedTeamId === null
         ? filters.teamFilter
@@ -172,7 +187,7 @@ const WorkOrders = () => {
           : selectedTeamId;
 
     return filterWorkOrders(
-      calendarMerged,
+      accessibleOrders,
       {
         ...filters,
         dueDateFilter: 'all',
@@ -180,11 +195,12 @@ const WorkOrders = () => {
       },
       currentUser?.id,
     );
-  }, [calendarMerged, chrome.surface, currentUser?.id, filters, selectedTeamId]);
+  }, [accessibleOrders, currentUser?.id, filters, selectedTeamId, userTeamIds, isManager]);
 
+  const calendarNow = usePlanClock(accessibleOrders);
   const calendarItems = useMemo(() => {
-    return calendarRows.map((wo) => {
-      return toCalendarItem(
+    return calendarRows.flatMap((wo) => {
+      return toCalendarItems(
         wo,
         calendarEditability({
           engineCanEdit: permissions.workOrders.getPermissions(mapToWorkOrderData(wo)).canEdit,
@@ -192,9 +208,10 @@ const WorkOrders = () => {
           isOfflinePending: Boolean(wo._isPendingSync) || wo.id.startsWith('offline-'),
         }),
         timeZone,
+        calendarNow,
       );
     });
-  }, [calendarRows, permissions, timeZone]);
+  }, [calendarRows, permissions, timeZone, calendarNow]);
 
   const writeChrome = useCallback((patch: Parameters<typeof serializeChromeParams>[1]) => {
     setSearchParams(serializeChromeParams(chrome, patch, searchParams), { replace: true });
@@ -512,6 +529,9 @@ const WorkOrders = () => {
         )}
 
         <WorkPlanningQueue />
+        <WorkFollowUpQueue />
+        <WorkOfficeQueue />
+        <WorkPaymentQueue />
 
         {assignmentFailed && (
           <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
@@ -654,6 +674,7 @@ const WorkOrders = () => {
                   <Button size="sm" variant="outline" onClick={() => void refetchCalendar()}>Retry</Button>
                 </div>
               )}
+              <AssignedVisits orders={accessibleOrders} userId={currentUser?.id} now={calendarNow} />
               {isMobile ? (
                 <WorkOrderAgenda
                   items={calendarItems}
@@ -709,6 +730,7 @@ const WorkOrders = () => {
       {selectedCalendarWorkOrder ? (
         <WorkOrderCalendarPanel
           workOrder={selectedCalendarWorkOrder}
+          now={calendarNow}
           editability={calendarEditability({
             engineCanEdit: permissions.workOrders.getPermissions(mapToWorkOrderData(selectedCalendarWorkOrder)).canEdit,
             status: selectedCalendarWorkOrder.status,

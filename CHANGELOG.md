@@ -13,13 +13,21 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Added
 
+- **First visit** — Try a sample repair on one phone and see which paperwork can go digital. Choose setup tips for your fleet, customer repairs or both.
+- **Equipment search** — Enter the unit number on an existing asset tag to find a machine from the scanner, even offline with saved records.
 - **Service requests** — Request preventive maintenance from a QR scan. Follow shop views, acceptance, scheduled visits and parts updates on the work order. New requests and assignments appear in the notification bell by default.
 - **Parts receiving** — Import shipments, count offline, verify lot labels and put parts away by bin. Review shop needs and prepare approved sale drafts and owner reports.
 - **Equipment manuals** — Attach a PDF from Google Drive to multiple machines, review changed files and save copies offline. New matches appear in the open library for review unless you opt in to automatic assignment. Published revisions refresh open manuals, the Drive review count and saved copies. Browser tabs share the download for each revision. Admins can see when a synced Drive source goes missing. Approved copies stay available.
 
 ### Changed
 
+- **Parts receiving** — Find receipts faster by part number, lot tag or serial number in shops with large inventories.
 - **Work orders** — Keep service details and time entry available while limiting prices to shop owners and admins.
+- **Payment follow-up** — Owners and admins can find sent invoices, schedule a private check and confirm full payment on a manual invoice.
+- **Completed work** — Owners and admins can find jobs still awaiting review or an invoice, confirm manual delivery and record why a customer owes nothing.
+- **Visit starts** — Find visits with no recorded start, check the assigned technician and see the visit separately from the deadline on Calendar and Agenda.
+- **Work in progress** — Find jobs still running after 24 hours, see the assigned technician and set a private time to check again.
+- **Parts follow-up** — See held jobs and outstanding parts, set a private time to check again and tell the requestor when all parts arrive.
 - **Dispatch** — See submitted repairs and preventive maintenance on the dashboard and in Work Orders, even with alerts muted or a different team selected. Review the oldest requests first. After acceptance, see which jobs need a technician, a visit or a check on a past visit.
 - **Private documents** — Save unmatched files to your own drafts and split mixed approvals between jobs.
 - **Rental returns** — Receive disputed equipment and review deposit and rental holds separately.
@@ -37,6 +45,7 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Security
 
+- **Shop records** — Strengthened access controls for internal records while keeping team permissions and invitation links intact.
 - **Security updates** — Updated the libraries that handle page navigation and sanitize HTML.
 
 ### Added

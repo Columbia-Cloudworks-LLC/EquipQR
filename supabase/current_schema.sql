@@ -89,6 +89,16 @@ CREATE SCHEMA IF NOT EXISTS "repair_desk";
 ALTER SCHEMA "repair_desk" OWNER TO "postgres";
 
 
+CREATE SCHEMA IF NOT EXISTS "rpc_private";
+
+
+ALTER SCHEMA "rpc_private" OWNER TO "postgres";
+
+
+COMMENT ON SCHEMA "rpc_private" IS 'Internal implementations. Keep out of Data API schemas and search paths.';
+
+
+
 CREATE SCHEMA IF NOT EXISTS "service_passport";
 
 
@@ -4207,171 +4217,18 @@ COMMENT ON FUNCTION "public"."_invoke_quickbooks_token_refresh_internal"() IS 'I
 
 
 CREATE OR REPLACE FUNCTION "public"."accept_invitation_atomic"("p_invitation_token" "uuid", "p_user_id" "uuid" DEFAULT "auth"."uid"()) RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    SET "row_security" TO 'off'
-    AS $$
-DECLARE
-  invitation_record RECORD;
-  org_name TEXT;
-  result jsonb;
-BEGIN
-  IF auth.uid() IS NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Not authenticated');
-  END IF;
-
-  IF p_user_id IS DISTINCT FROM auth.uid() THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Unauthorized');
-  END IF;
-
-  SELECT id, organization_id, email, role, status, expires_at, accepted_by
-  INTO invitation_record
-  FROM organization_invitations
-  WHERE invitation_token = p_invitation_token FOR UPDATE;
-
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Invitation not found');
-  END IF;
-
-  IF invitation_record.status != 'pending' THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Invitation has already been processed');
-  END IF;
-
-  IF invitation_record.expires_at < now() THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Invitation has expired');
-  END IF;
-
-  IF NOT EXISTS (
-    SELECT 1 FROM auth.users
-    WHERE id = p_user_id
-      AND lower(trim(email)) = lower(trim(invitation_record.email))
-  ) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'User email does not match invitation email');
-  END IF;
-
-  IF EXISTS (
-    SELECT 1 FROM organization_members
-    WHERE user_id = p_user_id
-      AND organization_id = invitation_record.organization_id
-      AND status = 'active'
-  ) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'User is already a member of this organization');
-  END IF;
-
-  UPDATE organization_invitations
-  SET
-    status = 'accepted',
-    accepted_at = now(),
-    accepted_by = p_user_id,
-    updated_at = now()
-  WHERE id = invitation_record.id;
-
-  INSERT INTO organization_members (
-    organization_id,
-    user_id,
-    role,
-    status,
-    access_source
-  ) VALUES (
-    invitation_record.organization_id,
-    p_user_id,
-    invitation_record.role,
-    'active',
-    'invitation'
-  );
-
-  SELECT name INTO org_name
-  FROM organizations
-  WHERE id = invitation_record.organization_id;
-
-  result := jsonb_build_object(
-    'success', true,
-    'organization_id', invitation_record.organization_id,
-    'organization_name', COALESCE(org_name, 'Unknown Organization'),
-    'role', invitation_record.role
-  );
-
-  RETURN result;
-
-EXCEPTION
-  WHEN unique_violation THEN
-    RETURN jsonb_build_object('success', false, 'error', 'User is already a member of this organization');
-  WHEN OTHERS THEN
-    RETURN jsonb_build_object(
-      'success', false,
-      'error', 'Failed to accept invitation. Please try again or contact support.'
-    );
-END;
-$$;
+    AS $_$SELECT rpc_private.accept_invitation_atomic($1, $2)$_$;
 
 
 ALTER FUNCTION "public"."accept_invitation_atomic"("p_invitation_token" "uuid", "p_user_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."adjust_inventory_quantity"("p_item_id" "uuid", "p_delta" integer, "p_reason" "text", "p_work_order_id" "uuid" DEFAULT NULL::"uuid") RETURNS integer
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_current_quantity INTEGER;
-  v_organization_id UUID;
-  v_work_order_org_id UUID;
-  v_user_id UUID;
-BEGIN
-  v_user_id := auth.uid();
-
-  IF p_delta IS NULL THEN
-    RAISE EXCEPTION 'Inventory adjustment delta cannot be null';
-  END IF;
-
-  IF p_delta = 0 THEN
-    RAISE EXCEPTION 'Inventory adjustment delta cannot be zero';
-  END IF;
-
-  IF v_user_id IS NULL THEN
-    RAISE EXCEPTION 'User must be authenticated';
-  END IF;
-
-  SELECT quantity_on_hand, organization_id
-  INTO v_current_quantity, v_organization_id
-  FROM public.inventory_items
-  WHERE id = p_item_id
-  FOR UPDATE;
-
-  IF v_current_quantity IS NULL THEN
-    RAISE EXCEPTION 'Inventory item not found: %', p_item_id;
-  END IF;
-
-  IF p_work_order_id IS NOT NULL THEN
-    SELECT organization_id
-    INTO v_work_order_org_id
-    FROM public.work_orders
-    WHERE id = p_work_order_id;
-
-    IF v_work_order_org_id IS NULL OR v_work_order_org_id <> v_organization_id THEN
-      RAISE EXCEPTION 'Work order does not belong to the inventory item organization';
-    END IF;
-  END IF;
-
-  -- Parts Managers (and org owners/admins) may adjust freely. Parts Consumers
-  -- may only make work-order-scoped adjustments (consume/restore) on work
-  -- orders they hold operational cost access to.
-  IF NOT public.can_manage_inventory(v_organization_id, v_user_id) THEN
-    IF p_work_order_id IS NULL
-       OR NOT public.can_access_inventory(v_organization_id, v_user_id)
-       OR NOT public.can_access_work_order_costs(p_work_order_id, v_user_id) THEN
-      RAISE EXCEPTION 'User does not have permission to adjust inventory';
-    END IF;
-  END IF;
-
-  IF current_setting('request.headers',true)::jsonb->>'idempotency-key' IS NULL THEN
-    RAISE EXCEPTION 'Inventory idempotency key required' USING ERRCODE = '22023';
-  END IF;
-  RETURN public.adjust_inventory_quantity_once(v_organization_id,
-    (current_setting('request.headers',true)::jsonb->>'idempotency-key')::uuid,
-    p_item_id, p_delta, p_reason, p_work_order_id);
-END;
-$$;
+    AS $_$SELECT rpc_private.adjust_inventory_quantity($1, $2, $3, $4)$_$;
 
 
 ALTER FUNCTION "public"."adjust_inventory_quantity"("p_item_id" "uuid", "p_delta" integer, "p_reason" "text", "p_work_order_id" "uuid") OWNER TO "postgres";
@@ -4382,12 +4239,9 @@ COMMENT ON FUNCTION "public"."adjust_inventory_quantity"("p_item_id" "uuid", "p_
 
 
 CREATE OR REPLACE FUNCTION "public"."adjust_inventory_quantity_once"("p_organization_id" "uuid", "p_request_id" "uuid", "p_item_id" "uuid", "p_delta" integer, "p_reason" "text", "p_work_order_id" "uuid" DEFAULT NULL::"uuid") RETURNS integer
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-begin
- return warehouse.post_adjustment(p_organization_id,p_request_id,p_item_id,p_delta,p_reason,p_work_order_id,false);
-end $$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT rpc_private.adjust_inventory_quantity_once($1, $2, $3, $4, $5, $6)$_$;
 
 
 ALTER FUNCTION "public"."adjust_inventory_quantity_once"("p_organization_id" "uuid", "p_request_id" "uuid", "p_item_id" "uuid", "p_delta" integer, "p_reason" "text", "p_work_order_id" "uuid") OWNER TO "postgres";
@@ -4571,56 +4425,9 @@ ALTER FUNCTION "public"."apply_import_chunk"("p_org" "uuid", "p_actor" "uuid", "
 
 
 CREATE OR REPLACE FUNCTION "public"."apply_pending_admin_grants_for_user"("p_user_id" "uuid") RETURNS integer
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_count int := 0;
-  v_caller uuid := (select auth.uid());
-BEGIN
-  -- Self-only guard (quiet variant)
-  --   * In trigger / service-role context (auth.uid() IS NULL): allow execution.
-  --     handle_new_user() relies on this branch.
-  --   * In user context with mismatched p_user_id: log and return 0 instead of
-  --     raising. The function is idempotent and the call is non-essential, so
-  --     a benign no-op is preferable to a 400 in the browser console.
-  IF v_caller IS NOT NULL AND p_user_id IS DISTINCT FROM v_caller THEN
-    RAISE NOTICE 'apply_pending_admin_grants_for_user: caller % attempted to apply grants for % -- ignored',
-      v_caller, p_user_id;
-    RETURN 0;
-  END IF;
-
-  IF NOT public.is_user_google_oauth_verified(p_user_id) THEN
-    RETURN 0;
-  END IF;
-
-  UPDATE public.organization_members om
-  SET role = 'admin'
-  FROM auth.users u
-  WHERE om.user_id = p_user_id
-    AND u.id = p_user_id
-    AND public.normalize_email(u.email) IN (
-      SELECT public.normalize_email(pg.email)
-      FROM public.organization_role_grants_pending pg
-      WHERE pg.status = 'pending'
-        AND pg.organization_id = om.organization_id
-    )
-    AND om.role = 'member';
-
-  GET DIAGNOSTICS v_count = ROW_COUNT;
-
-  UPDATE public.organization_role_grants_pending pg
-  SET status = 'applied',
-      applied_user_id = p_user_id,
-      applied_at = now()
-  FROM auth.users u
-  WHERE u.id = p_user_id
-    AND pg.status = 'pending'
-    AND public.normalize_email(pg.email) = public.normalize_email(u.email);
-
-  RETURN v_count;
-END;
-$$;
+    AS $_$SELECT rpc_private.apply_pending_admin_grants_for_user($1)$_$;
 
 
 ALTER FUNCTION "public"."apply_pending_admin_grants_for_user"("p_user_id" "uuid") OWNER TO "postgres";
@@ -6158,36 +5965,9 @@ COMMENT ON FUNCTION "public"."can_access_inventory"("p_organization_id" "uuid", 
 
 
 CREATE OR REPLACE FUNCTION "public"."can_access_work_order_costs"("p_work_order_id" "uuid", "p_user_id" "uuid" DEFAULT "auth"."uid"()) RETURNS boolean
-    LANGUAGE "sql" STABLE SECURITY DEFINER
+    LANGUAGE "sql" STABLE
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-  SELECT EXISTS (
-    SELECT 1
-    FROM public.work_orders wo
-    LEFT JOIN public.equipment e ON e.id = wo.equipment_id
-    WHERE wo.id = p_work_order_id
-      AND (
-        public.is_org_operational_admin(p_user_id, wo.organization_id)
-        OR (
-          public.is_org_member(p_user_id, wo.organization_id)
-          AND service_passport.is_live_equipment(wo.equipment_id)
-          AND (
-            wo.assignee_id = p_user_id
-            OR (
-              e.team_id IS NOT NULL
-              AND EXISTS (
-                SELECT 1
-                FROM public.team_members tm
-                WHERE tm.team_id = e.team_id
-                  AND tm.user_id = p_user_id
-                  AND tm.role::text IN ('owner', 'manager', 'technician')
-              )
-            )
-          )
-        )
-      )
-  );
-$$;
+    AS $_$SELECT rpc_private.can_access_work_order_costs($1, $2)$_$;
 
 
 ALTER FUNCTION "public"."can_access_work_order_costs"("p_work_order_id" "uuid", "p_user_id" "uuid") OWNER TO "postgres";
@@ -6311,45 +6091,9 @@ COMMENT ON FUNCTION "public"."can_manage_inventory"("p_organization_id" "uuid", 
 
 
 CREATE OR REPLACE FUNCTION "public"."can_manage_invitation_atomic"("user_uuid" "uuid", "invitation_id" "uuid") RETURNS boolean
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    SET "row_security" TO 'off'
-    AS $$
-DECLARE
-  org_id uuid;
-  invited_by_user uuid;
-  is_admin_result boolean := false;
-BEGIN
-  -- Get invitation details
-  SELECT organization_id, invited_by 
-  INTO org_id, invited_by_user
-  FROM organization_invitations
-  WHERE id = invitation_id;
-  
-  -- If user created the invitation, they can manage it
-  IF invited_by_user = user_uuid THEN
-    RETURN true;
-  END IF;
-  
-  -- Check if user is admin
-  IF org_id IS NOT NULL THEN
-    SELECT EXISTS (
-      SELECT 1 
-      FROM organization_members
-      WHERE user_id = user_uuid 
-        AND organization_id = org_id 
-        AND role IN ('owner', 'admin')
-        AND status = 'active'
-    ) INTO is_admin_result;
-    
-    RETURN is_admin_result;
-  END IF;
-  
-  RETURN false;
-EXCEPTION WHEN OTHERS THEN
-  RETURN false;
-END;
-$$;
+    AS $_$SELECT rpc_private.can_manage_invitation_atomic($1, $2)$_$;
 
 
 ALTER FUNCTION "public"."can_manage_invitation_atomic"("user_uuid" "uuid", "invitation_id" "uuid") OWNER TO "postgres";
@@ -6434,68 +6178,18 @@ ALTER FUNCTION "public"."can_manage_invitation_safe"("user_uuid" "uuid", "invita
 
 
 CREATE OR REPLACE FUNCTION "public"."can_manage_manual_external_customer_contact"("p_organization_id" "uuid", "p_customer_id" "uuid") RETURNS boolean
-    LANGUAGE "sql" STABLE SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-  SELECT EXISTS (
-    SELECT 1
-    FROM public.customers c
-    WHERE c.id = p_customer_id
-      AND c.organization_id = p_organization_id
-      AND (
-        public.is_org_operational_admin((SELECT auth.uid()), c.organization_id)
-        OR EXISTS (
-          SELECT 1
-          FROM public.teams t
-          JOIN public.team_members tm ON tm.team_id = t.id
-          WHERE t.customer_id = c.id
-            AND t.organization_id = c.organization_id
-            AND tm.user_id = (SELECT auth.uid())
-            AND tm.role = 'manager'::public.team_member_role
-        )
-      )
-  );
-$$;
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT rpc_private.can_manage_manual_external_customer_contact($1, $2)$_$;
 
 
 ALTER FUNCTION "public"."can_manage_manual_external_customer_contact"("p_organization_id" "uuid", "p_customer_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."can_user_manage_quickbooks"("p_user_id" "uuid", "p_organization_id" "uuid") RETURNS boolean
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_role TEXT;
-  v_can_manage BOOLEAN;
-BEGIN
-  -- Get user's membership info
-  SELECT role, can_manage_quickbooks
-  INTO v_role, v_can_manage
-  FROM public.organization_members
-  WHERE user_id = p_user_id
-    AND organization_id = p_organization_id
-    AND status = 'active';
-
-  -- No membership found
-  IF v_role IS NULL THEN
-    RETURN false;
-  END IF;
-
-  -- Owners always have permission
-  IF v_role = 'owner' THEN
-    RETURN true;
-  END IF;
-
-  -- Admins need explicit permission
-  IF v_role = 'admin' AND v_can_manage = true THEN
-    RETURN true;
-  END IF;
-
-  -- Members and admins without explicit permission cannot manage QuickBooks
-  RETURN false;
-END;
-$$;
+    AS $_$SELECT rpc_private.can_user_manage_quickbooks($1, $2)$_$;
 
 
 ALTER FUNCTION "public"."can_user_manage_quickbooks"("p_user_id" "uuid", "p_organization_id" "uuid") OWNER TO "postgres";
@@ -6506,84 +6200,9 @@ COMMENT ON FUNCTION "public"."can_user_manage_quickbooks"("p_user_id" "uuid", "p
 
 
 CREATE OR REPLACE FUNCTION "public"."cancel_ownership_transfer"("p_transfer_id" "uuid") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_transfer RECORD;
-  v_current_user_id UUID;
-  v_org_name TEXT;
-BEGIN
-  v_current_user_id := auth.uid();
-
-  IF v_current_user_id IS NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Not authenticated');
-  END IF;
-
-  -- Get transfer request
-  -- Match the initiation lock order to avoid a race with expiry.
-  PERFORM 1 FROM public.organizations o
-  JOIN public.ownership_transfer_requests t ON t.organization_id=o.id
-  WHERE t.id=p_transfer_id FOR UPDATE OF o;
-  SELECT * INTO v_transfer
-  FROM ownership_transfer_requests
-  WHERE id = p_transfer_id FOR UPDATE;
-
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Transfer request not found');
-  END IF;
-
-  -- Validate caller is the initiator (from_user)
-  IF v_transfer.from_user_id != v_current_user_id THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Only the initiator can cancel this transfer request');
-  END IF;
-
-  -- Validate request is still pending
-  IF v_transfer.status != 'pending' THEN
-    RETURN jsonb_build_object('success', false, 'error', 'This transfer request has already been processed');
-  END IF;
-
-  -- Get organization name
-  SELECT name INTO v_org_name
-  FROM organizations WHERE id = v_transfer.organization_id;
-
-  -- Cancel the transfer
-  UPDATE ownership_transfer_requests
-  SET status = 'cancelled', responded_at = NOW()
-  WHERE id = p_transfer_id;
-
-  -- Notify target user (GLOBAL - visible across all orgs)
-  INSERT INTO notifications (
-    organization_id,
-    user_id,
-    type,
-    title,
-    message,
-    data,
-    is_global
-  ) VALUES (
-    v_transfer.organization_id,
-    v_transfer.to_user_id,
-    'ownership_transfer_cancelled',
-    'Ownership Transfer Cancelled',
-    v_transfer.from_user_name || ' has cancelled the ownership transfer request for ' || v_org_name || '.',
-    jsonb_build_object(
-      'transfer_id', p_transfer_id,
-      'organization_id', v_transfer.organization_id,
-      'organization_name', v_org_name
-    ),
-    true  -- Mark as global notification
-  );
-
-  RETURN jsonb_build_object(
-    'success', true,
-    'message', 'Transfer request cancelled'
-  );
-
-EXCEPTION WHEN OTHERS THEN
-  RETURN jsonb_build_object('success', false, 'error', SQLERRM);
-END;
-$$;
+    AS $_$SELECT rpc_private.cancel_ownership_transfer($1)$_$;
 
 
 ALTER FUNCTION "public"."cancel_ownership_transfer"("p_transfer_id" "uuid") OWNER TO "postgres";
@@ -6620,20 +6239,9 @@ ALTER FUNCTION "public"."check_admin_bypass_fixed"("user_uuid" "uuid", "org_id" 
 
 
 CREATE OR REPLACE FUNCTION "public"."check_admin_permission_safe"("user_uuid" "uuid", "org_id" "uuid") RETURNS boolean
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  result boolean := false;
-BEGIN
-  -- Use the raw bypass function
-  SELECT public.raw_check_admin_bypass(user_uuid, org_id) INTO result;
-  RETURN result;
-EXCEPTION WHEN OTHERS THEN
-  -- Return false on any error
-  RETURN false;
-END;
-$$;
+    AS $_$SELECT rpc_private.check_admin_permission_safe($1, $2)$_$;
 
 
 ALTER FUNCTION "public"."check_admin_permission_safe"("user_uuid" "uuid", "org_id" "uuid") OWNER TO "postgres";
@@ -6848,17 +6456,9 @@ ALTER FUNCTION "public"."check_org_access_direct"("user_uuid" "uuid", "org_id" "
 
 
 CREATE OR REPLACE FUNCTION "public"."check_org_access_secure"("user_uuid" "uuid", "org_id" "uuid") RETURNS boolean
-    LANGUAGE "sql" STABLE SECURITY DEFINER
+    LANGUAGE "sql" STABLE
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-  SELECT EXISTS (
-    SELECT 1
-    FROM public.organization_members
-    WHERE user_id = user_uuid
-      AND organization_id = org_id
-      AND (status = 'active' OR (status = 'support' AND public.support_grant_is_live(support_grant_id)))
-  );
-$$;
+    AS $_$SELECT rpc_private.check_org_access_secure($1, $2)$_$;
 
 
 ALTER FUNCTION "public"."check_org_access_secure"("user_uuid" "uuid", "org_id" "uuid") OWNER TO "postgres";
@@ -6883,39 +6483,9 @@ ALTER FUNCTION "public"."check_org_admin_secure"("user_uuid" "uuid", "org_id" "u
 
 
 CREATE OR REPLACE FUNCTION "public"."check_storage_limit"("org_id" "uuid", "file_size_bytes" bigint, "max_storage_gb" numeric DEFAULT 5) RETURNS "jsonb"
-    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    LANGUAGE "sql" STABLE
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  current_storage_mb BIGINT;
-  current_storage_gb NUMERIC;
-  file_size_mb NUMERIC;
-  would_exceed BOOLEAN;
-  remaining_gb NUMERIC;
-  result JSONB;
-BEGIN
-  -- Get current storage
-  current_storage_mb := get_organization_storage_mb(org_id);
-  current_storage_gb := current_storage_mb / 1024.0;
-  file_size_mb := file_size_bytes / 1048576.0;
-  
-  -- Check if adding this file would exceed limit
-  would_exceed := (current_storage_gb + (file_size_mb / 1024.0)) > max_storage_gb;
-  remaining_gb := GREATEST(0, max_storage_gb - current_storage_gb);
-  
-  result := jsonb_build_object(
-    'can_upload', NOT would_exceed,
-    'current_storage_gb', ROUND(current_storage_gb, 2),
-    'max_storage_gb', max_storage_gb,
-    'file_size_mb', ROUND(file_size_mb, 2),
-    'would_exceed', would_exceed,
-    'remaining_gb', ROUND(remaining_gb, 2),
-    'usage_percent', ROUND((current_storage_gb / max_storage_gb * 100)::numeric, 1)
-  );
-  
-  RETURN result;
-END;
-$$;
+    AS $_$SELECT rpc_private.check_storage_limit($1, $2, $3)$_$;
 
 
 ALTER FUNCTION "public"."check_storage_limit"("org_id" "uuid", "file_size_bytes" bigint, "max_storage_gb" numeric) OWNER TO "postgres";
@@ -7503,31 +7073,9 @@ ALTER FUNCTION "public"."clear_rls_context"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."complete_product_onboarding"("p_organization_id" "uuid") RETURNS "void"
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_user_id uuid := auth.uid();
-  v_updated integer;
-BEGIN
-  IF v_user_id IS NULL THEN
-    RAISE EXCEPTION 'Not authenticated';
-  END IF;
-
-  UPDATE public.organization_members om
-  SET product_onboarding_completed_at = COALESCE(om.product_onboarding_completed_at, NOW())
-  WHERE om.organization_id = p_organization_id
-    AND om.user_id = v_user_id
-    AND om.status = 'active'
-    AND om.role IN ('owner', 'admin');
-
-  GET DIAGNOSTICS v_updated = ROW_COUNT;
-
-  IF v_updated = 0 THEN
-    RAISE EXCEPTION 'Only active organization owners or admins can complete product onboarding';
-  END IF;
-END;
-$$;
+    AS $_$SELECT rpc_private.complete_product_onboarding($1)$_$;
 
 
 ALTER FUNCTION "public"."complete_product_onboarding"("p_organization_id" "uuid") OWNER TO "postgres";
@@ -7605,78 +7153,9 @@ ALTER FUNCTION "public"."consume_quickbooks_consent"("p_session_token" "text", "
 
 
 CREATE OR REPLACE FUNCTION "public"."convert_work_order_to_historical"("p_work_order_id" "uuid", "p_organization_id" "uuid", "p_events" "jsonb", "p_skip_audit" boolean DEFAULT false) RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-DECLARE
-  v_work_order public.work_orders%ROWTYPE;
-  v_replace_result jsonb;
-BEGIN
-  IF p_organization_id IS NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Organization is required');
-  END IF;
-
-  IF p_events IS NULL OR jsonb_typeof(p_events) <> 'array' OR jsonb_array_length(p_events) = 0 THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Timeline events are required');
-  END IF;
-
-  SELECT *
-  INTO v_work_order
-  FROM public.work_orders
-  WHERE id = p_work_order_id
-    AND organization_id = p_organization_id
-  FOR UPDATE;
-
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Work order not found');
-  END IF;
-
-  IF NOT public.is_org_operational_admin(auth.uid(), v_work_order.organization_id) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
-  END IF;
-
-  IF v_work_order.is_historical THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Work order is already historical');
-  END IF;
-
-  BEGIN
-    UPDATE public.work_orders
-    SET
-      is_historical = true,
-      historical_start_date = COALESCE(
-        historical_start_date,
-        (p_events -> 0 ->> 'changed_at')::timestamptz
-      )
-    WHERE id = p_work_order_id;
-
-    v_replace_result := public.replace_historical_work_order_timeline(
-      p_work_order_id,
-      p_organization_id,
-      p_events,
-      p_skip_audit
-    );
-
-    IF COALESCE((v_replace_result ->> 'success')::boolean, false) IS NOT TRUE THEN
-      RAISE EXCEPTION USING
-        ERRCODE = 'P0001',
-        MESSAGE = COALESCE(v_replace_result ->> 'error', 'Failed to replace historical timeline');
-    END IF;
-  EXCEPTION
-    WHEN SQLSTATE 'P0001' THEN
-      RETURN COALESCE(
-        v_replace_result,
-        jsonb_build_object('success', false, 'error', 'Failed to replace historical timeline')
-      );
-    WHEN OTHERS THEN
-      RETURN jsonb_build_object(
-        'success', false,
-        'error', 'Failed to convert work order to historical'
-      );
-  END;
-
-  RETURN v_replace_result;
-END;
-$$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT rpc_private.convert_work_order_to_historical($1, $2, $3, $4)$_$;
 
 
 ALTER FUNCTION "public"."convert_work_order_to_historical"("p_work_order_id" "uuid", "p_organization_id" "uuid", "p_events" "jsonb", "p_skip_audit" boolean) OWNER TO "postgres";
@@ -7826,62 +7305,9 @@ COMMENT ON FUNCTION "public"."count_equipment_matching_rules"("p_organization_id
 
 
 CREATE OR REPLACE FUNCTION "public"."create_google_workspace_oauth_session"("p_organization_id" "uuid" DEFAULT NULL::"uuid", "p_redirect_url" "text" DEFAULT NULL::"text", "p_origin_url" "text" DEFAULT NULL::"text") RETURNS TABLE("session_token" "text", "nonce" "text", "expires_at" timestamp with time zone)
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public', 'extensions', 'pg_temp'
-    AS $$
-DECLARE
-  v_user_id uuid;
-  v_session_token text;
-  v_expires_at timestamptz;
-  v_nonce text;
-BEGIN
-  v_user_id := auth.uid();
-
-  IF v_user_id IS NULL THEN
-    RAISE EXCEPTION 'User must be authenticated to create OAuth session';
-  END IF;
-
-  -- If organization_id provided, verify user is an admin/owner of that org
-  -- (for reconnecting existing orgs)
-  IF p_organization_id IS NOT NULL THEN
-    IF NOT EXISTS (
-      SELECT 1 FROM public.organization_members om
-      WHERE om.organization_id = p_organization_id
-        AND om.user_id = v_user_id
-        AND om.status = 'active'
-        AND om.role IN ('owner', 'admin')
-    ) THEN
-      RAISE EXCEPTION 'Only organization administrators can connect Google Workspace';
-    END IF;
-  END IF;
-  -- If no organization_id, allow any authenticated user to start OAuth
-  -- The callback will verify they are a Workspace admin and create the org
-
-  v_session_token := encode(gen_random_bytes(32), 'base64');
-  v_nonce := encode(gen_random_bytes(16), 'hex');
-  v_expires_at := now() + interval '1 hour';
-
-  INSERT INTO public.google_workspace_oauth_sessions (
-    session_token,
-    organization_id,
-    user_id,
-    nonce,
-    redirect_url,
-    origin_url,
-    expires_at
-  ) VALUES (
-    v_session_token,
-    p_organization_id,  -- Can be NULL for first-time setup
-    v_user_id,
-    v_nonce,
-    p_redirect_url,
-    p_origin_url,
-    v_expires_at
-  );
-
-  RETURN QUERY SELECT v_session_token, v_nonce, v_expires_at;
-END;
-$$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT * FROM rpc_private.create_google_workspace_oauth_session($1, $2, $3)$_$;
 
 
 ALTER FUNCTION "public"."create_google_workspace_oauth_session"("p_organization_id" "uuid", "p_redirect_url" "text", "p_origin_url" "text") OWNER TO "postgres";
@@ -7892,307 +7318,18 @@ COMMENT ON FUNCTION "public"."create_google_workspace_oauth_session"("p_organiza
 
 
 CREATE OR REPLACE FUNCTION "public"."create_historical_work_order_with_pm"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_title" "text", "p_description" "text", "p_priority" "public"."work_order_priority", "p_status" "public"."work_order_status", "p_historical_start_date" timestamp with time zone, "p_historical_notes" "text" DEFAULT NULL::"text", "p_assignee_id" "uuid" DEFAULT NULL::"uuid", "p_due_date" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_completed_date" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_has_pm" boolean DEFAULT false, "p_pm_status" "text" DEFAULT 'pending'::"text", "p_pm_completion_date" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_pm_notes" "text" DEFAULT NULL::"text", "p_pm_checklist_data" "jsonb" DEFAULT '[]'::"jsonb") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-    work_order_id UUID;
-    pm_id UUID;
-    result JSONB;
-    default_checklist JSONB;
-BEGIN
-    -- Check if user is admin
-    IF NOT is_org_operational_admin(auth.uid(), p_organization_id) THEN
-        RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
-    END IF;
-    
-    -- Create historical work order with has_pm field
-    INSERT INTO work_orders (
-        organization_id,
-        equipment_id,
-        title,
-        description,
-        priority,
-        status,
-        assignee_id,
-        due_date,
-        completed_date,
-        has_pm,  -- ADD THIS FIELD
-        is_historical,
-        historical_start_date,
-        historical_notes,
-        created_by_admin,
-        created_by,
-        created_date
-    ) VALUES (
-        p_organization_id,
-        p_equipment_id,
-        p_title,
-        p_description,
-        p_priority,
-        p_status,
-        p_assignee_id,
-        p_due_date,
-        p_completed_date,
-        p_has_pm,  -- SET THE VALUE
-        true,
-        p_historical_start_date,
-        p_historical_notes,
-        auth.uid(),
-        auth.uid(),
-        p_historical_start_date
-    ) RETURNING id INTO work_order_id;
-    
-    -- Create PM if requested
-    IF p_has_pm THEN
-        -- Use default forklift checklist if no checklist data provided or empty
-        IF p_pm_checklist_data IS NULL OR jsonb_array_length(p_pm_checklist_data) = 0 THEN
-            -- Default forklift PM checklist
-            default_checklist := '[
-                {"id": "visual_001", "title": "Mast and Forks", "description": "Check mast for damage, cracks, or bent components. Inspect forks for cracks, bends, or excessive wear.", "condition": "good", "required": true, "section": "Visual Inspection", "completed": false},
-                {"id": "visual_002", "title": "Hydraulic System", "description": "Check for hydraulic fluid leaks around cylinders, hoses, and fittings.", "condition": "good", "required": true, "section": "Visual Inspection", "completed": false},
-                {"id": "visual_003", "title": "Tires and Wheels", "description": "Inspect tires for wear, cuts, or embedded objects. Check wheel bolts for tightness.", "condition": "good", "required": true, "section": "Visual Inspection", "completed": false},
-                {"id": "visual_004", "title": "Overhead Guard", "description": "Check overhead guard for damage, cracks, or loose bolts.", "condition": "good", "required": true, "section": "Visual Inspection", "completed": false},
-                {"id": "visual_005", "title": "Load Backrest", "description": "Inspect load backrest for damage and proper attachment.", "condition": "good", "required": true, "section": "Visual Inspection", "completed": false},
-                {"id": "engine_001", "title": "Engine Oil Level", "description": "Check engine oil level and top off if necessary. Look for leaks.", "condition": "good", "required": true, "section": "Engine Compartment", "completed": false},
-                {"id": "engine_002", "title": "Coolant Level", "description": "Check radiator coolant level and condition. Look for leaks.", "condition": "good", "required": true, "section": "Engine Compartment", "completed": false},
-                {"id": "engine_003", "title": "Air Filter", "description": "Inspect air filter for dirt and debris. Replace if necessary.", "condition": "good", "required": true, "section": "Engine Compartment", "completed": false},
-                {"id": "engine_004", "title": "Belt Condition", "description": "Check drive belts for proper tension, cracks, or fraying.", "condition": "good", "required": true, "section": "Engine Compartment", "completed": false},
-                {"id": "engine_005", "title": "Battery", "description": "Check battery terminals for corrosion and ensure secure connections.", "condition": "good", "required": true, "section": "Engine Compartment", "completed": false},
-                {"id": "electrical_001", "title": "Warning Lights", "description": "Test all warning lights and indicators on the dashboard.", "condition": "good", "required": true, "section": "Electrical Inspection", "completed": false},
-                {"id": "electrical_002", "title": "Horn", "description": "Test horn operation for proper sound and function.", "condition": "good", "required": true, "section": "Electrical Inspection", "completed": false},
-                {"id": "electrical_003", "title": "Work Lights", "description": "Test all work lights for proper operation.", "condition": "good", "required": true, "section": "Electrical Inspection", "completed": false},
-                {"id": "operational_001", "title": "Steering", "description": "Test steering for smooth operation and proper response.", "condition": "good", "required": true, "section": "Operational Check", "completed": false},
-                {"id": "operational_002", "title": "Brakes", "description": "Test service and parking brake operation.", "condition": "good", "required": true, "section": "Operational Check", "completed": false},
-                {"id": "operational_003", "title": "Hydraulic Functions", "description": "Test lift, lower, tilt, and side shift functions for smooth operation.", "condition": "good", "required": true, "section": "Operational Check", "completed": false},
-                {"id": "operational_004", "title": "Transmission", "description": "Test forward and reverse operation for smooth engagement.", "condition": "good", "required": true, "section": "Operational Check", "completed": false},
-                {"id": "safety_001", "title": "Seat Belt", "description": "Check seat belt for proper operation and condition.", "condition": "good", "required": true, "section": "Safety Features", "completed": false},
-                {"id": "safety_002", "title": "Dead Man Switch", "description": "Test operator presence system and dead man switch.", "condition": "good", "required": true, "section": "Safety Features", "completed": false},
-                {"id": "safety_003", "title": "Load Capacity Plate", "description": "Verify load capacity plate is visible and legible.", "condition": "good", "required": true, "section": "Safety Features", "completed": false}
-            ]'::jsonb;
-        ELSE
-            default_checklist := p_pm_checklist_data;
-        END IF;
-        
-        INSERT INTO preventative_maintenance (
-            work_order_id,
-            equipment_id,
-            organization_id,
-            status,
-            completed_at,
-            completed_by,
-            notes,
-            checklist_data,
-            is_historical,
-            historical_completion_date,
-            historical_notes,
-            created_by
-        ) VALUES (
-            work_order_id,
-            p_equipment_id,
-            p_organization_id,
-            p_pm_status,
-            CASE WHEN p_pm_status = 'completed' THEN COALESCE(p_pm_completion_date, p_completed_date) ELSE NULL END,
-            CASE WHEN p_pm_status = 'completed' THEN auth.uid() ELSE NULL END,
-            p_pm_notes,
-            default_checklist,  -- Use the checklist (default or provided)
-            true,
-            p_pm_completion_date,
-            CONCAT('Historical PM - ', p_pm_notes),
-            auth.uid()
-        ) RETURNING id INTO pm_id;
-    END IF;
-    
-    -- Create status history entry
-    INSERT INTO work_order_status_history (
-        work_order_id,
-        old_status,
-        new_status,
-        changed_by,
-        reason,
-        is_historical_creation,
-        metadata
-    ) VALUES (
-        work_order_id,
-        NULL,
-        p_status,
-        auth.uid(),
-        'Historical work order created',
-        true,
-        jsonb_build_object(
-            'historical_start_date', p_historical_start_date,
-            'has_pm', p_has_pm,
-            'pm_id', pm_id
-        )
-    );
-    
-    result := jsonb_build_object(
-        'success', true,
-        'work_order_id', work_order_id,
-        'pm_id', pm_id,
-        'has_pm', p_has_pm
-    );
-    
-    RETURN result;
-    
-EXCEPTION WHEN OTHERS THEN
-    RETURN jsonb_build_object(
-        'success', false, 
-        'error', 'Failed to create historical work order: ' || SQLERRM
-    );
-END;
-$$;
+    AS $_$SELECT rpc_private.create_historical_work_order_with_pm_legacy($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)$_$;
 
 
 ALTER FUNCTION "public"."create_historical_work_order_with_pm"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_title" "text", "p_description" "text", "p_priority" "public"."work_order_priority", "p_status" "public"."work_order_status", "p_historical_start_date" timestamp with time zone, "p_historical_notes" "text", "p_assignee_id" "uuid", "p_due_date" timestamp with time zone, "p_completed_date" timestamp with time zone, "p_has_pm" boolean, "p_pm_status" "text", "p_pm_completion_date" timestamp with time zone, "p_pm_notes" "text", "p_pm_checklist_data" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."create_historical_work_order_with_pm"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_title" "text", "p_description" "text", "p_priority" "public"."work_order_priority", "p_status" "public"."work_order_status", "p_historical_start_date" timestamp with time zone, "p_historical_notes" "text" DEFAULT NULL::"text", "p_assignee_id" "uuid" DEFAULT NULL::"uuid", "p_due_date" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_completed_date" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_has_pm" boolean DEFAULT false, "p_pm_status" "text" DEFAULT 'pending'::"text", "p_pm_completion_date" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_pm_notes" "text" DEFAULT NULL::"text", "p_pm_checklist_data" "jsonb" DEFAULT '[]'::"jsonb", "p_timeline_events" "jsonb" DEFAULT NULL::"jsonb") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-DECLARE
-  work_order_id uuid;
-  pm_id uuid;
-  result jsonb;
-  default_checklist jsonb;
-  v_timeline_events jsonb;
-  v_replace_result jsonb;
-BEGIN
-  IF NOT public.is_org_operational_admin(auth.uid(), p_organization_id) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
-  END IF;
-
-  v_timeline_events := COALESCE(
-    p_timeline_events,
-    public.synthesize_historical_timeline_events(
-      p_historical_start_date,
-      p_completed_date,
-      p_status,
-      p_assignee_id
-    )
-  );
-
-  INSERT INTO public.work_orders (
-    organization_id,
-    equipment_id,
-    title,
-    description,
-    priority,
-    status,
-    assignee_id,
-    due_date,
-    completed_date,
-    has_pm,
-    is_historical,
-    historical_start_date,
-    historical_notes,
-    created_by_admin,
-    created_by,
-    created_date
-  ) VALUES (
-    p_organization_id,
-    p_equipment_id,
-    p_title,
-    p_description,
-    p_priority,
-    p_status,
-    p_assignee_id,
-    p_due_date,
-    p_completed_date,
-    p_has_pm,
-    true,
-    p_historical_start_date,
-    p_historical_notes,
-    auth.uid(),
-    auth.uid(),
-    p_historical_start_date
-  ) RETURNING id INTO work_order_id;
-
-  IF p_has_pm THEN
-    IF p_pm_checklist_data IS NULL OR jsonb_array_length(p_pm_checklist_data) = 0 THEN
-      default_checklist := '[
-        {"id": "visual_001", "title": "Mast and Forks", "description": "Check mast for damage, cracks, or bent components. Inspect forks for cracks, bends, or excessive wear.", "condition": "good", "required": true, "section": "Visual Inspection", "completed": false},
-        {"id": "visual_002", "title": "Hydraulic System", "description": "Check for hydraulic fluid leaks around cylinders, hoses, and fittings.", "condition": "good", "required": true, "section": "Visual Inspection", "completed": false},
-        {"id": "visual_003", "title": "Tires and Wheels", "description": "Inspect tires for wear, cuts, or embedded objects. Check wheel bolts for tightness.", "condition": "good", "required": true, "section": "Visual Inspection", "completed": false},
-        {"id": "visual_004", "title": "Overhead Guard", "description": "Check overhead guard for damage, cracks, or loose bolts.", "condition": "good", "required": true, "section": "Visual Inspection", "completed": false},
-        {"id": "visual_005", "title": "Load Backrest", "description": "Inspect load backrest for damage and proper attachment.", "condition": "good", "required": true, "section": "Visual Inspection", "completed": false},
-        {"id": "engine_001", "title": "Engine Oil Level", "description": "Check engine oil level and top off if necessary. Look for leaks.", "condition": "good", "required": true, "section": "Engine Compartment", "completed": false},
-        {"id": "engine_002", "title": "Coolant Level", "description": "Check radiator coolant level and condition. Look for leaks.", "condition": "good", "required": true, "section": "Engine Compartment", "completed": false},
-        {"id": "engine_003", "title": "Air Filter", "description": "Inspect air filter for dirt and debris. Replace if necessary.", "condition": "good", "required": true, "section": "Engine Compartment", "completed": false},
-        {"id": "engine_004", "title": "Belt Condition", "description": "Check drive belts for proper tension, cracks, or fraying.", "condition": "good", "required": true, "section": "Engine Compartment", "completed": false},
-        {"id": "engine_005", "title": "Battery", "description": "Check battery terminals for corrosion and ensure secure connections.", "condition": "good", "required": true, "section": "Engine Compartment", "completed": false},
-        {"id": "electrical_001", "title": "Warning Lights", "description": "Test all warning lights and indicators on the dashboard.", "condition": "good", "required": true, "section": "Electrical Inspection", "completed": false},
-        {"id": "electrical_002", "title": "Horn", "description": "Test horn operation for proper sound and function.", "condition": "good", "required": true, "section": "Electrical Inspection", "completed": false},
-        {"id": "electrical_003", "title": "Work Lights", "description": "Test all work lights for proper operation.", "condition": "good", "required": true, "section": "Electrical Inspection", "completed": false},
-        {"id": "operational_001", "title": "Steering", "description": "Test steering for smooth operation and proper response.", "condition": "good", "required": true, "section": "Operational Check", "completed": false},
-        {"id": "operational_002", "title": "Brakes", "description": "Test service and parking brake operation.", "condition": "good", "required": true, "section": "Operational Check", "completed": false},
-        {"id": "operational_003", "title": "Hydraulic Functions", "description": "Test lift, lower, tilt, and side shift functions for smooth operation.", "condition": "good", "required": true, "section": "Operational Check", "completed": false},
-        {"id": "operational_004", "title": "Transmission", "description": "Test forward and reverse operation for smooth engagement.", "condition": "good", "required": true, "section": "Operational Check", "completed": false},
-        {"id": "safety_001", "title": "Seat Belt", "description": "Check seat belt for proper operation and condition.", "condition": "good", "required": true, "section": "Safety Features", "completed": false},
-        {"id": "safety_002", "title": "Dead Man Switch", "description": "Test operator presence system and dead man switch.", "condition": "good", "required": true, "section": "Safety Features", "completed": false},
-        {"id": "safety_003", "title": "Load Capacity Plate", "description": "Verify load capacity plate is visible and legible.", "condition": "good", "required": true, "section": "Safety Features", "completed": false}
-      ]'::jsonb;
-    ELSE
-      default_checklist := p_pm_checklist_data;
-    END IF;
-
-    INSERT INTO public.preventative_maintenance (
-      work_order_id,
-      equipment_id,
-      organization_id,
-      status,
-      completed_at,
-      completed_by,
-      notes,
-      checklist_data,
-      is_historical,
-      historical_completion_date,
-      historical_notes,
-      created_by
-    ) VALUES (
-      work_order_id,
-      p_equipment_id,
-      p_organization_id,
-      p_pm_status,
-      CASE WHEN p_pm_status = 'completed' THEN COALESCE(p_pm_completion_date, p_completed_date) ELSE NULL END,
-      CASE WHEN p_pm_status = 'completed' THEN auth.uid() ELSE NULL END,
-      p_pm_notes,
-      default_checklist,
-      true,
-      p_pm_completion_date,
-      CONCAT('Historical PM - ', p_pm_notes),
-      auth.uid()
-    ) RETURNING id INTO pm_id;
-  END IF;
-
-  v_replace_result := public.replace_historical_work_order_timeline(
-    work_order_id,
-    p_organization_id,
-    v_timeline_events,
-    true
-  );
-
-  IF COALESCE((v_replace_result ->> 'success')::boolean, false) IS NOT TRUE THEN
-    RAISE EXCEPTION 'Failed to initialize historical timeline: %', COALESCE(v_replace_result ->> 'error', 'unknown error');
-  END IF;
-
-  result := jsonb_build_object(
-    'success', true,
-    'work_order_id', work_order_id,
-    'pm_id', pm_id,
-    'has_pm', p_has_pm
-  );
-
-  RETURN result;
-
-EXCEPTION WHEN OTHERS THEN
-  RETURN jsonb_build_object(
-    'success', false,
-    'error', 'Failed to create historical work order: ' || SQLERRM
-  );
-END;
-$$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT rpc_private.create_historical_work_order_with_pm($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)$_$;
 
 
 ALTER FUNCTION "public"."create_historical_work_order_with_pm"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_title" "text", "p_description" "text", "p_priority" "public"."work_order_priority", "p_status" "public"."work_order_status", "p_historical_start_date" timestamp with time zone, "p_historical_notes" "text", "p_assignee_id" "uuid", "p_due_date" timestamp with time zone, "p_completed_date" timestamp with time zone, "p_has_pm" boolean, "p_pm_status" "text", "p_pm_completion_date" timestamp with time zone, "p_pm_notes" "text", "p_pm_checklist_data" "jsonb", "p_timeline_events" "jsonb") OWNER TO "postgres";
@@ -8262,139 +7399,18 @@ COMMENT ON COLUMN "public"."inventory_items"."location_lng" IS 'Part-specific st
 
 
 CREATE OR REPLACE FUNCTION "public"."create_inventory_item_once"("p_organization_id" "uuid", "p_item_id" "uuid", "p_item" "jsonb", "p_equipment_ids" "uuid"[], "p_rules" "jsonb") RETURNS "public"."inventory_items"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-declare
-  actor uuid := auth.uid();
-  requested public.inventory_items;
-  item public.inventory_items;
-  prior public.mutation_receipts;
-  digest text := md5(jsonb_build_array(p_item,p_equipment_ids,p_rules)::text);
-begin
-  if actor is null or public.can_manage_inventory(p_organization_id,actor) is not true then
-    raise exception 'Inventory access denied' using errcode='42501';
-  end if;
-  perform pg_advisory_xact_lock(hashtextextended('inventory-create:'||p_item_id,0));
-  select * into prior from public.mutation_receipts where kind='inventory-create'
-    and scope_id=p_organization_id and actor_id=actor and request_key=p_item_id::text;
-  if found then
-    if prior.fingerprint <> digest then raise exception 'Item ID reused' using errcode='PT409'; end if;
-    select * into strict item from public.inventory_items where id=p_item_id and organization_id=p_organization_id;
-    return item;
-  end if;
-  requested := jsonb_populate_record(null::public.inventory_items,p_item);
-  if requested.quantity_on_hand < 0 then raise exception 'Negative opening stock'; end if;
-  -- Older queues may already have inserted the parent without any children.
-  -- Repair only an untouched parent belonging to this exact creator and tenant.
-  select * into item from public.inventory_items where id=p_item_id for update;
-  if found then
-    if item.organization_id is distinct from p_organization_id or item.created_by is distinct from actor
-       or item.updated_at is distinct from item.created_at or item.name is distinct from requested.name
-       or item.quantity_on_hand is distinct from coalesce(requested.quantity_on_hand,0)
-       or exists(select from public.inventory_transactions where inventory_item_id=p_item_id and transaction_type<>'initial') then
-      raise exception 'Existing inventory item changed. Review before replay.' using errcode='PT409';
-    end if;
-  else
-  insert into public.inventory_items(id,organization_id,name,description,sku,external_id,quantity_on_hand,
-    low_stock_threshold,location,location_address,location_city,location_state,location_country,location_lat,
-    location_lng,default_unit_cost,created_by)
-  values(p_item_id,p_organization_id,requested.name,requested.description,requested.sku,requested.external_id,
-    coalesce(requested.quantity_on_hand,0),coalesce(requested.low_stock_threshold,5),requested.location,
-    requested.location_address,requested.location_city,requested.location_state,requested.location_country,
-    requested.location_lat,requested.location_lng,requested.default_unit_cost,actor)
-  returning * into item;
-  end if;
-  if item.quantity_on_hand>0 and not exists(select from public.inventory_transactions
-    where inventory_item_id=p_item_id and transaction_type='initial') then
-    insert into public.inventory_transactions(inventory_item_id,organization_id,user_id,previous_quantity,
-      new_quantity,change_amount,transaction_type,notes)
-    values(p_item_id,p_organization_id,actor,0,item.quantity_on_hand,item.quantity_on_hand,'initial','Initial stock');
-  end if;
-  if exists(select 1 from unnest(p_equipment_ids) eid where not exists
-    (select from public.equipment where id=eid and organization_id=p_organization_id)) then
-    raise exception 'Equipment outside organization' using errcode='42501';
-  end if;
-  insert into public.equipment_part_compatibility(equipment_id,inventory_item_id)
-    select distinct eid,p_item_id from unnest(p_equipment_ids) eid on conflict do nothing;
-  if jsonb_array_length(p_rules)>0 and not exists(select from public.part_compatibility_rules
-    where inventory_item_id=p_item_id) then
-    perform public.bulk_set_compatibility_rules(p_organization_id,p_item_id,p_rules);
-  end if;
-  insert into public.mutation_receipts(kind,scope_id,actor_id,request_key,fingerprint)
-    values('inventory-create',p_organization_id,actor,p_item_id::text,digest);
-  return item;
-end;
-$$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT rpc_private.create_inventory_item_once($1, $2, $3, $4, $5)$_$;
 
 
 ALTER FUNCTION "public"."create_inventory_item_once"("p_organization_id" "uuid", "p_item_id" "uuid", "p_item" "jsonb", "p_equipment_ids" "uuid"[], "p_rules" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."create_invitation_atomic"("p_organization_id" "uuid", "p_email" "text", "p_role" "text", "p_message" "text" DEFAULT NULL::"text", "p_invited_by" "uuid" DEFAULT "auth"."uid"()) RETURNS "uuid"
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    SET "row_security" TO 'off'
-    AS $$
-DECLARE
-  invitation_id uuid;
-  admin_check_result boolean := false;
-BEGIN
-  -- Direct admin check - completely bypass RLS
-  SELECT EXISTS (
-    SELECT 1 
-    FROM organization_members
-    WHERE user_id = p_invited_by 
-      AND organization_id = p_organization_id 
-      AND role IN ('owner', 'admin')
-      AND status = 'active'
-  ) INTO admin_check_result;
-  
-  IF NOT admin_check_result THEN
-    RAISE EXCEPTION 'PERMISSION_DENIED: User does not have admin privileges';
-  END IF;
-
-  -- Check for existing PENDING invitation only (now that we allow multiple expired/declined)
-  IF EXISTS (
-    SELECT 1 FROM organization_invitations 
-    WHERE organization_id = p_organization_id 
-      AND lower(trim(email)) = lower(trim(p_email))
-      AND status = 'pending'
-  ) THEN
-    RAISE EXCEPTION 'DUPLICATE_INVITATION: An active invitation already exists for this email';
-  END IF;
-
-  -- Direct insert with minimal overhead
-  INSERT INTO organization_invitations (
-    organization_id,
-    email,
-    role,
-    message,
-    invited_by,
-    expires_at,
-    status,
-    invitation_token
-  ) VALUES (
-    p_organization_id,
-    lower(trim(p_email)),
-    p_role,
-    p_message,
-    p_invited_by,
-    now() + interval '7 days',
-    'pending',
-    gen_random_uuid()
-  ) RETURNING id INTO invitation_id;
-  
-  RETURN invitation_id;
-  
-EXCEPTION 
-  WHEN SQLSTATE '23505' THEN
-    -- Handle the new partial unique constraint violation
-    RAISE EXCEPTION 'DUPLICATE_INVITATION: An active invitation already exists for this email';
-  WHEN OTHERS THEN
-    RAISE EXCEPTION 'INVITATION_ERROR: %', SQLERRM;
-END;
-$$;
+    AS $_$SELECT rpc_private.create_invitation_atomic($1, $2, $3, $4, $5)$_$;
 
 
 ALTER FUNCTION "public"."create_invitation_atomic"("p_organization_id" "uuid", "p_email" "text", "p_role" "text", "p_message" "text", "p_invited_by" "uuid") OWNER TO "postgres";
@@ -8638,249 +7654,36 @@ COMMENT ON CONSTRAINT "external_customer_contacts_manual_sync_metadata_null_chec
 
 
 CREATE OR REPLACE FUNCTION "public"."create_manual_external_customer_contact"("p_organization_id" "uuid", "p_customer_id" "uuid", "p_name" "text", "p_email" "text" DEFAULT NULL::"text", "p_phone" "text" DEFAULT NULL::"text", "p_role" "text" DEFAULT NULL::"text", "p_notes" "text" DEFAULT NULL::"text") RETURNS "public"."external_customer_contacts"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-DECLARE
-  v_row public.external_customer_contacts;
-BEGIN
-  IF (SELECT auth.uid()) IS NULL THEN
-    RAISE EXCEPTION 'Not authenticated';
-  END IF;
-
-  IF NOT public.can_manage_manual_external_customer_contact(p_organization_id, p_customer_id) THEN
-    RAISE EXCEPTION 'Permission denied';
-  END IF;
-
-  INSERT INTO public.external_customer_contacts (
-    customer_id,
-    name,
-    email,
-    phone,
-    role,
-    notes,
-    source,
-    source_external_id,
-    source_field,
-    last_synced_at,
-    source_payload
-  )
-  VALUES (
-    p_customer_id,
-    p_name,
-    p_email,
-    p_phone,
-    p_role,
-    p_notes,
-    'manual',
-    NULL,
-    NULL,
-    NULL,
-    NULL
-  )
-  RETURNING * INTO v_row;
-
-  RETURN v_row;
-END;
-$$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT rpc_private.create_manual_external_customer_contact($1, $2, $3, $4, $5, $6, $7)$_$;
 
 
 ALTER FUNCTION "public"."create_manual_external_customer_contact"("p_organization_id" "uuid", "p_customer_id" "uuid", "p_name" "text", "p_email" "text", "p_phone" "text", "p_role" "text", "p_notes" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."create_operator_checkin_assignment"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_template_id" "uuid", "p_enabled" boolean DEFAULT true) RETURNS TABLE("settings_id" "uuid", "raw_token" "text")
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public', 'extensions', 'pg_temp'
-    AS $$
-DECLARE
-  v_new_token text;
-  v_new_hash text;
-  v_settings_id uuid;
-BEGIN
-  IF auth.uid() IS NULL THEN
-    RAISE EXCEPTION 'Authentication required';
-  END IF;
-
-  IF NOT public.is_org_admin(auth.uid(), p_organization_id) THEN
-    RAISE EXCEPTION 'Forbidden';
-  END IF;
-
-  IF NOT EXISTS (
-    SELECT 1 FROM public.equipment e
-    WHERE e.id = p_equipment_id
-      AND e.organization_id = p_organization_id
-  ) THEN
-    RAISE EXCEPTION 'Equipment not found in organization';
-  END IF;
-
-  IF NOT EXISTS (
-    SELECT 1 FROM public.operator_checklist_templates tpl
-    WHERE tpl.id = p_template_id
-      AND tpl.organization_id = p_organization_id
-  ) THEN
-    RAISE EXCEPTION 'Template not found in organization';
-  END IF;
-
-  v_new_token := encode(gen_random_bytes(32), 'hex');
-  v_new_hash := encode(digest(v_new_token, 'sha256'), 'hex');
-
-  INSERT INTO public.equipment_operator_checkin_settings (
-    organization_id,
-    equipment_id,
-    template_id,
-    enabled,
-    public_token_hash,
-    token_rotated_at,
-    token_rotated_by
-  )
-  VALUES (
-    p_organization_id,
-    p_equipment_id,
-    p_template_id,
-    COALESCE(p_enabled, true),
-    v_new_hash,
-    now(),
-    auth.uid()
-  )
-  RETURNING id INTO v_settings_id;
-
-  INSERT INTO public.operator_checkin_token_secrets (settings_id, organization_id, raw_token)
-  VALUES (v_settings_id, p_organization_id, v_new_token);
-
-  settings_id := v_settings_id;
-  raw_token := v_new_token;
-  RETURN NEXT;
-END;
-$$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT * FROM rpc_private.create_operator_checkin_assignment($1, $2, $3, $4)$_$;
 
 
 ALTER FUNCTION "public"."create_operator_checkin_assignment"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_template_id" "uuid", "p_enabled" boolean) OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."create_quick_form"("p_organization_id" "uuid", "p_name" "text", "p_description" "text", "p_form_data" "jsonb") RETURNS TABLE("quick_form_id" "uuid", "raw_token" "text")
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public', 'extensions', 'pg_temp'
-    AS $$
-DECLARE
-  v_new_token text;
-  v_new_hash text;
-  v_form_id uuid;
-BEGIN
-  IF auth.uid() IS NULL THEN
-    RAISE EXCEPTION 'Authentication required';
-  END IF;
-
-  IF NOT public.is_org_admin(auth.uid(), p_organization_id) THEN
-    RAISE EXCEPTION 'Forbidden';
-  END IF;
-
-  IF p_name IS NULL OR length(trim(p_name)) = 0 THEN
-    RAISE EXCEPTION 'Form name is required';
-  END IF;
-
-  v_new_token := encode(gen_random_bytes(32), 'hex');
-  v_new_hash := encode(digest(v_new_token, 'sha256'), 'hex');
-
-  INSERT INTO public.quick_forms (
-    organization_id,
-    name,
-    description,
-    form_data,
-    is_active,
-    public_token_hash,
-    token_rotated_at,
-    token_rotated_by,
-    created_by
-  )
-  VALUES (
-    p_organization_id,
-    trim(p_name),
-    NULLIF(trim(COALESCE(p_description, '')), ''),
-    COALESCE(p_form_data, '{"fields":[]}'::jsonb),
-    true,
-    v_new_hash,
-    now(),
-    auth.uid(),
-    auth.uid()
-  )
-  RETURNING id INTO v_form_id;
-
-  INSERT INTO public.quick_form_token_secrets (quick_form_id, organization_id, raw_token)
-  VALUES (v_form_id, p_organization_id, v_new_token);
-
-  quick_form_id := v_form_id;
-  raw_token := v_new_token;
-  RETURN NEXT;
-END;
-$$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT * FROM rpc_private.create_quick_form($1, $2, $3, $4)$_$;
 
 
 ALTER FUNCTION "public"."create_quick_form"("p_organization_id" "uuid", "p_name" "text", "p_description" "text", "p_form_data" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."create_quickbooks_oauth_session"("p_organization_id" "uuid", "p_redirect_url" "text" DEFAULT NULL::"text", "p_origin_url" "text" DEFAULT NULL::"text") RETURNS TABLE("session_token" "text", "nonce" "text", "expires_at" timestamp with time zone)
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public', 'extensions', 'pg_temp'
-    AS $$
-DECLARE
-  v_user_id UUID;
-  v_session_token TEXT;
-  v_expires_at TIMESTAMPTZ;
-  v_nonce TEXT;
-BEGIN
-  -- Get current user ID
-  v_user_id := auth.uid();
-  
-  IF v_user_id IS NULL THEN
-    RAISE EXCEPTION 'User must be authenticated to create OAuth session';
-  END IF;
-
-  -- Validate user is a member of the organization
-  IF NOT EXISTS (
-    SELECT 1 FROM public.organization_members om
-    WHERE om.organization_id = p_organization_id
-    AND om.user_id = v_user_id
-    AND om.status = 'active'
-  ) THEN
-    RAISE EXCEPTION 'User is not a member of the specified organization';
-  END IF;
-
-  -- Validate user has QuickBooks management permission
-  IF NOT public.can_user_manage_quickbooks(v_user_id, p_organization_id) THEN
-    RAISE EXCEPTION 'You do not have permission to connect QuickBooks';
-  END IF;
-
-  -- Generate session token (32 random bytes, base64 encoded = 44 chars)
-  v_session_token := encode(gen_random_bytes(32), 'base64');
-  
-  -- Generate nonce for CSRF protection
-  v_nonce := encode(gen_random_bytes(16), 'hex');
-  
-  -- Session expires in 1 hour
-  v_expires_at := NOW() + INTERVAL '1 hour';
-
-  -- Insert session
-  INSERT INTO public.quickbooks_oauth_sessions (
-    session_token,
-    organization_id,
-    user_id,
-    nonce,
-    redirect_url,
-    origin_url,
-    expires_at
-  ) VALUES (
-    v_session_token,
-    p_organization_id,
-    v_user_id,
-    v_nonce,
-    p_redirect_url,
-    p_origin_url,
-    v_expires_at
-  );
-
-  RETURN QUERY SELECT v_session_token, v_nonce, v_expires_at;
-END;
-$$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT * FROM rpc_private.create_quickbooks_oauth_session($1, $2, $3)$_$;
 
 
 ALTER FUNCTION "public"."create_quickbooks_oauth_session"("p_organization_id" "uuid", "p_redirect_url" "text", "p_origin_url" "text") OWNER TO "postgres";
@@ -9062,59 +7865,9 @@ ALTER FUNCTION "public"."create_work_order_once"("p_order" "jsonb") OWNER TO "po
 
 
 CREATE OR REPLACE FUNCTION "public"."create_workspace_organization_for_domain"("p_domain" "text", "p_organization_name" "text") RETURNS TABLE("organization_id" "uuid", "domain" "text")
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_user_id uuid;
-  v_domain text;
-  v_org_id uuid;
-BEGIN
-  v_user_id := auth.uid();
-  IF v_user_id IS NULL THEN
-    RAISE EXCEPTION 'User must be authenticated';
-  END IF;
-
-  v_domain := public.normalize_domain(p_domain);
-
-  -- Block consumer domains
-  IF v_domain IN ('gmail.com', 'googlemail.com') THEN
-    RAISE EXCEPTION 'Consumer domains are not supported';
-  END IF;
-
-  -- Check if domain already claimed
-  IF EXISTS (
-    SELECT 1 FROM public.workspace_domains d
-    WHERE public.normalize_domain(d.domain) = v_domain
-  ) THEN
-    RAISE EXCEPTION 'Domain already claimed';
-  END IF;
-
-  -- Create the organization
-  INSERT INTO public.organizations (name, plan, member_count, max_members, features)
-  VALUES (
-    p_organization_name,
-    'free',
-    1,
-    5,
-    ARRAY['Equipment Management', 'Work Orders', 'Team Management']
-  )
-  RETURNING id INTO v_org_id;
-
-  -- Add user as owner
-  INSERT INTO public.organization_members (organization_id, user_id, role, status)
-  VALUES (v_org_id, v_user_id, 'owner', 'active')
-  ON CONFLICT DO NOTHING;
-
-  -- Create workspace_domains entry
-  INSERT INTO public.workspace_domains (domain, organization_id)
-  VALUES (v_domain, v_org_id);
-
-  organization_id := v_org_id;
-  domain := v_domain;
-  RETURN NEXT;
-END;
-$$;
+    AS $_$SELECT * FROM rpc_private.create_workspace_organization_for_domain($1, $2)$_$;
 
 
 ALTER FUNCTION "public"."create_workspace_organization_for_domain"("p_domain" "text", "p_organization_name" "text") OWNER TO "postgres";
@@ -9141,108 +7894,18 @@ ALTER FUNCTION "public"."default_historical_quickbooks_exclusion"() OWNER TO "po
 
 
 CREATE OR REPLACE FUNCTION "public"."delete_equipment_atomic"("p_org" "uuid", "p_equipment" "uuid") RETURNS "void"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-declare job uuid;
-begin
-  if auth.uid() is null or public.is_org_admin(auth.uid(),p_org) is not true then
-    raise exception 'Administrator required' using errcode='42501';
-  end if;
-  perform from public.equipment where id=p_equipment and organization_id=p_org for update;
-  if not found then raise exception 'Equipment unavailable'; end if;
-  -- All callers, including those blocked by a deferred custody FK, roll back as a unit.
-  for job in select id from public.work_orders where equipment_id=p_equipment and organization_id=p_org order by id for update loop
-    if (public.delete_work_order_cascade(job)->>'success') is distinct from 'true' then
-      raise exception 'A work order must be retained';
-    end if;
-  end loop;
-  insert into public.pending_file_removals(bucket,path)
-    select o.bucket_id,o.name from storage.objects o
-    where (o.bucket_id='equipment-manuals' and not exists (select from manual_library.versions v where v.path=o.name) and o.name like p_org::text||'/'||p_equipment::text||'/%')
-       or (o.bucket_id='equipment-note-images' and split_part(o.name,'/',2)=p_equipment::text
-           and exists(select from public.equipment_note_images i join public.equipment_notes n
-             on n.id=i.equipment_note_id where n.equipment_id=p_equipment and i.file_url=o.name))
-    on conflict do nothing;
-  delete from public.equipment_notes where equipment_id=p_equipment and organization_id=p_org;
-  delete from public.scans where equipment_id=p_equipment;
-  delete from public.equipment where id=p_equipment and organization_id=p_org;
-  if not found then raise exception 'Equipment retained'; end if;
-end $$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT rpc_private.delete_equipment_atomic($1, $2)$_$;
 
 
 ALTER FUNCTION "public"."delete_equipment_atomic"("p_org" "uuid", "p_equipment" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."delete_equipment_note"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_note_id" "uuid") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-DECLARE
-  v_user_id uuid := auth.uid();
-  v_note public.equipment_notes%ROWTYPE;
-BEGIN
-  IF v_user_id IS NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Authentication required');
-  END IF;
-
-  IF NOT EXISTS (
-    SELECT 1
-    FROM public.organization_members om
-    WHERE om.organization_id = p_organization_id
-      AND om.user_id = v_user_id
-      AND om.status = 'active'
-  ) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
-  END IF;
-
-  SELECT en.* INTO v_note
-  FROM public.equipment_notes en
-  JOIN public.equipment e ON e.id = en.equipment_id
-  WHERE en.id = p_note_id
-    AND en.equipment_id = p_equipment_id
-    AND e.organization_id = p_organization_id
-  FOR UPDATE OF en;
-
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Note not found');
-  END IF;
-
-  IF NOT (
-    public.is_org_operational_admin(v_user_id, p_organization_id)
-    OR public.is_equipment_team_manager(v_user_id, p_equipment_id)
-    OR v_note.author_id = v_user_id
-  ) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
-  END IF;
-
-  DELETE FROM storage.objects o
-  USING public.equipment_note_images ei
-  WHERE ei.equipment_note_id = p_note_id
-    AND o.bucket_id = 'equipment-note-images'
-    AND o.name = ei.file_url
-    AND public.storage_object_path_segment_uuid(o.name, 1) = ei.uploaded_by
-    AND public.storage_object_path_segment_uuid(o.name, 2) = p_equipment_id
-    AND public.storage_object_path_segment_uuid(o.name, 3) = p_note_id;
-
-  DELETE FROM public.equipment_note_images WHERE equipment_note_id = p_note_id;
-  DELETE FROM public.equipment_notes WHERE id = p_note_id;
-
-  PERFORM public.log_audit_entry(
-    p_organization_id,
-    'equipment',
-    p_equipment_id,
-    (SELECT e.name FROM public.equipment e WHERE e.id = p_equipment_id),
-    'DELETE',
-    jsonb_build_object('note_content', v_note.content),
-    jsonb_build_object('note_id', p_note_id, 'source', 'equipment_note_delete')
-  );
-
-  RETURN jsonb_build_object('success', true, 'note_id', p_note_id);
-EXCEPTION WHEN OTHERS THEN
-  RETURN jsonb_build_object('success', false, 'error', 'Failed to delete note: ' || SQLERRM);
-END;
-$$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT rpc_private.delete_equipment_note($1, $2, $3)$_$;
 
 
 ALTER FUNCTION "public"."delete_equipment_note"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_note_id" "uuid") OWNER TO "postgres";
@@ -9253,383 +7916,36 @@ COMMENT ON FUNCTION "public"."delete_equipment_note"("p_organization_id" "uuid",
 
 
 CREATE OR REPLACE FUNCTION "public"."delete_equipment_note_image_audited"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_image_id" "uuid") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-DECLARE
-  v_user_id uuid := auth.uid();
-  v_image public.equipment_note_images%ROWTYPE;
-  v_note public.equipment_notes%ROWTYPE;
-BEGIN
-  IF v_user_id IS NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Authentication required');
-  END IF;
-
-  IF NOT EXISTS (
-    SELECT 1
-    FROM public.organization_members om
-    WHERE om.organization_id = p_organization_id
-      AND om.user_id = v_user_id
-      AND om.status = 'active'
-  ) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
-  END IF;
-
-  SELECT ei.* INTO v_image
-  FROM public.equipment_note_images ei
-  JOIN public.equipment_notes en ON en.id = ei.equipment_note_id
-  JOIN public.equipment e ON e.id = en.equipment_id
-  WHERE ei.id = p_image_id
-    AND en.equipment_id = p_equipment_id
-    AND e.organization_id = p_organization_id
-  FOR UPDATE OF ei;
-
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Image not found');
-  END IF;
-
-  SELECT en.* INTO v_note
-  FROM public.equipment_notes en
-  JOIN public.equipment e ON e.id = en.equipment_id
-  WHERE en.id = v_image.equipment_note_id
-    AND en.equipment_id = p_equipment_id
-    AND e.organization_id = p_organization_id;
-
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Note not found');
-  END IF;
-
-  IF NOT (
-    public.is_org_operational_admin(v_user_id, p_organization_id)
-    OR public.is_equipment_team_manager(v_user_id, p_equipment_id)
-    OR public.can_edit_equipment_note(v_user_id, p_organization_id, p_equipment_id, v_note.id)
-    OR v_image.uploaded_by = v_user_id
-  ) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
-  END IF;
-
-  DELETE FROM storage.objects
-  WHERE bucket_id = 'equipment-note-images'
-    AND name = v_image.file_url
-    AND public.storage_object_path_segment_uuid(name, 1) = v_image.uploaded_by
-    AND public.storage_object_path_segment_uuid(name, 2) = p_equipment_id
-    AND public.storage_object_path_segment_uuid(name, 3) = v_image.equipment_note_id;
-
-  DELETE FROM public.equipment_note_images WHERE id = p_image_id;
-
-  PERFORM public.log_audit_entry(
-    p_organization_id,
-    'equipment',
-    p_equipment_id,
-    (SELECT e.name FROM public.equipment e WHERE e.id = p_equipment_id),
-    'DELETE',
-    jsonb_build_object('image_file_name', v_image.file_name),
-    jsonb_build_object('note_id', v_note.id, 'image_id', p_image_id, 'source', 'equipment_note_image_delete')
-  );
-
-  RETURN jsonb_build_object('success', true, 'image_id', p_image_id);
-EXCEPTION WHEN OTHERS THEN
-  RETURN jsonb_build_object('success', false, 'error', 'Failed to delete image: ' || SQLERRM);
-END;
-$$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT rpc_private.delete_equipment_note_image_audited($1, $2, $3)$_$;
 
 
 ALTER FUNCTION "public"."delete_equipment_note_image_audited"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_image_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."delete_manual_external_customer_contact"("p_organization_id" "uuid", "p_contact_id" "uuid") RETURNS "void"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-DECLARE
-  v_org_id uuid;
-  v_source text;
-  v_source_external_id text;
-  v_source_field text;
-  v_customer_id uuid;
-BEGIN
-  IF (SELECT auth.uid()) IS NULL THEN
-    RAISE EXCEPTION 'Not authenticated';
-  END IF;
-
-  SELECT
-    ecc.customer_id,
-    ecc.source,
-    ecc.source_external_id,
-    ecc.source_field,
-    c.organization_id
-  INTO
-    v_customer_id,
-    v_source,
-    v_source_external_id,
-    v_source_field,
-    v_org_id
-  FROM public.external_customer_contacts ecc
-  JOIN public.customers c ON c.id = ecc.customer_id
-  WHERE ecc.id = p_contact_id;
-
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'Contact not found';
-  END IF;
-
-  IF v_org_id IS DISTINCT FROM p_organization_id THEN
-    RAISE EXCEPTION 'Customer not found';
-  END IF;
-
-  IF public.is_org_operational_admin((SELECT auth.uid()), v_org_id) THEN
-    NULL;
-  ELSIF v_source = 'manual'
-    AND v_source_external_id IS NULL
-    AND v_source_field IS NULL
-    AND public.can_manage_manual_external_customer_contact(p_organization_id, v_customer_id) THEN
-    NULL;
-  ELSE
-    RAISE EXCEPTION 'Permission denied';
-  END IF;
-
-  DELETE FROM public.external_customer_contacts WHERE id = p_contact_id;
-END;
-$$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT rpc_private.delete_manual_external_customer_contact($1, $2)$_$;
 
 
 ALTER FUNCTION "public"."delete_manual_external_customer_contact"("p_organization_id" "uuid", "p_contact_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."delete_operator_checklist_template"("p_template_id" "uuid") RETURNS integer
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_org_id uuid;
-  v_disabled_count integer;
-  v_has_submissions boolean;
-BEGIN
-  IF auth.uid() IS NULL THEN
-    RAISE EXCEPTION 'Authentication required';
-  END IF;
-
-  SELECT organization_id INTO v_org_id
-  FROM public.operator_checklist_templates
-  WHERE id = p_template_id
-  FOR UPDATE;
-
-  IF v_org_id IS NULL THEN
-    RAISE EXCEPTION 'Template not found';
-  END IF;
-
-  IF NOT public.is_org_admin(auth.uid(), v_org_id) THEN
-    RAISE EXCEPTION 'Forbidden';
-  END IF;
-
-  SELECT EXISTS (
-    SELECT 1
-    FROM public.operator_checkin_submissions
-    WHERE template_id = p_template_id
-      AND organization_id = v_org_id
-  ) INTO v_has_submissions;
-
-  IF NOT v_has_submissions THEN
-    IF EXISTS (
-      SELECT 1
-      FROM public.operator_checkin_submissions
-      WHERE template_id = p_template_id
-        AND organization_id IS DISTINCT FROM v_org_id
-    ) THEN
-      RAISE EXCEPTION 'Cannot purge template: cross-organization submission references detected';
-    END IF;
-
-    DELETE FROM public.equipment_operator_checkin_settings
-    WHERE template_id = p_template_id
-      AND organization_id = v_org_id;
-
-    DELETE FROM public.operator_checklist_templates
-    WHERE id = p_template_id
-      AND organization_id = v_org_id
-      AND NOT EXISTS (
-        SELECT 1
-        FROM public.operator_checkin_submissions
-        WHERE template_id = p_template_id
-          AND organization_id = v_org_id
-      );
-
-    IF NOT FOUND THEN
-      RAISE EXCEPTION 'Template purge blocked: submissions exist';
-    END IF;
-
-    RETURN -1;
-  END IF;
-
-  UPDATE public.equipment_operator_checkin_settings
-  SET enabled = false,
-      updated_at = now()
-  WHERE template_id = p_template_id
-    AND organization_id = v_org_id
-    AND enabled = true;
-
-  GET DIAGNOSTICS v_disabled_count = ROW_COUNT;
-
-  UPDATE public.operator_checklist_templates
-  SET is_active = false,
-      updated_by = auth.uid(),
-      updated_at = now()
-  WHERE id = p_template_id
-    AND organization_id = v_org_id;
-
-  RETURN v_disabled_count;
-END;
-$$;
+    AS $_$SELECT rpc_private.delete_operator_checklist_template($1)$_$;
 
 
 ALTER FUNCTION "public"."delete_operator_checklist_template"("p_template_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."delete_organization"("p_organization_id" "uuid", "p_confirmation_name" "text", "p_force" boolean DEFAULT false) RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_current_user_id UUID;
-  v_org_name TEXT;
-  v_member_count INTEGER;
-  v_equipment_count INTEGER;
-  v_work_order_count INTEGER;
-BEGIN
-  v_current_user_id := auth.uid();
-  
-  IF v_current_user_id IS NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Not authenticated');
-  END IF;
-  
-  -- Validate caller is the owner
-  IF NOT EXISTS (
-    SELECT 1 FROM organization_members
-    WHERE organization_id = p_organization_id
-      AND user_id = v_current_user_id
-      AND role = 'owner'
-      AND status = 'active'
-  ) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Only the owner can delete the organization');
-  END IF;
-  
-  -- Get organization name
-  SELECT name INTO v_org_name
-  FROM organizations WHERE id = p_organization_id;
-  
-  IF v_org_name IS NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Organization not found');
-  END IF;
-  
-  -- Validate confirmation name matches
-  IF LOWER(TRIM(p_confirmation_name)) != LOWER(TRIM(v_org_name)) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Organization name does not match');
-  END IF;
-  
-  -- Count active members (excluding owner)
-  SELECT COUNT(*) INTO v_member_count
-  FROM organization_members
-  WHERE organization_id = p_organization_id
-    AND role != 'owner'
-    AND status = 'active';
-  
-  -- If there are other members and not forcing, reject
-  IF v_member_count > 0 AND NOT p_force THEN
-    RETURN jsonb_build_object(
-      'success', false, 
-      'error', 'Cannot delete organization with active members. Remove all members first or use force option.',
-      'member_count', v_member_count
-    );
-  END IF;
-  
-  -- Get counts for audit
-  SELECT COUNT(*) INTO v_equipment_count
-  FROM equipment WHERE organization_id = p_organization_id;
-  
-  SELECT COUNT(*) INTO v_work_order_count
-  FROM work_orders WHERE organization_id = p_organization_id;
-  
-  -- Check if owner has another organization
-  -- If not, create a personal org before deletion
-  IF NOT EXISTS (
-    SELECT 1 FROM organization_members om
-    WHERE om.user_id = v_current_user_id
-      AND om.role = 'owner'
-      AND om.status = 'active'
-      AND om.organization_id != p_organization_id
-  ) THEN
-    -- Create new personal organization for owner
-    DECLARE
-      v_user_name TEXT;
-      v_new_org_id UUID;
-    BEGIN
-      SELECT name INTO v_user_name
-      FROM profiles WHERE id = v_current_user_id;
-      
-      INSERT INTO organizations (name, plan, member_count, max_members, features)
-      VALUES (
-        COALESCE(v_user_name, 'My') || '''s Organization',
-        'free',
-        1,
-        5,
-        ARRAY['Equipment Management', 'Work Orders', 'Team Management']
-      )
-      RETURNING id INTO v_new_org_id;
-      
-      -- Register as personal organization
-      INSERT INTO personal_organizations (user_id, organization_id)
-      VALUES (v_current_user_id, v_new_org_id)
-      ON CONFLICT (user_id) DO UPDATE SET organization_id = v_new_org_id;
-      
-      INSERT INTO organization_members (organization_id, user_id, role, status)
-      VALUES (v_new_org_id, v_current_user_id, 'owner', 'active');
-    END;
-  END IF;
-  
-  -- Log the deletion before we delete (this audit entry will have NULL org_id after delete)
-  INSERT INTO audit_log (
-    organization_id,
-    entity_type,
-    entity_id,
-    entity_name,
-    action,
-    actor_id,
-    changes,
-    metadata
-  ) VALUES (
-    p_organization_id,
-    'organization',
-    p_organization_id,
-    v_org_name,
-    'DELETE',
-    v_current_user_id,
-    jsonb_build_object(
-      'equipment_deleted', v_equipment_count,
-      'work_orders_deleted', v_work_order_count,
-      'members_removed', v_member_count + 1  -- +1 for owner
-    ),
-    jsonb_build_object(
-      'deleted_by', v_current_user_id,
-      'force', p_force
-    )
-  );
-  
-  -- Delete the organization (CASCADE handles related data)
-  -- Audit log entries will have organization_id set to NULL (SET NULL constraint)
-  DELETE FROM organizations WHERE id = p_organization_id;
-  
-  RETURN jsonb_build_object(
-    'success', true,
-    'message', 'Organization "' || v_org_name || '" has been deleted',
-    'deleted_stats', jsonb_build_object(
-      'equipment', v_equipment_count,
-      'work_orders', v_work_order_count,
-      'members_removed', v_member_count
-    )
-  );
-  
-EXCEPTION WHEN OTHERS THEN
-  RETURN jsonb_build_object('success', false, 'error', SQLERRM);
-END;
-$$;
+    AS $_$SELECT rpc_private.delete_organization($1, $2, $3)$_$;
 
 
 ALTER FUNCTION "public"."delete_organization"("p_organization_id" "uuid", "p_confirmation_name" "text", "p_force" boolean) OWNER TO "postgres";
@@ -9640,34 +7956,9 @@ COMMENT ON FUNCTION "public"."delete_organization"("p_organization_id" "uuid", "
 
 
 CREATE OR REPLACE FUNCTION "public"."delete_work_order_cascade"("p_work_order_id" "uuid") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-declare org uuid;
-begin
-  select organization_id into org from public.work_orders where id=p_work_order_id for update;
-  if not found or auth.uid() is null or public.is_org_admin(auth.uid(),org) is not true then
-    return jsonb_build_object('success',false,'error','Work order unavailable');
-  end if;
-  insert into public.pending_file_removals(bucket,path)
-    select o.bucket_id,o.name from public.work_order_images i join storage.objects o
-      on o.bucket_id='work-order-images' and o.name=i.file_url
-      where i.work_order_id=p_work_order_id and split_part(o.name,'/',2)=p_work_order_id::text
-    on conflict do nothing;
-  update public.work_orders set primary_image_id=null where id=p_work_order_id;
-  delete from public.work_order_images where work_order_id=p_work_order_id;
-  delete from public.preventative_maintenance where work_order_id=p_work_order_id;
-  delete from public.work_order_notes where work_order_id=p_work_order_id;
-  delete from public.work_order_costs where work_order_id=p_work_order_id;
-  delete from public.work_order_status_history where work_order_id=p_work_order_id;
-  delete from public.work_order_equipment where work_order_id=p_work_order_id;
-  delete from public.quickbooks_export_logs where work_order_id=p_work_order_id;
-  delete from public.work_orders where id=p_work_order_id;
-  if not found then raise exception 'Order retained'; end if;
-  return jsonb_build_object('success',true,'work_order_id',p_work_order_id,'organization_id',org);
-exception when others then
-  return jsonb_build_object('success',false,'error','Deletion failed');
-end $$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT rpc_private.delete_work_order_cascade($1)$_$;
 
 
 ALTER FUNCTION "public"."delete_work_order_cascade"("p_work_order_id" "uuid") OWNER TO "postgres";
@@ -9678,77 +7969,9 @@ COMMENT ON FUNCTION "public"."delete_work_order_cascade"("p_work_order_id" "uuid
 
 
 CREATE OR REPLACE FUNCTION "public"."delete_work_order_note"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-DECLARE
-  v_user_id uuid := auth.uid();
-  v_note public.work_order_notes%ROWTYPE;
-BEGIN
-  IF v_user_id IS NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Authentication required');
-  END IF;
-
-  IF NOT EXISTS (
-    SELECT 1
-    FROM public.organization_members om
-    WHERE om.organization_id = p_organization_id
-      AND om.user_id = v_user_id
-      AND om.status = 'active'
-  ) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
-  END IF;
-
-  SELECT won.* INTO v_note
-  FROM public.work_order_notes won
-  JOIN public.work_orders wo ON wo.id = won.work_order_id
-  WHERE won.id = p_note_id
-    AND won.work_order_id = p_work_order_id
-    AND wo.organization_id = p_organization_id
-  FOR UPDATE OF won;
-
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Note not found');
-  END IF;
-
-  IF NOT (
-    public.is_org_operational_admin(v_user_id, p_organization_id)
-    OR public.is_work_order_team_manager(v_user_id, p_work_order_id)
-    OR v_note.author_id = v_user_id
-  ) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
-  END IF;
-
-  DELETE FROM storage.objects o
-  USING public.work_order_images wi
-  WHERE wi.note_id = p_note_id
-    AND wi.work_order_id = p_work_order_id
-    AND o.bucket_id = 'work-order-images'
-    AND o.name = wi.file_url
-    AND public.storage_object_path_segment_uuid(o.name, 1) = wi.uploaded_by
-    AND public.storage_object_path_segment_uuid(o.name, 2) = p_work_order_id
-    AND public.storage_object_path_segment_uuid(o.name, 3) = p_note_id;
-
-  DELETE FROM public.work_order_images
-  WHERE note_id = p_note_id AND work_order_id = p_work_order_id;
-
-  DELETE FROM public.work_order_notes WHERE id = p_note_id;
-
-  PERFORM public.log_audit_entry(
-    p_organization_id,
-    'work_order',
-    p_work_order_id,
-    (SELECT wo.title FROM public.work_orders wo WHERE wo.id = p_work_order_id),
-    'DELETE',
-    jsonb_build_object('note_content', v_note.content),
-    jsonb_build_object('note_id', p_note_id, 'source', 'work_order_note_delete')
-  );
-
-  RETURN jsonb_build_object('success', true, 'note_id', p_note_id);
-EXCEPTION WHEN OTHERS THEN
-  RETURN jsonb_build_object('success', false, 'error', 'Failed to delete note: ' || SQLERRM);
-END;
-$$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT rpc_private.delete_work_order_note($1, $2, $3)$_$;
 
 
 ALTER FUNCTION "public"."delete_work_order_note"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid") OWNER TO "postgres";
@@ -9759,134 +7982,18 @@ COMMENT ON FUNCTION "public"."delete_work_order_note"("p_organization_id" "uuid"
 
 
 CREATE OR REPLACE FUNCTION "public"."delete_work_order_note_image_audited"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_image_id" "uuid") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-DECLARE
-  v_user_id uuid := auth.uid();
-  v_image public.work_order_images%ROWTYPE;
-  v_note_id uuid;
-BEGIN
-  IF v_user_id IS NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Authentication required');
-  END IF;
-
-  IF NOT EXISTS (
-    SELECT 1
-    FROM public.organization_members om
-    WHERE om.organization_id = p_organization_id
-      AND om.user_id = v_user_id
-      AND om.status = 'active'
-  ) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
-  END IF;
-
-  SELECT wi.* INTO v_image
-  FROM public.work_order_images wi
-  JOIN public.work_orders wo ON wo.id = wi.work_order_id
-  WHERE wi.id = p_image_id
-    AND wi.work_order_id = p_work_order_id
-    AND wo.organization_id = p_organization_id
-  FOR UPDATE OF wi;
-
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Image not found');
-  END IF;
-
-  v_note_id := v_image.note_id;
-
-  IF NOT (
-    public.is_org_operational_admin(v_user_id, p_organization_id)
-    OR public.is_work_order_team_manager(v_user_id, p_work_order_id)
-    OR (v_note_id IS NOT NULL AND public.can_edit_work_order_note(v_user_id, p_organization_id, p_work_order_id, v_note_id))
-    OR v_image.uploaded_by = v_user_id
-  ) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
-  END IF;
-
-  DELETE FROM storage.objects
-  WHERE bucket_id = 'work-order-images'
-    AND name = v_image.file_url
-    AND public.storage_object_path_segment_uuid(name, 1) = v_image.uploaded_by
-    AND public.storage_object_path_segment_uuid(name, 2) = p_work_order_id
-    AND (v_note_id IS NULL OR public.storage_object_path_segment_uuid(name, 3) = v_note_id);
-
-  DELETE FROM public.work_order_images WHERE id = p_image_id;
-
-  PERFORM public.log_audit_entry(
-    p_organization_id,
-    'work_order',
-    p_work_order_id,
-    (SELECT wo.title FROM public.work_orders wo WHERE wo.id = p_work_order_id),
-    'DELETE',
-    jsonb_build_object('image_file_name', v_image.file_name),
-    jsonb_build_object('note_id', v_note_id, 'image_id', p_image_id, 'source', 'work_order_note_image_delete')
-  );
-
-  RETURN jsonb_build_object('success', true, 'image_id', p_image_id);
-EXCEPTION WHEN OTHERS THEN
-  RETURN jsonb_build_object('success', false, 'error', 'Failed to delete image: ' || SQLERRM);
-END;
-$$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT rpc_private.delete_work_order_note_image_audited($1, $2, $3)$_$;
 
 
 ALTER FUNCTION "public"."delete_work_order_note_image_audited"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_image_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."disconnect_google_workspace"("p_organization_id" "uuid", "p_also_unclaim_domain" boolean DEFAULT false) RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_user_id uuid;
-  v_user_role text;
-  v_domain text;
-  v_credentials_deleted int := 0;
-  v_domain_unclaimed int := 0;
-  v_directory_users_deleted int := 0;
-BEGIN
-  v_user_id := auth.uid();
-
-  IF v_user_id IS NULL THEN
-    RAISE EXCEPTION 'Not authenticated';
-  END IF;
-
-  SELECT role INTO v_user_role
-  FROM public.organization_members
-  WHERE organization_id = p_organization_id
-    AND user_id = v_user_id
-    AND status = 'active';
-
-  IF v_user_role IS NULL OR v_user_role NOT IN ('owner', 'admin') THEN
-    RAISE EXCEPTION 'Must be organization owner or admin to disconnect Google Workspace';
-  END IF;
-
-  SELECT domain INTO v_domain
-  FROM public.google_workspace_credentials
-  WHERE organization_id = p_organization_id
-  LIMIT 1;
-
-  DELETE FROM public.google_workspace_credentials
-  WHERE organization_id = p_organization_id;
-  GET DIAGNOSTICS v_credentials_deleted = ROW_COUNT;
-
-  DELETE FROM public.google_workspace_directory_users
-  WHERE organization_id = p_organization_id;
-  GET DIAGNOSTICS v_directory_users_deleted = ROW_COUNT;
-
-  DELETE FROM public.workspace_domains
-  WHERE organization_id = p_organization_id;
-  GET DIAGNOSTICS v_domain_unclaimed = ROW_COUNT;
-
-  RETURN jsonb_build_object(
-    'success', true,
-    'credentials_deleted', v_credentials_deleted,
-    'directory_users_deleted', v_directory_users_deleted,
-    'domain_unclaimed', v_domain_unclaimed,
-    'domain', v_domain
-  );
-END;
-$$;
+    AS $_$SELECT rpc_private.disconnect_google_workspace($1, $2)$_$;
 
 
 ALTER FUNCTION "public"."disconnect_google_workspace"("p_organization_id" "uuid", "p_also_unclaim_domain" boolean) OWNER TO "postgres";
@@ -9942,21 +8049,9 @@ COMMENT ON FUNCTION "public"."disconnect_google_workspace_internal"("p_organizat
 
 
 CREATE OR REPLACE FUNCTION "public"."disconnect_quickbooks"("p_organization_id" "uuid", "p_realm_id" "text" DEFAULT NULL::"text") RETURNS TABLE("success" boolean, "message" "text")
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-declare
-  target uuid;
-begin
-  select id into target from public.quickbooks_credentials where organization_id=p_organization_id
-    and (p_realm_id is null or realm_id=p_realm_id);
-  if public.queue_quickbooks_disconnect(p_organization_id,target,auth.uid()) then
-    return query select true,'Exports paused. Intuit revocation pending.'::text;
-  else
-    return query select false,'Could not disconnect QuickBooks. Refresh and try again.'::text;
-  end if;
-end;
-$$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT * FROM rpc_private.disconnect_quickbooks($1, $2)$_$;
 
 
 ALTER FUNCTION "public"."disconnect_quickbooks"("p_organization_id" "uuid", "p_realm_id" "text") OWNER TO "postgres";
@@ -10141,172 +8236,9 @@ COMMENT ON FUNCTION "public"."enforce_work_order_primary_image_match"() IS 'Vali
 
 
 CREATE OR REPLACE FUNCTION "public"."enqueue_export_job"("p_organization_id" "uuid", "p_report_type" "text", "p_payload" "jsonb" DEFAULT '{}'::"jsonb") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $_$
-DECLARE
-  v_user_id uuid := (SELECT auth.uid());
-  v_log_id uuid;
-  v_msg_id bigint;
-  v_allowed boolean;
-  v_is_admin boolean;
-  v_team_ids uuid[];
-  v_client_team_ids uuid[];
-  v_sanitized_payload jsonb;
-  k uuid := (p_payload->>'requestId')::uuid;
-  digest text := md5(jsonb_build_array(p_report_type,p_payload)::text);
-  prior public.mutation_receipts;
-  result jsonb;
-BEGIN
-  IF v_user_id IS NULL THEN
-    RAISE EXCEPTION 'Authentication required'
-      USING ERRCODE = '42501';
-  END IF;
-
-  IF NOT public.is_org_member(v_user_id, p_organization_id) THEN
-    RAISE EXCEPTION 'Access denied: not an active organization member'
-      USING ERRCODE = '42501';
-  END IF;
-
-  IF p_report_type NOT IN ('equipment', 'work-orders') THEN
-    RAISE EXCEPTION 'Unsupported async report type: %', p_report_type
-      USING ERRCODE = '22023';
-  END IF;
-
-  v_is_admin := public.is_org_admin(v_user_id, p_organization_id);
-
-  IF p_report_type = 'equipment' AND NOT v_is_admin THEN
-    RAISE EXCEPTION 'Access denied: organization admin required for equipment export'
-      USING ERRCODE = '42501';
-  END IF;
-
-  v_sanitized_payload := COALESCE(p_payload, '{}'::jsonb);
-
-  IF p_report_type = 'work-orders' THEN
-    IF v_is_admin THEN
-      IF jsonb_typeof(v_sanitized_payload -> 'accessibleTeamIds') = 'array' THEN
-        SELECT COALESCE(array_agg(value::uuid), ARRAY[]::uuid[])
-        INTO v_client_team_ids
-        FROM jsonb_array_elements_text(v_sanitized_payload -> 'accessibleTeamIds') AS value
-        WHERE value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
-
-        v_sanitized_payload := jsonb_set(
-          v_sanitized_payload,
-          '{accessibleTeamIds}',
-          to_jsonb(v_client_team_ids),
-          true
-        );
-      ELSE
-        v_sanitized_payload := v_sanitized_payload - 'accessibleTeamIds';
-      END IF;
-    ELSE
-      SELECT COALESCE(array_agg(tm.team_id), ARRAY[]::uuid[])
-      INTO v_team_ids
-      FROM public.team_members tm
-      JOIN public.teams t ON t.id = tm.team_id
-      WHERE tm.user_id = v_user_id
-        AND t.organization_id = p_organization_id
-        AND tm.role IN (
-          'requestor'::public.team_member_role,
-          'viewer'::public.team_member_role
-        );
-
-      IF jsonb_typeof(v_sanitized_payload -> 'accessibleTeamIds') = 'array' THEN
-        SELECT COALESCE(array_agg(value::uuid), ARRAY[]::uuid[])
-        INTO v_client_team_ids
-        FROM jsonb_array_elements_text(v_sanitized_payload -> 'accessibleTeamIds') AS value
-        WHERE value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
-
-        v_team_ids := ARRAY(
-          SELECT unnest(v_team_ids)
-          INTERSECT
-          SELECT unnest(v_client_team_ids)
-        );
-      END IF;
-
-      IF cardinality(v_team_ids) = 0 THEN
-        RETURN jsonb_build_object(
-          'success', false,
-          'code', 'forbidden',
-          'error', 'Access denied: no team-scoped work order export permission'
-        );
-      END IF;
-
-      v_sanitized_payload := jsonb_set(
-        v_sanitized_payload,
-        '{accessibleTeamIds}',
-        to_jsonb(v_team_ids),
-        true
-      );
-    END IF;
-  END IF;
-
-  IF k IS NULL THEN RAISE EXCEPTION 'Export request key required' USING ERRCODE='22023'; END IF;
-  PERFORM pg_advisory_xact_lock(hashtextextended('exports:'||p_organization_id||':'||v_user_id,0));
-  SELECT * INTO prior FROM public.mutation_receipts
-  WHERE kind='export' AND scope_id=p_organization_id AND actor_id=v_user_id AND request_key=k::text;
-  IF FOUND THEN
-    IF prior.fingerprint <> digest THEN RAISE EXCEPTION 'Conflicting export request' USING ERRCODE='PT409'; END IF;
-    RETURN prior.result;
-  END IF;
-  SELECT public.check_export_rate_limit(v_user_id, p_organization_id) INTO v_allowed;
-  IF NOT COALESCE(v_allowed, false) THEN
-    RETURN jsonb_build_object(
-      'success', false,
-      'code', 'rate_limited',
-      'error', 'Rate limit exceeded. Please wait before requesting another export.'
-    );
-  END IF;
-
-  INSERT INTO public.export_request_log (
-    user_id,
-    organization_id,
-    report_type,
-    row_count,
-    status,
-    job_mode,
-    delivery,
-    request_payload
-  ) VALUES (
-    v_user_id,
-    p_organization_id,
-    p_report_type,
-    0,
-    'pending',
-    'async',
-    'storage',
-    v_sanitized_payload
-  )
-  RETURNING id INTO v_log_id;
-
-  SELECT send INTO v_msg_id
-  FROM pgmq_public.send(
-    'exports',
-    jsonb_build_object(
-      'export_log_id', v_log_id,
-      'organization_id', p_organization_id,
-      'user_id', v_user_id,
-      'report_type', p_report_type
-    ),
-    0
-  ) AS send
-  LIMIT 1;
-
-  UPDATE public.export_request_log
-  SET pgmq_msg_id = v_msg_id
-  WHERE id = v_log_id;
-
-  result := jsonb_build_object(
-    'success', true,
-    'jobId', v_log_id,
-    'status', 'pending',
-    'pgmqMsgId', v_msg_id
-  );
-  INSERT INTO public.mutation_receipts(kind,scope_id,actor_id,request_key,fingerprint,result)
-    VALUES ('export',p_organization_id,v_user_id,k::text,digest,result);
-  RETURN result;
-END;
-$_$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT rpc_private.enqueue_export_job($1, $2, $3)$_$;
 
 
 ALTER FUNCTION "public"."enqueue_export_job"("p_organization_id" "uuid", "p_report_type" "text", "p_payload" "jsonb") OWNER TO "postgres";
@@ -10511,23 +8443,23 @@ BEGIN
   IF current_setting('app.expire_invitations_running', true) = 'true' THEN
     RETURN NULL;
   END IF;
-  
+
   -- Set the flag to indicate we're running
   PERFORM set_config('app.expire_invitations_running', 'true', true);
-  
+
   -- Mark invitations as expired if they're past expiration and still pending
   UPDATE public.organization_invitations
-  SET 
+  SET
     status = 'expired',
     expired_at = now(),
     updated_at = now()
   WHERE status = 'pending'
     AND expires_at < now()
     AND expired_at IS NULL;
-    
+
   -- Clear the flag
   PERFORM set_config('app.expire_invitations_running', 'false', true);
-  
+
   RETURN NULL;
 END;
 $$;
@@ -10541,71 +8473,9 @@ COMMENT ON FUNCTION "public"."expire_old_invitations"() IS 'Expires old pending 
 
 
 CREATE OR REPLACE FUNCTION "public"."export_equipment_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[] DEFAULT ARRAY['name'::"text", 'manufacturer'::"text", 'model'::"text", 'serial_number'::"text", 'status'::"text", 'location'::"text", 'team_name'::"text"], "p_status" "text" DEFAULT NULL::"text", "p_team_id" "uuid" DEFAULT NULL::"uuid", "p_location" "text" DEFAULT NULL::"text", "p_limit" integer DEFAULT 50000) RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-DECLARE
-  v_limit integer := LEAST(GREATEST(COALESCE(p_limit, 50000), 1), 50000);
-  v_rows jsonb;
-BEGIN
-  IF (SELECT auth.uid()) IS NULL THEN
-    RAISE EXCEPTION 'Authentication required'
-      USING ERRCODE = '42501';
-  END IF;
-
-  IF NOT public.is_org_member((SELECT auth.uid()), p_organization_id) THEN
-    RAISE EXCEPTION 'Access denied: not an active organization member'
-      USING ERRCODE = '42501';
-  END IF;
-
-  -- Equipment CSV is admin-console only (matches export-report gate).
-  IF NOT public.is_org_admin((SELECT auth.uid()), p_organization_id) THEN
-    RAISE EXCEPTION 'Access denied: organization admin required for equipment export'
-      USING ERRCODE = '42501';
-  END IF;
-
-  SELECT COALESCE(jsonb_agg(row_to_json(shaped)::jsonb ORDER BY shaped.name), '[]'::jsonb)
-  INTO v_rows
-  FROM (
-    SELECT
-      e.id,
-      e.name,
-      e.manufacturer,
-      e.model,
-      e.serial_number,
-      e.status,
-      e.location,
-      t.name AS team_name,
-      e.installation_date,
-      e.last_maintenance,
-      e.working_hours,
-      e.warranty_expiration,
-      e.notes,
-      e.created_at,
-      e.custom_attributes
-    FROM public.equipment e
-    LEFT JOIN public.teams t ON t.id = e.team_id
-    WHERE e.organization_id = p_organization_id
-      AND (p_status IS NULL OR e.status = p_status)
-      AND (p_team_id IS NULL OR e.team_id = p_team_id)
-      AND (p_location IS NULL OR e.location ILIKE '%' || p_location || '%')
-    ORDER BY e.name
-    LIMIT v_limit
-  ) shaped;
-
-  -- Return only requested columns (+ id for URL building) to cut egress.
-  RETURN (
-    SELECT COALESCE(jsonb_agg(
-      (
-        SELECT jsonb_object_agg(key, value)
-        FROM jsonb_each(row_obj)
-        WHERE key = ANY (p_columns || ARRAY['id']::text[])
-      )
-    ), '[]'::jsonb)
-    FROM jsonb_array_elements(v_rows) AS row_obj
-  );
-END;
-$$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT rpc_private.export_equipment_csv_rows($1, $2, $3, $4, $5, $6)$_$;
 
 
 ALTER FUNCTION "public"."export_equipment_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_location" "text", "p_limit" integer) OWNER TO "postgres";
@@ -10627,110 +8497,9 @@ ALTER FUNCTION "public"."export_shop_page"("p_org" "uuid", "p_section" "text", "
 
 
 CREATE OR REPLACE FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[] DEFAULT ARRAY['title'::"text", 'status'::"text", 'priority'::"text", 'assignee_name'::"text", 'team_name'::"text", 'equipment_name'::"text", 'created_date'::"text"], "p_status" "text" DEFAULT NULL::"text", "p_team_id" "uuid" DEFAULT NULL::"uuid", "p_priority" "text" DEFAULT NULL::"text", "p_date_from" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_date_to" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_accessible_team_ids" "uuid"[] DEFAULT NULL::"uuid"[], "p_limit" integer DEFAULT 50000, "p_export_job_id" "uuid" DEFAULT NULL::"uuid") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-DECLARE
-  v_limit integer := LEAST(GREATEST(COALESCE(p_limit, 50000), 1), 50000);
-  v_actor uuid := auth.uid();
-  v_is_admin boolean;
-  v_team_ids uuid[];
-  v_rows jsonb;
-BEGIN
-  -- The queue worker has no user session. Resolve the original requester
-  -- from a running job and recheck their membership at execution time.
-  IF p_export_job_id IS NOT NULL THEN
-    IF auth.role() IS DISTINCT FROM 'service_role' THEN
-      RAISE EXCEPTION 'Worker access required' USING ERRCODE = '42501';
-    END IF;
-    SELECT j.user_id INTO v_actor FROM public.export_request_log j
-    WHERE j.id=p_export_job_id AND j.organization_id=p_organization_id
-      AND j.job_mode='async' AND j.report_type='work-orders' AND j.status='processing';
-  END IF;
-
-  IF v_actor IS NULL THEN
-    RAISE EXCEPTION 'Authentication required'
-      USING ERRCODE = '42501';
-  END IF;
-
-  IF NOT public.is_org_member(v_actor, p_organization_id) THEN
-    RAISE EXCEPTION 'Access denied: not an active organization member'
-      USING ERRCODE = '42501';
-  END IF;
-
-  v_is_admin := public.is_org_admin(v_actor, p_organization_id);
-
-  IF NOT v_is_admin THEN
-    -- Scoped exporters (requestor/viewer) — intersect client team list with
-    -- real memberships so callers cannot widen scope.
-    SELECT COALESCE(array_agg(tm.team_id), ARRAY[]::uuid[])
-    INTO v_team_ids
-    FROM public.team_members tm
-    JOIN public.teams t ON t.id = tm.team_id
-    WHERE tm.user_id = v_actor
-      AND t.organization_id = p_organization_id
-      AND tm.role IN ('requestor'::public.team_member_role, 'viewer'::public.team_member_role);
-
-    IF p_accessible_team_ids IS NOT NULL THEN
-      v_team_ids := ARRAY(
-        SELECT unnest(v_team_ids)
-        INTERSECT
-        SELECT unnest(p_accessible_team_ids)
-      );
-    END IF;
-
-    IF cardinality(v_team_ids) = 0 THEN
-      RETURN '[]'::jsonb;
-    END IF;
-  ELSE
-    v_team_ids := p_accessible_team_ids;
-  END IF;
-
-  SELECT COALESCE(jsonb_agg(row_to_json(shaped)::jsonb ORDER BY shaped.created_date DESC), '[]'::jsonb)
-  INTO v_rows
-  FROM (
-    SELECT
-      wo.id,
-      case when v_is_admin then wo.title else repair_desk.service_text(wo.title) end as title,
-      case when v_is_admin then wo.description else repair_desk.service_text(wo.description) end as description,
-      wo.status,
-      wo.priority,
-      wo.assignee_name,
-      t.name AS team_name,
-      eq.name AS equipment_name,
-      wo.created_date,
-      wo.due_date,
-      wo.completed_date,
-      wo.estimated_hours,
-      wo.has_pm
-    FROM public.work_orders wo
-    LEFT JOIN public.equipment eq ON eq.id = wo.equipment_id
-    LEFT JOIN public.teams t ON t.id = eq.team_id
-    WHERE wo.organization_id = p_organization_id
-      AND eq.organization_id = p_organization_id
-      AND (v_is_admin OR service_passport.is_live_equipment(eq.id))
-      AND (v_team_ids IS NULL OR eq.team_id = ANY (v_team_ids))
-      AND (p_status IS NULL OR wo.status::text = p_status)
-      AND (p_team_id IS NULL OR eq.team_id = p_team_id)
-      AND (p_priority IS NULL OR wo.priority::text = p_priority)
-      AND (p_date_from IS NULL OR wo.created_date >= p_date_from)
-      AND (p_date_to IS NULL OR wo.created_date <= p_date_to)
-    ORDER BY wo.created_date DESC
-    LIMIT v_limit
-  ) shaped;
-
-  RETURN (
-    SELECT COALESCE(jsonb_agg(
-      (
-        SELECT jsonb_object_agg(key, value)
-        FROM jsonb_each(row_obj)
-        WHERE key = ANY (p_columns || ARRAY['id']::text[])
-      )
-    ), '[]'::jsonb)
-    FROM jsonb_array_elements(v_rows) AS row_obj
-  );
-END;
-$$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT rpc_private.export_work_orders_csv_rows($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)$_$;
 
 
 ALTER FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer, "p_export_job_id" "uuid") OWNER TO "postgres";
@@ -11200,22 +8969,22 @@ DECLARE
   v_email TEXT;
 BEGIN
   v_user_id := auth.uid();
-  
+
   IF v_user_id IS NULL THEN
     RETURN QUERY SELECT NULL::UUID, 'System'::TEXT, NULL::TEXT;
     RETURN;
   END IF;
-  
-  SELECT p.name, u.email 
+
+  SELECT p.name, u.email
   INTO v_name, v_email
   FROM public.profiles p
   JOIN auth.users u ON u.id = p.id
   WHERE p.id = v_user_id;
-  
+
   IF v_name IS NULL THEN
     v_name := COALESCE(v_email, 'Unknown User');
   END IF;
-  
+
   RETURN QUERY SELECT v_user_id, v_name, v_email;
 END;
 $$;
@@ -11225,47 +8994,9 @@ ALTER FUNCTION "public"."get_audit_actor_info"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."get_audit_log_timeline"("p_organization_id" "uuid", "p_bucket" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_entity_type" "text" DEFAULT NULL::"text", "p_action" "text" DEFAULT NULL::"text", "p_actor_id" "uuid" DEFAULT NULL::"uuid", "p_search" "text" DEFAULT NULL::"text") RETURNS TABLE("bucket" timestamp with time zone, "action" "text", "count" bigint)
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-BEGIN
-  -- Whitelist the bucket unit. Prevents arbitrary date_trunc units from
-  -- being passed in via the RPC parameter, which would otherwise widen
-  -- the attack surface beyond what the histogram needs.
-  IF p_bucket NOT IN ('minute', 'hour', 'day') THEN
-    RAISE EXCEPTION 'invalid bucket: %, must be one of minute, hour, day', p_bucket
-      USING ERRCODE = '22023';
-  END IF;
-
-  -- Owner/admin guard (issue #1122). Mirrors the audit_log SELECT policy.
-  -- SECURITY DEFINER bypasses RLS, so the access check must be
-  -- re-implemented here.
-  -- Active owners/admins only: live support (status 'support') is excluded.
-  IF NOT public.user_is_org_admin(p_organization_id, (SELECT auth.uid())) THEN
-    RAISE EXCEPTION 'access denied' USING ERRCODE = '42501';
-  END IF;
-
-  RETURN QUERY
-  SELECT
-    date_trunc(p_bucket, al.created_at) AS bucket,
-    al.action,
-    count(*)::BIGINT AS count
-  FROM public.audit_log al
-  WHERE al.organization_id = p_organization_id
-    AND al.created_at >= p_date_from
-    AND al.created_at < p_date_to
-    AND (p_entity_type IS NULL OR al.entity_type = p_entity_type)
-    AND (p_action IS NULL OR al.action = p_action)
-    AND (p_actor_id IS NULL OR al.actor_id = p_actor_id)
-    AND (
-      p_search IS NULL
-      OR al.entity_name ILIKE '%' || p_search || '%'
-      OR al.actor_name ILIKE '%' || p_search || '%'
-    )
-  GROUP BY 1, 2
-  ORDER BY 1;
-END;
-$$;
+    AS $_$SELECT * FROM rpc_private.get_audit_log_timeline($1, $2, $3, $4, $5, $6, $7, $8)$_$;
 
 
 ALTER FUNCTION "public"."get_audit_log_timeline"("p_organization_id" "uuid", "p_bucket" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_entity_type" "text", "p_action" "text", "p_actor_id" "uuid", "p_search" "text") OWNER TO "postgres";
@@ -11439,7 +9170,7 @@ CREATE OR REPLACE FUNCTION "public"."get_current_billing_period"() RETURNS TABLE
     LANGUAGE "sql" STABLE
     SET "search_path" TO 'public'
     AS $$
-  SELECT 
+  SELECT
     date_trunc('month', CURRENT_TIMESTAMP) AS period_start,
     (date_trunc('month', CURRENT_TIMESTAMP) + INTERVAL '1 month' - INTERVAL '1 second') AS period_end;
 $$;
@@ -11481,248 +9212,9 @@ ALTER FUNCTION "public"."get_dashboard_pm_statuses"("p_organization_id" "uuid", 
 
 
 CREATE OR REPLACE FUNCTION "public"."get_dashboard_trends"("p_org_id" "uuid", "p_days" integer DEFAULT 7, "p_team_id" "uuid" DEFAULT NULL::"uuid", "p_unassigned" boolean DEFAULT false) RETURNS TABLE("total_equipment_series" integer[], "total_equipment_delta" integer, "total_equipment_direction" "text", "overdue_work_series" integer[], "overdue_work_delta" integer, "overdue_work_direction" "text", "total_work_orders_series" integer[], "total_work_orders_delta" integer, "total_work_orders_direction" "text", "needs_attention_series" integer[], "needs_attention_delta" integer, "needs_attention_direction" "text")
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_days integer := GREATEST(LEAST(COALESCE(p_days, 7), 90), 2);
-  v_today date := (now() AT TIME ZONE 'UTC')::date;
-  v_window_start date := v_today - (v_days - 1);
-  v_prior_end date := v_window_start - 1;
-  v_prior_start date := v_prior_end - (v_days - 1);
-BEGIN
-  IF NOT public.is_org_member(auth.uid(), p_org_id) THEN
-    RAISE EXCEPTION 'Not a member of organization %', p_org_id
-      USING ERRCODE = '42501';
-  END IF;
-
-  IF p_unassigned AND p_team_id IS NOT NULL THEN
-    RAISE EXCEPTION 'p_unassigned and p_team_id are mutually exclusive'
-      USING ERRCODE = '22023';
-  END IF;
-
-  IF p_team_id IS NOT NULL THEN
-    IF NOT EXISTS (
-      SELECT 1 FROM public.teams t
-      WHERE t.id = p_team_id AND t.organization_id = p_org_id
-    ) THEN
-      RAISE EXCEPTION 'Team % is not in organization %', p_team_id, p_org_id
-        USING ERRCODE = '22023';
-    END IF;
-  END IF;
-
-  RETURN QUERY
-  WITH
-  request_context AS (
-    SELECT
-      auth.uid() AS user_id,
-      public.is_org_operational_admin(auth.uid(), p_org_id) AS is_org_admin
-  ),
-  accessible_team_ids AS (
-    SELECT tm.team_id
-    FROM public.team_members tm
-    JOIN public.teams t ON t.id = tm.team_id
-    JOIN request_context rc ON true
-    WHERE tm.user_id = rc.user_id
-      AND t.organization_id = p_org_id
-  ),
-  accessible_equipment AS (
-    SELECT e.id, e.status, e.created_at::date AS created_day
-    FROM public.equipment e
-    JOIN request_context rc ON true
-    WHERE e.organization_id = p_org_id
-      AND (
-        rc.is_org_admin
-        OR (
-          e.team_id IS NOT NULL
-          AND e.team_id IN (SELECT team_id FROM accessible_team_ids)
-        )
-      )
-      AND (
-        (NOT COALESCE(p_unassigned, false) AND p_team_id IS NULL)
-        OR (COALESCE(p_unassigned, false) AND e.team_id IS NULL)
-        OR (p_team_id IS NOT NULL AND e.team_id = p_team_id)
-      )
-  ),
-  accessible_wo AS (
-    SELECT
-      w.id,
-      w.status,
-      w.created_date::date AS created_day,
-      w.due_date::date AS due_day,
-      w.completed_date::date AS completed_day
-    FROM public.work_orders w
-    WHERE w.organization_id = p_org_id
-      AND w.equipment_id IN (SELECT id FROM accessible_equipment)
-  ),
-  day_series AS (
-    SELECT generate_series(v_prior_start, v_today, interval '1 day')::date AS day
-  ),
-  baseline_equipment AS (
-    SELECT
-      count(*)::integer AS total,
-      count(*) FILTER (WHERE status IN ('maintenance', 'inactive'))::integer AS needs_attention
-    FROM accessible_equipment
-    WHERE created_day < v_prior_start
-  ),
-  baseline_wo AS (
-    SELECT count(*)::integer AS total
-    FROM accessible_wo
-    WHERE created_day < v_prior_start
-  ),
-  equipment_daily_created AS (
-    SELECT
-      e.created_day AS day,
-      count(*)::integer AS total_new,
-      count(*) FILTER (WHERE e.status IN ('maintenance', 'inactive'))::integer AS needs_attention_new
-    FROM accessible_equipment e
-    GROUP BY e.created_day
-  ),
-  eq_daily AS (
-    SELECT
-      d.day,
-      (b.total + SUM(COALESCE(ed.total_new, 0)) OVER (ORDER BY d.day))::integer AS total_equipment,
-      (b.needs_attention + SUM(COALESCE(ed.needs_attention_new, 0)) OVER (ORDER BY d.day))::integer AS needs_attention
-    FROM day_series d
-    CROSS JOIN baseline_equipment b
-    LEFT JOIN equipment_daily_created ed ON ed.day = d.day
-  ),
-  work_orders_daily_created AS (
-    SELECT
-      w.created_day AS day,
-      count(*)::integer AS total_new
-    FROM accessible_wo w
-    GROUP BY w.created_day
-  ),
-  wo_daily_created AS (
-    SELECT
-      d.day,
-      (b.total + SUM(COALESCE(wd.total_new, 0)) OVER (ORDER BY d.day))::integer AS total_work_orders
-    FROM day_series d
-    CROSS JOIN baseline_wo b
-    LEFT JOIN work_orders_daily_created wd ON wd.day = d.day
-  ),
-  overdue_events AS (
-    SELECT
-      e.event_day,
-      SUM(e.delta)::integer AS net_delta
-    FROM (
-      SELECT
-        GREATEST(w.due_day, v_prior_start) AS event_day,
-        1 AS delta
-      FROM accessible_wo w
-      WHERE w.due_day IS NOT NULL
-        AND w.status NOT IN ('completed', 'cancelled')
-        AND COALESCE(w.completed_day - 1, v_today) >= GREATEST(w.due_day, v_prior_start)
-
-      UNION ALL
-
-      SELECT
-        LEAST(COALESCE(w.completed_day - 1, v_today), v_today) + 1 AS event_day,
-        -1 AS delta
-      FROM accessible_wo w
-      WHERE w.due_day IS NOT NULL
-        AND w.status NOT IN ('completed', 'cancelled')
-        AND COALESCE(w.completed_day - 1, v_today) >= GREATEST(w.due_day, v_prior_start)
-        AND LEAST(COALESCE(w.completed_day - 1, v_today), v_today) + 1 <= v_today
-    ) e
-    GROUP BY e.event_day
-  ),
-  overdue_daily AS (
-    SELECT
-      d.day,
-      SUM(COALESCE(oe.net_delta, 0)) OVER (ORDER BY d.day)::integer AS overdue_work
-    FROM day_series d
-    LEFT JOIN overdue_events oe ON oe.event_day = d.day
-  ),
-  merged AS (
-    SELECT
-      d.day,
-      eq.total_equipment,
-      eq.needs_attention,
-      wc.total_work_orders,
-      od.overdue_work
-    FROM day_series d
-    JOIN eq_daily eq ON eq.day = d.day
-    JOIN wo_daily_created wc ON wc.day = d.day
-    JOIN overdue_daily od ON od.day = d.day
-  ),
-  current_agg AS (
-    SELECT
-      array_agg(total_equipment ORDER BY day) FILTER (WHERE day >= v_window_start) AS te_series,
-      array_agg(needs_attention ORDER BY day) FILTER (WHERE day >= v_window_start) AS na_series,
-      array_agg(total_work_orders ORDER BY day) FILTER (WHERE day >= v_window_start) AS twos_series,
-      array_agg(overdue_work ORDER BY day) FILTER (WHERE day >= v_window_start) AS ow_series,
-      COALESCE(SUM(total_new) FILTER (WHERE day BETWEEN v_window_start AND v_today), 0) AS te_curr_window,
-      COALESCE(SUM(total_new) FILTER (WHERE day BETWEEN v_prior_start AND v_prior_end), 0) AS te_prior_window,
-      COALESCE(SUM(needs_attention_new) FILTER (WHERE day BETWEEN v_window_start AND v_today), 0) AS na_curr_window,
-      COALESCE(SUM(needs_attention_new) FILTER (WHERE day BETWEEN v_prior_start AND v_prior_end), 0) AS na_prior_window,
-      COALESCE(SUM(wo_new) FILTER (WHERE day BETWEEN v_window_start AND v_today), 0) AS twos_curr_window,
-      COALESCE(SUM(wo_new) FILTER (WHERE day BETWEEN v_prior_start AND v_prior_end), 0) AS twos_prior_window,
-      avg(overdue_work) FILTER (WHERE day >= v_window_start) AS ow_curr_avg,
-      avg(overdue_work) FILTER (WHERE day <  v_window_start) AS ow_prior_avg
-    FROM (
-      SELECT
-        m.*,
-        COALESCE(ed.total_new, 0)::integer AS total_new,
-        COALESCE(ed.needs_attention_new, 0)::integer AS needs_attention_new,
-        COALESCE(wd.total_new, 0)::integer AS wo_new
-      FROM merged m
-      LEFT JOIN equipment_daily_created ed ON ed.day = m.day
-      LEFT JOIN work_orders_daily_created wd ON wd.day = m.day
-    ) daily
-  )
-  SELECT
-    te_series::integer[] AS total_equipment_series,
-    CASE
-      WHEN te_prior_window = 0 THEN NULL
-      ELSE round(((te_curr_window - te_prior_window)::numeric / te_prior_window::numeric) * 100)::integer
-    END AS total_equipment_delta,
-    CASE
-      WHEN te_prior_window = 0 THEN 'flat'
-      WHEN te_curr_window > te_prior_window THEN 'up'
-      WHEN te_curr_window < te_prior_window THEN 'down'
-      ELSE 'flat'
-    END AS total_equipment_direction,
-
-    ow_series::integer[] AS overdue_work_series,
-    CASE
-      WHEN ow_prior_avg IS NULL OR ow_prior_avg = 0 THEN NULL
-      ELSE round(((COALESCE(ow_curr_avg, 0) - ow_prior_avg) / ow_prior_avg) * 100)::integer
-    END AS overdue_work_delta,
-    CASE
-      WHEN ow_prior_avg IS NULL OR ow_prior_avg = 0 THEN 'flat'
-      WHEN COALESCE(ow_curr_avg, 0) > ow_prior_avg THEN 'up'
-      WHEN COALESCE(ow_curr_avg, 0) < ow_prior_avg THEN 'down'
-      ELSE 'flat'
-    END AS overdue_work_direction,
-
-    twos_series::integer[] AS total_work_orders_series,
-    CASE
-      WHEN twos_prior_window = 0 THEN NULL
-      ELSE round(((twos_curr_window - twos_prior_window)::numeric / twos_prior_window::numeric) * 100)::integer
-    END AS total_work_orders_delta,
-    CASE
-      WHEN twos_prior_window = 0 THEN 'flat'
-      WHEN twos_curr_window > twos_prior_window THEN 'up'
-      WHEN twos_curr_window < twos_prior_window THEN 'down'
-      ELSE 'flat'
-    END AS total_work_orders_direction,
-
-    na_series::integer[] AS needs_attention_series,
-    CASE
-      WHEN na_prior_window = 0 THEN NULL
-      ELSE round(((na_curr_window - na_prior_window)::numeric / na_prior_window::numeric) * 100)::integer
-    END AS needs_attention_delta,
-    CASE
-      WHEN na_prior_window = 0 THEN 'flat'
-      WHEN na_curr_window > na_prior_window THEN 'up'
-      WHEN na_curr_window < na_prior_window THEN 'down'
-      ELSE 'flat'
-    END AS needs_attention_direction
-  FROM current_agg;
-END;
-$$;
+    AS $_$SELECT * FROM rpc_private.get_dashboard_trends($1, $2, $3, $4)$_$;
 
 
 ALTER FUNCTION "public"."get_dashboard_trends"("p_org_id" "uuid", "p_days" integer, "p_team_id" "uuid", "p_unassigned" boolean) OWNER TO "postgres";
@@ -11914,121 +9406,18 @@ COMMENT ON FUNCTION "public"."get_equipment_for_inventory_item_rules"("p_organiz
 
 
 CREATE OR REPLACE FUNCTION "public"."get_equipment_pm_status"("p_equipment_id" "uuid") RETURNS TABLE("equipment_id" "uuid", "last_pm_completed_at" timestamp with time zone, "interval_value" integer, "interval_type" "text", "is_overdue" boolean, "days_overdue" integer, "hours_overdue" numeric, "template_name" "text", "source" "text")
-    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    LANGUAGE "sql" STABLE
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_last_pm              record;
-  v_interval_value       integer;
-  v_interval_type        text;
-  v_template_name        text;
-  v_source               text;
-  v_is_overdue           boolean := false;
-  v_days_overdue         integer;
-  v_hours_overdue        numeric;
-  v_equipment_hours      numeric;
-  v_equipment_org_id     uuid;
-BEGIN
-  IF auth.uid() IS NULL THEN
-    RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
-  END IF;
-
-  SELECT e.organization_id INTO v_equipment_org_id
-  FROM public.equipment e
-  WHERE e.id = p_equipment_id
-    AND service_passport.service_tag_team_access(e.organization_id,e.team_id,e.id);
-
-  IF v_equipment_org_id IS NULL THEN
-    RETURN;
-  END IF;
-
-  IF NOT EXISTS (
-    SELECT 1 FROM public.organization_members
-    WHERE organization_id = v_equipment_org_id
-      AND user_id = auth.uid()
-      AND status = 'active'
-  ) THEN
-    RAISE EXCEPTION 'Access denied: not an active member of this organization'
-      USING ERRCODE = '42501';
-  END IF;
-
-  SELECT pm.completed_at,
-         pm.equipment_working_hours_at_completion
-  INTO v_last_pm
-  FROM public.preventative_maintenance pm
-  WHERE pm.equipment_id = p_equipment_id
-    AND pm.status = 'completed'
-    AND pm.completed_at IS NOT NULL
-  ORDER BY pm.completed_at DESC
-  LIMIT 1;
-
-  IF v_last_pm IS NULL THEN
-    RETURN;
-  END IF;
-
-  SELECT r.interval_value, r.interval_type, r.template_name, r.source
-  INTO v_interval_value, v_interval_type, v_template_name, v_source
-  FROM public.resolve_effective_pm_interval_policy(p_equipment_id) r
-  LIMIT 1;
-
-  IF v_interval_value IS NULL THEN
-    RETURN;
-  END IF;
-
-  IF v_interval_type = 'days' THEN
-    v_days_overdue := (now()::date - v_last_pm.completed_at::date) - v_interval_value;
-    v_is_overdue := v_days_overdue > 0;
-
-  ELSIF v_interval_type = 'hours' THEN
-    SELECT working_hours INTO v_equipment_hours
-    FROM public.equipment WHERE id = p_equipment_id;
-
-    IF v_equipment_hours IS NOT NULL AND v_last_pm.equipment_working_hours_at_completion IS NOT NULL THEN
-      v_hours_overdue := v_equipment_hours
-                         - v_last_pm.equipment_working_hours_at_completion
-                         - v_interval_value;
-      v_is_overdue := v_hours_overdue > 0;
-    END IF;
-  END IF;
-
-  RETURN QUERY
-  SELECT
-    p_equipment_id,
-    v_last_pm.completed_at,
-    v_interval_value,
-    v_interval_type,
-    v_is_overdue,
-    v_days_overdue,
-    v_hours_overdue,
-    v_template_name,
-    v_source;
-END;
-$$;
+    AS $_$SELECT * FROM rpc_private.get_equipment_pm_status($1)$_$;
 
 
 ALTER FUNCTION "public"."get_equipment_pm_status"("p_equipment_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."get_export_job_status"("p_job_id" "uuid") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-DECLARE
-  actor uuid := auth.uid();
-  job public.export_request_log%ROWTYPE;
-BEGIN
-  IF actor IS NULL THEN RAISE EXCEPTION 'Authentication required' USING ERRCODE='42501'; END IF;
-  SELECT * INTO job FROM public.export_request_log WHERE id=p_job_id AND user_id=actor;
-  IF NOT FOUND OR NOT public.is_org_member(actor,job.organization_id) THEN
-    RETURN jsonb_build_object('success',false,'code','not_found');
-  END IF;
-  RETURN jsonb_build_object(
-    'success',true,'jobId',job.id,'status',job.status,'reportType',job.report_type,
-    'rowCount',job.row_count,'errorMessage',job.error_message,'requestedAt',job.requested_at,
-    'startedAt',job.started_at,'completedAt',job.completed_at,'jobMode',job.job_mode,'delivery',job.delivery
-  );
-END;
-$$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT rpc_private.get_export_job_status($1)$_$;
 
 
 ALTER FUNCTION "public"."get_export_job_status"("p_job_id" "uuid") OWNER TO "postgres";
@@ -12102,60 +9491,9 @@ COMMENT ON FUNCTION "public"."get_global_pm_template_names"() IS 'Returns names 
 
 
 CREATE OR REPLACE FUNCTION "public"."get_google_workspace_connection_status"("p_organization_id" "uuid") RETURNS TABLE("is_connected" boolean, "domain" "text", "connected_at" timestamp with time zone, "access_token_expires_at" timestamp with time zone, "scopes" "text", "connected_email" "text")
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_user_id uuid;
-  v_credentials record;
-BEGIN
-  v_user_id := auth.uid();
-  IF v_user_id IS NULL THEN
-    RAISE EXCEPTION 'User must be authenticated';
-  END IF;
-
-  IF NOT EXISTS (
-    SELECT 1 FROM public.organization_members om
-    WHERE om.organization_id = p_organization_id
-      AND om.user_id = v_user_id
-      AND om.status = 'active'
-      AND om.role IN ('owner', 'admin')
-  ) THEN
-    RAISE EXCEPTION 'Only organization administrators can view Google Workspace connection';
-  END IF;
-
-  SELECT
-    gwc.domain,
-    gwc.created_at,
-    gwc.access_token_expires_at,
-    gwc.scopes,
-    gwc.connected_email
-  INTO v_credentials
-  FROM public.google_workspace_credentials gwc
-  WHERE gwc.organization_id = p_organization_id
-  ORDER BY gwc.created_at DESC
-  LIMIT 1;
-
-  IF v_credentials IS NULL THEN
-    RETURN QUERY SELECT
-      false::boolean,
-      NULL::text,
-      NULL::timestamptz,
-      NULL::timestamptz,
-      NULL::text,
-      NULL::text;
-    RETURN;
-  END IF;
-
-  RETURN QUERY SELECT
-    true::boolean,
-    v_credentials.domain,
-    v_credentials.created_at,
-    v_credentials.access_token_expires_at,
-    v_credentials.scopes,
-    v_credentials.connected_email;
-END;
-$$;
+    AS $_$SELECT * FROM rpc_private.get_google_workspace_connection_status($1)$_$;
 
 
 ALTER FUNCTION "public"."get_google_workspace_connection_status"("p_organization_id" "uuid") OWNER TO "postgres";
@@ -12243,59 +9581,9 @@ COMMENT ON FUNCTION "public"."get_inventory_list_metadata"("p_organization_id" "
 
 
 CREATE OR REPLACE FUNCTION "public"."get_invitation_by_token_secure"("p_token" "uuid") RETURNS TABLE("id" "uuid", "organization_id" "uuid", "organization_name" "text", "email" "text", "role" "text", "status" "text", "expires_at" timestamp with time zone, "message" "text", "invited_by_name" "text")
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  invitation_email text;
-  current_user_email text;
-BEGIN
-  -- Get the current user's email (will be null if not authenticated)
-  current_user_email := auth.email();
-  
-  -- First check if the invitation exists and get the email
-  SELECT oi.email INTO invitation_email
-  FROM organization_invitations oi
-  WHERE oi.invitation_token = p_token
-    AND oi.status = 'pending'
-    AND oi.expires_at > now();
-  
-  -- If invitation not found or expired, return empty result
-  IF invitation_email IS NULL THEN
-    RETURN;
-  END IF;
-  
-  -- If user is authenticated, validate their email matches the invitation
-  IF current_user_email IS NOT NULL THEN
-    IF lower(trim(invitation_email)) != lower(trim(current_user_email)) THEN
-      -- Authenticated user's email doesn't match invitation - deny access
-      RETURN;
-    END IF;
-  END IF;
-  
-  -- User is either:
-  -- 1. Unauthenticated (can proceed to sign up)
-  -- 2. Authenticated and email matches (can proceed to accept)
-  -- Return the invitation details
-  RETURN QUERY
-  SELECT 
-    oi.id,
-    oi.organization_id,
-    o.name as organization_name,
-    oi.email,
-    oi.role,
-    oi.status,
-    oi.expires_at,
-    oi.message,
-    p.name as invited_by_name
-  FROM organization_invitations oi
-  JOIN organizations o ON o.id = oi.organization_id
-  LEFT JOIN profiles p ON p.id = oi.invited_by
-  WHERE oi.invitation_token = p_token
-    AND oi.status = 'pending'
-    AND oi.expires_at > now();
-END;
-$$;
+    AS $_$SELECT * FROM rpc_private.get_invitation_by_token_secure($1)$_$;
 
 
 ALTER FUNCTION "public"."get_invitation_by_token_secure"("p_token" "uuid") OWNER TO "postgres";
@@ -12306,44 +9594,9 @@ COMMENT ON FUNCTION "public"."get_invitation_by_token_secure"("p_token" "uuid") 
 
 
 CREATE OR REPLACE FUNCTION "public"."get_invitations_atomic"("user_uuid" "uuid", "org_id" "uuid") RETURNS TABLE("id" "uuid", "email" "text", "role" "text", "status" "text", "message" "text", "created_at" timestamp with time zone, "expires_at" timestamp with time zone, "accepted_at" timestamp with time zone, "declined_at" timestamp with time zone, "expired_at" timestamp with time zone, "slot_reserved" boolean, "slot_purchase_id" "uuid", "organization_id" "uuid", "organization_name" "text", "delivery_status" "text", "attempted_at" timestamp with time zone)
-    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-declare
-  caller uuid := auth.uid();
-  address text;
-  manager boolean;
-begin
-  if caller is null or user_uuid is distinct from caller then raise exception 'Sign in again'; end if;
-  if org_id is null then
-    select lower(u.email) into address from auth.users u
-      where u.id=caller and u.email_confirmed_at is not null and u.deleted_at is null;
-    if address is null then return; end if;
-  else
-    select m.role in ('owner','admin') into manager from public.organization_members m
-      where m.organization_id=org_id and m.user_id=caller and m.status='active';
-    if not found then return; end if;
-  end if;
-  return query
-  select i.id,i.email,i.role::text,i.status::text,i.message,i.created_at,i.expires_at,i.accepted_at,
-    i.declined_at,i.expired_at,i.slot_reserved,i.slot_purchase_id,i.organization_id,o.name,
-    case when d.sent_at is not null and d.outcome is distinct from 'in_app' then 'accepted'
-         when d.outcome is not null then d.outcome
-         when d.started_at > now()-interval '45 seconds' then 'sending'
-         when d.started_at is not null then 'unconfirmed' end,
-    d.started_at
-  from public.organization_invitations i join public.organizations o on o.id=i.organization_id
-  left join lateral (
-    select a.started_at,a.sent_at,a.outcome from public.invitation_deliveries a
-    where a.organization_id=i.organization_id and a.invitation_id=i.id and manager
-    order by a.started_at desc limit 1
-  ) d on true
-  where (i.organization_id=org_id and (manager or i.invited_by=caller))
-    or (org_id is null and lower(i.email)=address and i.status='pending'
-      and i.accepted_at is null and i.expires_at>now())
-  order by i.created_at desc;
-end;
-$$;
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT * FROM rpc_private.get_invitations_atomic($1, $2)$_$;
 
 
 ALTER FUNCTION "public"."get_invitations_atomic"("user_uuid" "uuid", "org_id" "uuid") OWNER TO "postgres";
@@ -12359,21 +9612,21 @@ DECLARE
 BEGIN
   -- Direct admin check with explicit table qualification
   SELECT EXISTS (
-    SELECT 1 
+    SELECT 1
     FROM organization_members om
-    WHERE om.user_id = user_uuid 
-      AND om.organization_id = org_id 
+    WHERE om.user_id = user_uuid
+      AND om.organization_id = org_id
       AND om.role IN ('owner', 'admin')  -- Explicitly qualify as om.role
       AND om.status = 'active'
   ) INTO is_admin_result;
-  
+
   IF is_admin_result THEN
     -- Admins see all invitations
     RETURN QUERY
-    SELECT 
+    SELECT
       oi.id, oi.email, oi.role, oi.status, oi.message,
-      oi.created_at, oi.expires_at, oi.accepted_at, 
-      oi.declined_at, oi.expired_at, oi.slot_reserved, 
+      oi.created_at, oi.expires_at, oi.accepted_at,
+      oi.declined_at, oi.expired_at, oi.slot_reserved,
       oi.slot_purchase_id
     FROM organization_invitations oi
     WHERE oi.organization_id = org_id
@@ -12381,10 +9634,10 @@ BEGIN
   ELSE
     -- Regular users see only their own invitations
     RETURN QUERY
-    SELECT 
+    SELECT
       oi.id, oi.email, oi.role, oi.status, oi.message,
-      oi.created_at, oi.expires_at, oi.accepted_at, 
-      oi.declined_at, oi.expired_at, oi.slot_reserved, 
+      oi.created_at, oi.expires_at, oi.accepted_at,
+      oi.declined_at, oi.expired_at, oi.slot_reserved,
       oi.slot_purchase_id
     FROM organization_invitations oi
     WHERE oi.organization_id = org_id
@@ -12402,7 +9655,7 @@ CREATE OR REPLACE FUNCTION "public"."get_latest_completed_pm"("equipment_uuid" "
     LANGUAGE "sql" STABLE
     SET "search_path" TO 'public', 'pg_temp'
     AS $$
-  SELECT 
+  SELECT
     pm.id,
     pm.work_order_id,
     pm.completed_at,
@@ -12410,7 +9663,7 @@ CREATE OR REPLACE FUNCTION "public"."get_latest_completed_pm"("equipment_uuid" "
     wo.title as work_order_title
   FROM preventative_maintenance pm
   JOIN work_orders wo ON pm.work_order_id = wo.id
-  WHERE pm.equipment_id = equipment_uuid 
+  WHERE pm.equipment_id = equipment_uuid
     AND pm.status = 'completed'
     AND pm.completed_at IS NOT NULL
   ORDER BY pm.completed_at DESC
@@ -12470,7 +9723,7 @@ BEGIN
     t.description AS template_description,
     t.is_protected,
     t.organization_id AS template_organization_id,
-    CASE 
+    CASE
       WHEN pcr.model_norm IS NOT NULL THEN 'model'::TEXT
       ELSE 'manufacturer'::TEXT
     END AS match_type,
@@ -12478,7 +9731,7 @@ BEGIN
     pcr.model AS matched_model
   FROM public.pm_checklist_templates t
   JOIN public.pm_template_compatibility_rules pcr ON pcr.pm_template_id = t.id
-  WHERE 
+  WHERE
     -- Rules must be for this organization
     pcr.organization_id = p_organization_id
     -- Template must be accessible (global or org-owned)
@@ -12487,7 +9740,7 @@ BEGIN
     AND pcr.manufacturer_norm = v_equipment_manufacturer_norm
     AND (pcr.model_norm IS NULL OR pcr.model_norm = v_equipment_model_norm)
   -- Order by match specificity (model match first, then manufacturer-only)
-  ORDER BY t.id, 
+  ORDER BY t.id,
     CASE WHEN pcr.model_norm IS NOT NULL THEN 0 ELSE 1 END;
 END;
 $$;
@@ -12507,19 +9760,19 @@ CREATE OR REPLACE FUNCTION "public"."get_member_profiles_secure"("org_id" "uuid"
 BEGIN
   -- Check if user is a member of the organization
   IF NOT EXISTS (
-    SELECT 1 FROM organization_members 
-    WHERE user_id = auth.uid() 
-      AND organization_id = org_id 
+    SELECT 1 FROM organization_members
+    WHERE user_id = auth.uid()
+      AND organization_id = org_id
       AND status = 'active'
   ) THEN
     RAISE EXCEPTION 'Access denied: not a member of this organization';
   END IF;
 
   RETURN QUERY
-  SELECT 
+  SELECT
     p.id,
     p.name,
-    CASE 
+    CASE
       WHEN p.email_private = true AND p.id != auth.uid() THEN NULL
       ELSE p.email
     END as email,
@@ -12528,7 +9781,7 @@ BEGIN
     p.email_private
   FROM profiles p
   JOIN organization_members om ON p.id = om.user_id
-  WHERE om.organization_id = org_id 
+  WHERE om.organization_id = org_id
     AND om.status = 'active';
 END;
 $$;
@@ -12538,103 +9791,18 @@ ALTER FUNCTION "public"."get_member_profiles_secure"("org_id" "uuid") OWNER TO "
 
 
 CREATE OR REPLACE FUNCTION "public"."get_org_equipment_pm_statuses"("p_organization_id" "uuid") RETURNS TABLE("equipment_id" "uuid", "last_pm_completed_at" timestamp with time zone, "interval_value" integer, "interval_type" "text", "is_overdue" boolean, "days_overdue" integer, "hours_overdue" numeric, "template_name" "text", "source" "text")
-    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    LANGUAGE "sql" STABLE
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-BEGIN
-  IF auth.uid() IS NULL THEN
-    RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
-  END IF;
-
-  IF NOT EXISTS (
-    SELECT 1 FROM public.organization_members
-    WHERE organization_id = p_organization_id
-      AND user_id = auth.uid()
-      AND status = 'active'
-  ) THEN
-    RAISE EXCEPTION 'Access denied: not an active member of this organization'
-      USING ERRCODE = '42501';
-  END IF;
-
-  RETURN QUERY
-  SELECT s.*
-  FROM public.equipment e
-  CROSS JOIN LATERAL public.get_equipment_pm_status(e.id) s
-  WHERE e.organization_id = p_organization_id;
-END;
-$$;
+    AS $_$SELECT * FROM rpc_private.get_org_equipment_pm_statuses($1)$_$;
 
 
 ALTER FUNCTION "public"."get_org_equipment_pm_statuses"("p_organization_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."get_organization_deletion_stats"("p_organization_id" "uuid") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_current_user_id UUID;
-  v_member_count INTEGER;
-  v_equipment_count INTEGER;
-  v_work_order_count INTEGER;
-  v_team_count INTEGER;
-  v_inventory_count INTEGER;
-BEGIN
-  v_current_user_id := auth.uid();
-  
-  IF v_current_user_id IS NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Not authenticated');
-  END IF;
-  
-  -- Validate caller is the owner
-  IF NOT EXISTS (
-    SELECT 1 FROM organization_members
-    WHERE organization_id = p_organization_id
-      AND user_id = v_current_user_id
-      AND role = 'owner'
-      AND status = 'active'
-  ) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Only the owner can view deletion stats');
-  END IF;
-  
-  -- Count members (excluding owner)
-  SELECT COUNT(*) INTO v_member_count
-  FROM organization_members
-  WHERE organization_id = p_organization_id
-    AND role != 'owner'
-    AND status = 'active';
-  
-  -- Count equipment
-  SELECT COUNT(*) INTO v_equipment_count
-  FROM equipment
-  WHERE organization_id = p_organization_id;
-  
-  -- Count work orders
-  SELECT COUNT(*) INTO v_work_order_count
-  FROM work_orders
-  WHERE organization_id = p_organization_id;
-  
-  -- Count teams
-  SELECT COUNT(*) INTO v_team_count
-  FROM teams
-  WHERE organization_id = p_organization_id;
-  
-  -- Count inventory items
-  SELECT COUNT(*) INTO v_inventory_count
-  FROM inventory_items
-  WHERE organization_id = p_organization_id;
-  
-  RETURN jsonb_build_object(
-    'success', true,
-    'member_count', v_member_count,
-    'equipment_count', v_equipment_count,
-    'work_order_count', v_work_order_count,
-    'team_count', v_team_count,
-    'inventory_count', v_inventory_count,
-    'can_delete', v_member_count = 0
-  );
-END;
-$$;
+    AS $_$SELECT rpc_private.get_organization_deletion_stats($1)$_$;
 
 
 ALTER FUNCTION "public"."get_organization_deletion_stats"("p_organization_id" "uuid") OWNER TO "postgres";
@@ -12648,7 +9816,7 @@ CREATE OR REPLACE FUNCTION "public"."get_organization_exemptions"("org_id" "uuid
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
     AS $$
-  SELECT 
+  SELECT
     be.exemption_type,
     be.exemption_value,
     be.reason,
@@ -12667,10 +9835,10 @@ CREATE OR REPLACE FUNCTION "public"."get_organization_member_profile"("member_us
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
     AS $$
-  SELECT 
+  SELECT
     p.id,
     p.name,
-    CASE 
+    CASE
       WHEN p.id = auth.uid() THEN p.email  -- User can see their own email
       ELSE NULL  -- Other users' emails are not returned
     END as email,
@@ -12681,12 +9849,12 @@ CREATE OR REPLACE FUNCTION "public"."get_organization_member_profile"("member_us
   WHERE p.id = member_user_id
     AND (
       p.id = auth.uid() OR p.id IN (
-        SELECT om.user_id 
+        SELECT om.user_id
         FROM organization_members om
         WHERE om.organization_id IN (
-          SELECT om2.organization_id 
-          FROM organization_members om2 
-          WHERE om2.user_id = auth.uid() 
+          SELECT om2.organization_id
+          FROM organization_members om2
+          WHERE om2.user_id = auth.uid()
             AND om2.status = 'active'
         )
         AND om.status = 'active'
@@ -12745,7 +9913,7 @@ DECLARE
   actual_used_slots INTEGER;
 BEGIN
   -- Find currently active slots (where now() is between start and end dates)
-  SELECT 
+  SELECT
     COALESCE(SUM(os.purchased_slots), 0)::INTEGER as total_purchased,
     MIN(os.billing_period_start) as period_start,
     MAX(os.billing_period_end) as period_end
@@ -12754,21 +9922,21 @@ BEGIN
   WHERE os.organization_id = org_id
     AND os.billing_period_start <= now()
     AND os.billing_period_end >= now();
-    
+
   -- Count actual active members (excluding owners from billing)
   SELECT COUNT(*)::INTEGER INTO actual_used_slots
   FROM public.organization_members om
-  WHERE om.organization_id = org_id 
+  WHERE om.organization_id = org_id
     AND om.status = 'active'
     AND om.role IN ('admin', 'member'); -- Exclude owners from slot usage
-    
+
   -- Return the values with proper calculation
   total_purchased := COALESCE(active_slot_record.total_purchased, 0);
   used_slots := actual_used_slots;
   available_slots := GREATEST(0, total_purchased - actual_used_slots); -- Ensure never negative
   current_period_start := COALESCE(active_slot_record.period_start, now());
   current_period_end := COALESCE(active_slot_record.period_end, now());
-  
+
   RETURN NEXT;
 END;
 $$;
@@ -12793,9 +9961,9 @@ BEGIN
     AND be.exemption_type = 'user_licenses'
     AND be.is_active = true
     AND (be.expires_at IS NULL OR be.expires_at > now());
-    
+
   -- Find currently active purchased slots
-  SELECT 
+  SELECT
     COALESCE(SUM(os.purchased_slots), 0)::INTEGER as total_purchased,
     MIN(os.billing_period_start) as period_start,
     MAX(os.billing_period_end) as period_end
@@ -12804,14 +9972,14 @@ BEGIN
   WHERE os.organization_id = org_id
     AND os.billing_period_start <= now()
     AND os.billing_period_end >= now();
-    
+
   -- Count actual active members (excluding owners from billing)
   SELECT COUNT(*)::INTEGER INTO actual_used_slots
   FROM public.organization_members om
-  WHERE om.organization_id = org_id 
+  WHERE om.organization_id = org_id
     AND om.status = 'active'
     AND om.role IN ('admin', 'member');
-    
+
   -- Calculate totals including exemptions
   total_purchased := COALESCE(active_slot_record.total_purchased, 0);
   used_slots := actual_used_slots;
@@ -12819,7 +9987,7 @@ BEGIN
   available_slots := GREATEST(0, total_purchased + exempted_slots - actual_used_slots);
   current_period_start := COALESCE(active_slot_record.period_start, now());
   current_period_end := COALESCE(active_slot_record.period_end, now());
-  
+
   RETURN NEXT;
 END;
 $$;
@@ -12829,24 +9997,9 @@ ALTER FUNCTION "public"."get_organization_slot_availability_with_exemptions"("or
 
 
 CREATE OR REPLACE FUNCTION "public"."get_organization_storage_mb"("org_id" "uuid") RETURNS bigint
-    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-declare
-  total_bytes bigint;
-begin
-  select coalesce(sum(i.file_size),0) into total_bytes
-    from public.equipment_note_images i join public.equipment_notes n on n.id=i.equipment_note_id
-    join public.equipment e on e.id=n.equipment_id where e.organization_id=org_id;
-  select total_bytes+coalesce(sum(i.file_size),0) into total_bytes
-    from public.work_order_images i join public.work_orders w on w.id=i.work_order_id where w.organization_id=org_id;
-  select total_bytes+coalesce(sum(i.file_size),0) into total_bytes
-    from public.inventory_item_images i where i.organization_id=org_id;
-  select total_bytes+coalesce(sum((o.metadata->>'size')::bigint),0) into total_bytes
-    from storage.objects o where o.bucket_id in ('equipment-manuals','private-evidence') and split_part(o.name,'/',1)=org_id::text;
-  return round(total_bytes / 1048576.0);
-end;
-$$;
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT rpc_private.get_organization_storage_mb($1)$_$;
 
 
 ALTER FUNCTION "public"."get_organization_storage_mb"("org_id" "uuid") OWNER TO "postgres";
@@ -12857,34 +10010,9 @@ COMMENT ON FUNCTION "public"."get_organization_storage_mb"("org_id" "uuid") IS '
 
 
 CREATE OR REPLACE FUNCTION "public"."get_pending_transfer_requests"() RETURNS TABLE("id" "uuid", "organization_id" "uuid", "organization_name" "text", "from_user_id" "uuid", "from_user_name" "text", "to_user_id" "uuid", "to_user_name" "text", "transfer_reason" "text", "created_at" timestamp with time zone, "expires_at" timestamp with time zone, "is_incoming" boolean)
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_current_user_id UUID;
-BEGIN
-  v_current_user_id := auth.uid();
-  
-  RETURN QUERY
-  SELECT 
-    otr.id,
-    otr.organization_id,
-    o.name AS organization_name,
-    otr.from_user_id,
-    otr.from_user_name,
-    otr.to_user_id,
-    otr.to_user_name,
-    otr.transfer_reason,
-    otr.created_at,
-    otr.expires_at,
-    (otr.to_user_id = v_current_user_id) AS is_incoming
-  FROM ownership_transfer_requests otr
-  JOIN organizations o ON o.id = otr.organization_id
-  WHERE otr.status = 'pending'
-    AND otr.expires_at > NOW()
-    AND (otr.from_user_id = v_current_user_id OR otr.to_user_id = v_current_user_id);
-END;
-$$;
+    AS $$SELECT * FROM rpc_private.get_pending_transfer_requests()$$;
 
 
 ALTER FUNCTION "public"."get_pending_transfer_requests"() OWNER TO "postgres";
@@ -12895,34 +10023,9 @@ COMMENT ON FUNCTION "public"."get_pending_transfer_requests"() IS 'Get all pendi
 
 
 CREATE OR REPLACE FUNCTION "public"."get_pending_workspace_personal_org_merge_requests"() RETURNS TABLE("id" "uuid", "workspace_org_id" "uuid", "workspace_org_name" "text", "requested_by_user_id" "uuid", "requested_by_name" "text", "requested_for_user_id" "uuid", "requested_for_name" "text", "request_reason" "text", "created_at" timestamp with time zone, "expires_at" timestamp with time zone, "is_incoming" boolean)
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_current_user_id uuid;
-BEGIN
-  v_current_user_id := auth.uid();
-
-  RETURN QUERY
-  SELECT 
-    r.id,
-    r.workspace_org_id,
-    o.name AS workspace_org_name,
-    r.requested_by_user_id,
-    r.requested_by_name,
-    r.requested_for_user_id,
-    r.requested_for_name,
-    r.request_reason,
-    r.created_at,
-    r.expires_at,
-    (r.requested_for_user_id = v_current_user_id) AS is_incoming
-  FROM public.workspace_personal_org_merge_requests r
-  JOIN public.organizations o ON o.id = r.workspace_org_id
-  WHERE r.status = 'pending'
-    AND r.expires_at > now()
-    AND (r.requested_for_user_id = v_current_user_id OR r.requested_by_user_id = v_current_user_id);
-END;
-$$;
+    AS $$SELECT * FROM rpc_private.get_pending_workspace_personal_org_merge_requests()$$;
 
 
 ALTER FUNCTION "public"."get_pending_workspace_personal_org_merge_requests"() OWNER TO "postgres";
@@ -12933,50 +10036,9 @@ COMMENT ON FUNCTION "public"."get_pending_workspace_personal_org_merge_requests"
 
 
 CREATE OR REPLACE FUNCTION "public"."get_personal_org_merge_preview"("p_workspace_org_id" "uuid") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_user_id uuid;
-  v_personal_org_id uuid;
-BEGIN
-  v_user_id := auth.uid();
-
-  IF v_user_id IS NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Not authenticated');
-  END IF;
-
-  IF NOT EXISTS (
-    SELECT 1 FROM public.organization_members om
-    WHERE om.organization_id = p_workspace_org_id
-      AND om.user_id = v_user_id
-      AND om.status = 'active'
-  ) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'User is not a member of the specified organization');
-  END IF;
-
-  SELECT organization_id INTO v_personal_org_id
-  FROM public.personal_organizations
-  WHERE user_id = v_user_id;
-
-  IF v_personal_org_id IS NULL THEN
-    RETURN jsonb_build_object('success', true, 'has_personal_org', false);
-  END IF;
-
-  RETURN jsonb_build_object(
-    'success', true,
-    'has_personal_org', true,
-    'personal_org_id', v_personal_org_id,
-    'equipment_count', (SELECT COUNT(*) FROM public.equipment WHERE organization_id = v_personal_org_id),
-    'work_orders_count', (SELECT COUNT(*) FROM public.work_orders WHERE organization_id = v_personal_org_id),
-    'pm_templates_count', (SELECT COUNT(*) FROM public.pm_checklist_templates WHERE organization_id = v_personal_org_id),
-    'pm_records_count', (SELECT COUNT(*) FROM public.preventative_maintenance WHERE organization_id = v_personal_org_id),
-    'inventory_items_count', (SELECT COUNT(*) FROM public.inventory_items WHERE organization_id = v_personal_org_id),
-    'customers_count', (SELECT COUNT(*) FROM public.customers WHERE organization_id = v_personal_org_id),
-    'teams_count', (SELECT COUNT(*) FROM public.teams WHERE organization_id = v_personal_org_id)
-  );
-END;
-$$;
+    AS $_$SELECT rpc_private.get_personal_org_merge_preview($1)$_$;
 
 
 ALTER FUNCTION "public"."get_personal_org_merge_preview"("p_workspace_org_id" "uuid") OWNER TO "postgres";
@@ -12987,93 +10049,9 @@ COMMENT ON FUNCTION "public"."get_personal_org_merge_preview"("p_workspace_org_i
 
 
 CREATE OR REPLACE FUNCTION "public"."get_product_onboarding_status"("p_organization_id" "uuid") RETURNS TABLE("needs_onboarding" boolean, "teams_count" bigint, "equipment_count" bigint, "completed_at" timestamp with time zone, "is_org_admin" boolean)
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_user_id uuid := auth.uid();
-  v_role text;
-  v_status text;
-  v_completed_at timestamptz;
-  v_teams_count bigint := 0;
-  v_equipment_count bigint := 0;
-  v_skip_invite_onboarding boolean := false;
-BEGIN
-  IF v_user_id IS NULL THEN
-    RETURN;
-  END IF;
-
-  SELECT om.role, om.status, om.product_onboarding_completed_at
-  INTO v_role, v_status, v_completed_at
-  FROM public.organization_members om
-  WHERE om.organization_id = p_organization_id
-    AND om.user_id = v_user_id
-  LIMIT 1;
-
-  IF v_role IS NULL OR v_status IS DISTINCT FROM 'active' THEN
-    needs_onboarding := false;
-    teams_count := 0;
-    equipment_count := 0;
-    completed_at := NULL;
-    is_org_admin := false;
-    RETURN NEXT;
-    RETURN;
-  END IF;
-
-  is_org_admin := v_role IN ('owner', 'admin');
-  completed_at := v_completed_at;
-
-  SELECT COUNT(*)::bigint INTO v_teams_count
-  FROM public.teams t
-  WHERE t.organization_id = p_organization_id;
-
-  SELECT COUNT(*)::bigint INTO v_equipment_count
-  FROM public.equipment e
-  WHERE e.organization_id = p_organization_id;
-
-  teams_count := v_teams_count;
-  equipment_count := v_equipment_count;
-
-  IF is_org_admin
-    AND v_completed_at IS NULL
-    AND EXISTS (
-      SELECT 1
-      FROM public.personal_organizations po
-      WHERE po.user_id = v_user_id
-        AND po.organization_id = p_organization_id
-    )
-    AND (
-      EXISTS (
-        SELECT 1
-        FROM auth.users u
-        JOIN public.organization_invitations oi
-          ON public.normalize_email(oi.email) = public.normalize_email(u.email)
-        WHERE u.id = v_user_id
-          AND oi.status = 'pending'
-          AND oi.expires_at > now()
-          AND oi.invited_by IS DISTINCT FROM v_user_id
-          AND oi.organization_id <> p_organization_id
-      )
-      OR EXISTS (
-        SELECT 1
-        FROM public.organization_members om_other
-        WHERE om_other.user_id = v_user_id
-          AND om_other.organization_id <> p_organization_id
-          AND om_other.status = 'active'
-          AND om_other.access_source IN ('invitation', 'provisioned')
-      )
-    ) THEN
-    v_skip_invite_onboarding := true;
-  END IF;
-
-  needs_onboarding := is_org_admin
-    AND v_completed_at IS NULL
-    AND NOT (v_teams_count > 0 AND v_equipment_count > 0)
-    AND NOT v_skip_invite_onboarding;
-
-  RETURN NEXT;
-END;
-$$;
+    AS $_$SELECT * FROM rpc_private.get_product_onboarding_status($1)$_$;
 
 
 ALTER FUNCTION "public"."get_product_onboarding_status"("p_organization_id" "uuid") OWNER TO "postgres";
@@ -13084,46 +10062,18 @@ COMMENT ON FUNCTION "public"."get_product_onboarding_status"("p_organization_id"
 
 
 CREATE OR REPLACE FUNCTION "public"."get_quickbooks_connection_status"("p_organization_id" "uuid") RETURNS TABLE("is_connected" boolean, "realm_id" "text", "connected_at" timestamp with time zone, "access_token_expires_at" timestamp with time zone, "refresh_token_expires_at" timestamp with time zone, "is_access_token_valid" boolean, "is_refresh_token_valid" boolean, "scopes" "text", "company_name" "text", "environment" "text", "connection_id" "uuid", "review_state" "text", "can_confirm" boolean, "review_deadline" timestamp with time zone, "mapping_count" integer, "switching" boolean)
-    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-declare
-  c public.quickbooks_credentials;
-  r public.quickbooks_connection_reviews;
-begin
-  if public.can_user_manage_quickbooks(auth.uid(),p_organization_id) is not true then
-    raise exception 'You do not have permission to view QuickBooks connection status';
-  end if;
-  select * into c from public.quickbooks_credentials where organization_id=p_organization_id;
-  select * into r from public.quickbooks_connection_reviews where organization_id=p_organization_id and status<>'disconnected';
-  return query select c.id is not null,coalesce(c.realm_id,r.realm_id),c.created_at,
-    c.access_token_expires_at,c.refresh_token_expires_at,coalesce(c.access_token_expires_at>now(),false),
-    coalesce(c.refresh_token_expires_at>now(),false),c.scopes,coalesce(c.company_name,r.company_name),
-    coalesce(c.environment,r.environment),coalesce(c.id,r.id),
-    case when r.status='review' and r.review_deadline<=now() then 'expired' else r.status end,
-    coalesce(r.status='review' and r.initiated_by=auth.uid() and r.review_deadline>now(),false),
-    r.review_deadline,public.quickbooks_mapping_count(p_organization_id),
-    r.status is not null and (r.last_realm is distinct from r.realm_id or
-      (r.last_environment is not null and r.last_environment<>r.environment));
-end;
-$$;
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT * FROM rpc_private.get_quickbooks_connection_status($1)$_$;
 
 
 ALTER FUNCTION "public"."get_quickbooks_connection_status"("p_organization_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."get_support_access_status"("p_organization_id" "uuid") RETURNS TABLE("grant_id" "uuid", "granted_at" timestamp with time zone, "expires_at" timestamp with time zone, "granted_by_name" "text", "source" "text")
-    LANGUAGE "sql" STABLE SECURITY DEFINER
+    LANGUAGE "sql" STABLE
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-  SELECT g.id, g.granted_at, g.expires_at, p.name, g.source
-  FROM public.organization_support_grants g
-  LEFT JOIN public.profiles p ON p.id = g.granted_by
-  WHERE g.organization_id = p_organization_id
-    AND g.revoked_at IS NULL
-    AND g.expires_at > now()
-    AND public.is_org_member((SELECT auth.uid()), p_organization_id);
-$$;
+    AS $_$SELECT * FROM rpc_private.get_support_access_status($1)$_$;
 
 
 ALTER FUNCTION "public"."get_support_access_status"("p_organization_id" "uuid") OWNER TO "postgres";
@@ -13174,35 +10124,9 @@ ALTER FUNCTION "public"."get_system_user_id"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."get_user_invitations_safe"("user_uuid" "uuid", "org_id" "uuid") RETURNS TABLE("id" "uuid", "email" "text", "role" "text", "status" "text", "message" "text", "created_at" timestamp with time zone, "expires_at" timestamp with time zone, "accepted_at" timestamp with time zone, "declined_at" timestamp with time zone, "expired_at" timestamp with time zone, "slot_reserved" boolean, "slot_purchase_id" "uuid")
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-BEGIN
-  -- Use the fixed bypass function
-  IF public.check_admin_bypass_fixed(user_uuid, org_id) THEN
-    RETURN QUERY
-    SELECT 
-      oi.id, oi.email, oi.role, oi.status, oi.message,
-      oi.created_at, oi.expires_at, oi.accepted_at, 
-      oi.declined_at, oi.expired_at, oi.slot_reserved, 
-      oi.slot_purchase_id
-    FROM organization_invitations oi
-    WHERE oi.organization_id = org_id
-    ORDER BY oi.created_at DESC;
-  ELSE
-    RETURN QUERY
-    SELECT 
-      oi.id, oi.email, oi.role, oi.status, oi.message,
-      oi.created_at, oi.expires_at, oi.accepted_at, 
-      oi.declined_at, oi.expired_at, oi.slot_reserved, 
-      oi.slot_purchase_id
-    FROM organization_invitations oi
-    WHERE oi.organization_id = org_id
-      AND oi.invited_by = user_uuid
-    ORDER BY oi.created_at DESC;
-  END IF;
-END;
-$$;
+    AS $_$SELECT * FROM rpc_private.get_user_invitations_safe($1, $2)$_$;
 
 
 ALTER FUNCTION "public"."get_user_invitations_safe"("user_uuid" "uuid", "org_id" "uuid") OWNER TO "postgres";
@@ -13214,19 +10138,19 @@ CREATE OR REPLACE FUNCTION "public"."get_user_managed_teams"("user_uuid" "uuid")
     AS $$
 BEGIN
   RETURN QUERY
-  SELECT 
+  SELECT
     t.id as team_id,
     t.name as team_name,
     t.organization_id,
     (
       SELECT COUNT(*) = 1
-      FROM team_members tm2 
-      WHERE tm2.team_id = t.id 
+      FROM team_members tm2
+      WHERE tm2.team_id = t.id
       AND tm2.role = 'manager'
     ) as is_only_manager
   FROM teams t
   JOIN team_members tm ON t.id = tm.team_id
-  WHERE tm.user_id = user_uuid 
+  WHERE tm.user_id = user_uuid
     AND tm.role = 'manager';
 END;
 $$;
@@ -13236,16 +10160,9 @@ ALTER FUNCTION "public"."get_user_managed_teams"("user_uuid" "uuid") OWNER TO "p
 
 
 CREATE OR REPLACE FUNCTION "public"."get_user_org_role_direct"("user_uuid" "uuid", "org_id" "uuid") RETURNS "text"
-    LANGUAGE "sql" STABLE SECURITY DEFINER
+    LANGUAGE "sql" STABLE
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-  SELECT role
-  FROM organization_members
-  WHERE user_id = user_uuid
-    AND organization_id = org_id
-    AND (status = 'active' OR (status = 'support' AND public.support_grant_is_live(support_grant_id)))
-  LIMIT 1;
-$$;
+    AS $_$SELECT rpc_private.get_user_org_role_direct($1, $2)$_$;
 
 
 ALTER FUNCTION "public"."get_user_org_role_direct"("user_uuid" "uuid", "org_id" "uuid") OWNER TO "postgres";
@@ -13296,21 +10213,9 @@ ALTER FUNCTION "public"."get_user_organizations"("user_uuid" "uuid") OWNER TO "p
 
 
 CREATE OR REPLACE FUNCTION "public"."get_user_quickbooks_permission"("p_organization_id" "uuid") RETURNS boolean
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_user_id UUID;
-BEGIN
-  v_user_id := auth.uid();
-  
-  IF v_user_id IS NULL THEN
-    RETURN false;
-  END IF;
-
-  RETURN public.can_user_manage_quickbooks(v_user_id, p_organization_id);
-END;
-$$;
+    AS $_$SELECT rpc_private.get_user_quickbooks_permission($1)$_$;
 
 
 ALTER FUNCTION "public"."get_user_quickbooks_permission"("p_organization_id" "uuid") OWNER TO "postgres";
@@ -13321,34 +10226,18 @@ COMMENT ON FUNCTION "public"."get_user_quickbooks_permission"("p_organization_id
 
 
 CREATE OR REPLACE FUNCTION "public"."get_user_team_memberships"("user_uuid" "uuid", "org_id" "uuid") RETURNS TABLE("team_id" "uuid", "team_name" "text", "role" "text", "joined_date" timestamp with time zone)
-    LANGUAGE "sql" STABLE SECURITY DEFINER
+    LANGUAGE "sql" STABLE
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-  SELECT tm.team_id, t.name as team_name, tm.role::text, tm.joined_date
-  FROM public.team_members tm
-  JOIN public.teams t ON tm.team_id = t.id
-  WHERE tm.user_id = user_uuid 
-    AND t.organization_id = org_id;
-$$;
+    AS $_$SELECT * FROM rpc_private.get_user_team_memberships($1, $2)$_$;
 
 
 ALTER FUNCTION "public"."get_user_team_memberships"("user_uuid" "uuid", "org_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."get_user_teams_for_notifications"("user_uuid" "uuid") RETURNS TABLE("organization_id" "uuid", "organization_name" "text", "team_id" "uuid", "team_name" "text", "user_role" "text", "has_access" boolean)
-    LANGUAGE "sql" STABLE SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-  select o.id, o.name, t.id, t.name,
-    case when om.role in ('owner','admin') then om.role else tm.role::text end, true
-  from public.organization_members om
-  join public.organizations o on o.id = om.organization_id
-  join public.teams t on t.organization_id = o.id
-  left join public.team_members tm on tm.team_id = t.id and tm.user_id = om.user_id
-  where om.user_id = user_uuid and user_uuid = auth.uid() and om.status = 'active'
-    and (om.role in ('owner','admin') or tm.role in ('manager','technician','requestor'))
-  order by o.name, t.name;
-$$;
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT * FROM rpc_private.get_user_teams_for_notifications($1)$_$;
 
 
 ALTER FUNCTION "public"."get_user_teams_for_notifications"("user_uuid" "uuid") OWNER TO "postgres";
@@ -13359,97 +10248,9 @@ COMMENT ON FUNCTION "public"."get_user_teams_for_notifications"("user_uuid" "uui
 
 
 CREATE OR REPLACE FUNCTION "public"."get_workspace_onboarding_state"("p_user_id" "uuid") RETURNS TABLE("email" "text", "domain" "text", "domain_status" "text", "workspace_org_id" "uuid", "is_workspace_connected" boolean, "has_workspace_membership" boolean, "has_pending_invitation" boolean, "has_pending_claim" boolean, "has_other_organization_membership" boolean)
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_email text;
-  v_domain text;
-  v_workspace_org_id uuid;
-  v_connected boolean := false;
-BEGIN
-  IF auth.uid() IS NOT NULL AND p_user_id IS DISTINCT FROM auth.uid() THEN
-    RETURN;
-  END IF;
-
-  SELECT u.email INTO v_email
-  FROM auth.users u
-  WHERE u.id = p_user_id;
-
-  IF v_email IS NULL THEN
-    RETURN;
-  END IF;
-
-  v_domain := split_part(public.normalize_email(v_email), '@', 2);
-
-  SELECT d.organization_id
-  INTO v_workspace_org_id
-  FROM public.workspace_domains d
-  WHERE public.normalize_domain(d.domain) = public.normalize_domain(v_domain)
-  ORDER BY d.created_at DESC
-  LIMIT 1;
-
-  IF v_workspace_org_id IS NOT NULL THEN
-    SELECT EXISTS (
-      SELECT 1
-      FROM public.google_workspace_credentials gwc
-      WHERE gwc.organization_id = v_workspace_org_id
-        AND public.normalize_domain(gwc.domain) = public.normalize_domain(v_domain)
-    ) INTO v_connected;
-  END IF;
-
-  email := v_email;
-  domain := v_domain;
-  workspace_org_id := v_workspace_org_id;
-  is_workspace_connected := v_connected;
-  domain_status := CASE
-    WHEN v_workspace_org_id IS NOT NULL THEN 'claimed'
-    ELSE 'unclaimed'
-  END;
-
-  has_workspace_membership := false;
-  has_pending_invitation := false;
-  has_pending_claim := false;
-  has_other_organization_membership := false;
-
-  IF v_workspace_org_id IS NOT NULL THEN
-    SELECT EXISTS (
-      SELECT 1
-      FROM public.organization_members om
-      WHERE om.organization_id = v_workspace_org_id
-        AND om.user_id = p_user_id
-        AND om.status = 'active'
-    ) INTO has_workspace_membership;
-
-    SELECT EXISTS (
-      SELECT 1
-      FROM public.organization_invitations oi
-      WHERE oi.organization_id = v_workspace_org_id
-        AND public.normalize_email(oi.email) = public.normalize_email(v_email)
-        AND oi.status = 'pending'
-        AND oi.expires_at > now()
-    ) INTO has_pending_invitation;
-
-    SELECT EXISTS (
-      SELECT 1
-      FROM public.organization_member_claims c
-      WHERE c.organization_id = v_workspace_org_id
-        AND public.normalize_email(c.email) = public.normalize_email(v_email)
-        AND c.status = 'selected'
-    ) INTO has_pending_claim;
-
-    SELECT EXISTS (
-      SELECT 1
-      FROM public.organization_members om
-      WHERE om.user_id = p_user_id
-        AND om.status = 'active'
-        AND om.organization_id IS DISTINCT FROM v_workspace_org_id
-    ) INTO has_other_organization_membership;
-  END IF;
-
-  RETURN NEXT;
-END;
-$$;
+    AS $_$SELECT * FROM rpc_private.get_workspace_onboarding_state($1)$_$;
 
 
 ALTER FUNCTION "public"."get_workspace_onboarding_state"("p_user_id" "uuid") OWNER TO "postgres";
@@ -13751,23 +10552,23 @@ BEGIN
   INTO invitation_record
   FROM organization_invitations
   WHERE id = p_invitation_id AND status = 'pending';
-  
+
   IF NOT FOUND THEN
     RETURN jsonb_build_object(
-      'success', false, 
+      'success', false,
       'error', 'Invalid invitation'
     );
   END IF;
-  
+
   -- Update invitation status to accepted
   UPDATE organization_invitations
-  SET 
+  SET
     status = 'accepted',
     accepted_at = now(),
     accepted_by = p_user_id,
     updated_at = now()
   WHERE id = p_invitation_id;
-  
+
   -- Create organization membership
   INSERT INTO organization_members (
     organization_id,
@@ -13780,22 +10581,22 @@ BEGIN
     invitation_record.role,
     'active'
   );
-  
+
   RETURN jsonb_build_object(
     'success', true,
     'organization_id', invitation_record.organization_id,
     'role', invitation_record.role
   );
-  
-EXCEPTION 
+
+EXCEPTION
   WHEN unique_violation THEN
     RETURN jsonb_build_object(
-      'success', false, 
+      'success', false,
       'error', 'User is already a member of this organization'
     );
   WHEN OTHERS THEN
     RETURN jsonb_build_object(
-      'success', false, 
+      'success', false,
       'error', 'Failed to process invitation: ' || SQLERRM
     );
 END;
@@ -13813,29 +10614,29 @@ BEGIN
   -- Update billing metrics for the affected organization
   IF TG_OP = 'INSERT' THEN
     PERFORM public.update_organization_billing_metrics(NEW.organization_id);
-    
+
     -- Log billing event
     INSERT INTO public.billing_events (organization_id, event_type, user_id, event_data)
     VALUES (
-      NEW.organization_id, 
-      'member_added', 
+      NEW.organization_id,
+      'member_added',
       NEW.user_id,
       jsonb_build_object('role', NEW.role, 'status', NEW.status)
     );
-    
+
     RETURN NEW;
   ELSIF TG_OP = 'DELETE' THEN
     PERFORM public.update_organization_billing_metrics(OLD.organization_id);
-    
+
     -- Log billing event
     INSERT INTO public.billing_events (organization_id, event_type, user_id, event_data)
     VALUES (
-      OLD.organization_id, 
-      'member_removed', 
+      OLD.organization_id,
+      'member_removed',
       OLD.user_id,
       jsonb_build_object('role', OLD.role, 'status', OLD.status)
     );
-    
+
     RETURN OLD;
   ELSIF TG_OP = 'UPDATE' THEN
     -- Update for both old and new organizations if changed
@@ -13845,26 +10646,26 @@ BEGIN
     ELSE
       PERFORM public.update_organization_billing_metrics(NEW.organization_id);
     END IF;
-    
+
     -- Log billing event if role or status changed
     IF OLD.role != NEW.role OR OLD.status != NEW.status THEN
       INSERT INTO public.billing_events (organization_id, event_type, user_id, event_data)
       VALUES (
-        NEW.organization_id, 
-        'member_updated', 
+        NEW.organization_id,
+        'member_updated',
         NEW.user_id,
         jsonb_build_object(
-          'old_role', OLD.role, 
+          'old_role', OLD.role,
           'new_role', NEW.role,
           'old_status', OLD.status,
           'new_status', NEW.status
         )
       );
     END IF;
-    
+
     RETURN NEW;
   END IF;
-  
+
   RETURN NULL;
 END;
 $$;
@@ -14060,10 +10861,10 @@ CREATE OR REPLACE FUNCTION "public"."handle_team_deletion"() RETURNS "trigger"
     AS $$
 BEGIN
   -- Set team_id to null for all equipment assigned to the deleted team
-  UPDATE public.equipment 
+  UPDATE public.equipment
   SET team_id = NULL, updated_at = now()
   WHERE team_id = OLD.id;
-  
+
   RETURN OLD;
 END;
 $$;
@@ -14085,17 +10886,17 @@ BEGIN
   -- Get organization owner
   SELECT user_id INTO org_owner_id
   FROM organization_members
-  WHERE organization_id = org_id 
-    AND role = 'owner' 
+  WHERE organization_id = org_id
+    AND role = 'owner'
     AND status = 'active'
   LIMIT 1;
-  
+
   IF org_owner_id IS NULL THEN
     RETURN jsonb_build_object('success', false, 'error', 'No organization owner found');
   END IF;
-  
+
   -- Handle teams where user is the only manager
-  FOR team_record IN 
+  FOR team_record IN
     SELECT team_id, team_name, is_only_manager
     FROM get_user_managed_teams(user_uuid)
     WHERE organization_id = org_id AND is_only_manager = true
@@ -14103,25 +10904,25 @@ BEGIN
     -- Add organization owner as manager if not already a member
     INSERT INTO team_members (team_id, user_id, role)
     VALUES (team_record.team_id, org_owner_id, 'manager')
-    ON CONFLICT (team_id, user_id) 
+    ON CONFLICT (team_id, user_id)
     DO UPDATE SET role = 'manager';
-    
+
     transfer_count := transfer_count + 1;
   END LOOP;
-  
+
   -- Remove user from all teams in the organization
-  DELETE FROM team_members 
-  WHERE user_id = user_uuid 
+  DELETE FROM team_members
+  WHERE user_id = user_uuid
     AND team_id IN (
       SELECT id FROM teams WHERE organization_id = org_id
     );
-  
+
   result := jsonb_build_object(
     'success', true,
     'teams_transferred', transfer_count,
     'new_manager_id', org_owner_id
   );
-  
+
   RETURN result;
 END;
 $$;
@@ -14210,141 +11011,9 @@ ALTER FUNCTION "public"."import_shop_rows"("p_org" "uuid", "p_kind" "text", "p_r
 
 
 CREATE OR REPLACE FUNCTION "public"."initiate_ownership_transfer"("p_organization_id" "uuid", "p_to_user_id" "uuid", "p_transfer_reason" "text" DEFAULT NULL::"text") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_from_user_id UUID;
-  v_from_user_name TEXT;
-  v_to_user_name TEXT;
-  v_org_name TEXT;
-  v_transfer_id UUID;
-  v_existing_pending UUID;
-BEGIN
-  -- Get current user
-  v_from_user_id := auth.uid();
-
-  IF v_from_user_id IS NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Not authenticated');
-  END IF;
-
-  v_transfer_id := (current_setting('request.headers',true)::jsonb->>'idempotency-key')::uuid;
-  IF v_transfer_id IS NULL THEN
-    RAISE EXCEPTION 'Transfer request key required';
-  END IF;
-  PERFORM 1 FROM public.organizations WHERE id = p_organization_id FOR UPDATE;
-  IF EXISTS (SELECT 1 FROM public.ownership_transfer_requests
-    WHERE id = v_transfer_id AND from_user_id = v_from_user_id AND organization_id = p_organization_id
-    AND to_user_id = p_to_user_id AND transfer_reason IS NOT DISTINCT FROM p_transfer_reason) THEN
-    RETURN jsonb_build_object('success',true,'transfer_id',v_transfer_id,'message','Transfer already recorded');
-  END IF;
-
-  -- Validate caller is the current owner
-  IF NOT EXISTS (
-    SELECT 1 FROM organization_members
-    WHERE organization_id = p_organization_id
-      AND user_id = v_from_user_id
-      AND role = 'owner'
-      AND status = 'active'
-  ) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Only the current owner can transfer ownership');
-  END IF;
-
-  -- Validate target is an active admin in the org
-  IF NOT EXISTS (
-    SELECT 1 FROM organization_members
-    WHERE organization_id = p_organization_id
-      AND user_id = p_to_user_id
-      AND role = 'admin'
-      AND status = 'active'
-  ) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Target user must be an active admin in the organization');
-  END IF;
-
-  -- Check for existing pending transfer
-  UPDATE public.ownership_transfer_requests SET status='expired'
-  WHERE organization_id=p_organization_id AND status='pending' AND expires_at <= now();
-  SELECT id INTO v_existing_pending
-  FROM ownership_transfer_requests
-  WHERE organization_id = p_organization_id
-    AND status = 'pending'
-    AND expires_at > NOW()
-  LIMIT 1;
-
-  IF v_existing_pending IS NOT NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'There is already a pending transfer request for this organization');
-  END IF;
-
-  -- Get user names
-  SELECT name INTO v_from_user_name
-  FROM profiles WHERE id = v_from_user_id;
-
-  SELECT name INTO v_to_user_name
-  FROM profiles WHERE id = p_to_user_id;
-
-  -- Get organization name
-  SELECT name INTO v_org_name
-  FROM organizations WHERE id = p_organization_id;
-
-  -- Create transfer request
-  INSERT INTO ownership_transfer_requests (
-    id,
-    organization_id,
-    from_user_id,
-    to_user_id,
-    from_user_name,
-    to_user_name,
-    transfer_reason,
-    status,
-    expires_at
-  ) VALUES (
-    v_transfer_id,
-    p_organization_id,
-    v_from_user_id,
-    p_to_user_id,
-    COALESCE(v_from_user_name, 'Unknown'),
-    COALESCE(v_to_user_name, 'Unknown'),
-    p_transfer_reason,
-    'pending',
-    NOW() + INTERVAL '7 days'
-  )
-  RETURNING id INTO v_transfer_id;
-
-  -- Create notification for target user (GLOBAL - visible across all orgs)
-  INSERT INTO notifications (
-    organization_id,
-    user_id,
-    type,
-    title,
-    message,
-    data,
-    is_global
-  ) VALUES (
-    p_organization_id,
-    p_to_user_id,
-    'ownership_transfer_request',
-    'Ownership Transfer Request',
-    v_from_user_name || ' wants to transfer ownership of ' || v_org_name || ' to you.',
-    jsonb_build_object(
-      'transfer_id', v_transfer_id,
-      'organization_id', p_organization_id,
-      'organization_name', v_org_name,
-      'from_user_id', v_from_user_id,
-      'from_user_name', v_from_user_name
-    ),
-    true  -- Mark as global notification
-  );
-
-  RETURN jsonb_build_object(
-    'success', true,
-    'transfer_id', v_transfer_id,
-    'message', 'Transfer request sent to ' || v_to_user_name
-  );
-
-EXCEPTION WHEN OTHERS THEN
-  RETURN jsonb_build_object('success', false, 'error', SQLERRM);
-END;
-$$;
+    AS $_$SELECT rpc_private.initiate_ownership_transfer($1, $2, $3)$_$;
 
 
 ALTER FUNCTION "public"."initiate_ownership_transfer"("p_organization_id" "uuid", "p_to_user_id" "uuid", "p_transfer_reason" "text") OWNER TO "postgres";
@@ -14646,19 +11315,9 @@ ALTER FUNCTION "public"."is_equipment_team_manager"("p_user_id" "uuid", "p_equip
 
 
 CREATE OR REPLACE FUNCTION "public"."is_org_admin"("user_uuid" "uuid", "org_id" "uuid") RETURNS boolean
-    LANGUAGE "sql" STABLE SECURITY DEFINER
+    LANGUAGE "sql" STABLE
     SET "search_path" TO 'public', 'pg_temp'
-    SET "row_security" TO 'off'
-    AS $$
-  SELECT EXISTS (
-    SELECT 1
-    FROM organization_members
-    WHERE user_id = user_uuid
-      AND organization_id = org_id
-      AND role IN ('owner', 'admin')
-      AND status = 'active'
-  );
-$$;
+    AS $_$SELECT rpc_private.is_org_admin($1, $2)$_$;
 
 
 ALTER FUNCTION "public"."is_org_admin"("user_uuid" "uuid", "org_id" "uuid") OWNER TO "postgres";
@@ -14669,18 +11328,9 @@ COMMENT ON FUNCTION "public"."is_org_admin"("user_uuid" "uuid", "org_id" "uuid")
 
 
 CREATE OR REPLACE FUNCTION "public"."is_org_member"("user_uuid" "uuid", "org_id" "uuid") RETURNS boolean
-    LANGUAGE "sql" STABLE SECURITY DEFINER
+    LANGUAGE "sql" STABLE
     SET "search_path" TO 'public', 'pg_temp'
-    SET "row_security" TO 'off'
-    AS $$
-  SELECT EXISTS (
-    SELECT 1
-    FROM organization_members
-    WHERE user_id = user_uuid
-      AND organization_id = org_id
-      AND (status = 'active' OR (status = 'support' AND public.support_grant_is_live(support_grant_id)))
-  );
-$$;
+    AS $_$SELECT rpc_private.is_org_member($1, $2)$_$;
 
 
 ALTER FUNCTION "public"."is_org_member"("user_uuid" "uuid", "org_id" "uuid") OWNER TO "postgres";
@@ -14691,19 +11341,9 @@ COMMENT ON FUNCTION "public"."is_org_member"("user_uuid" "uuid", "org_id" "uuid"
 
 
 CREATE OR REPLACE FUNCTION "public"."is_org_operational_admin"("user_uuid" "uuid", "org_id" "uuid") RETURNS boolean
-    LANGUAGE "sql" STABLE SECURITY DEFINER
+    LANGUAGE "sql" STABLE
     SET "search_path" TO 'public', 'pg_temp'
-    SET "row_security" TO 'off'
-    AS $$
-  SELECT EXISTS (
-    SELECT 1
-    FROM organization_members
-    WHERE user_id = user_uuid
-      AND organization_id = org_id
-      AND role IN ('owner', 'admin')
-      AND (status = 'active' OR (status = 'support' AND public.support_grant_is_live(support_grant_id)))
-  );
-$$;
+    AS $_$SELECT rpc_private.is_org_operational_admin($1, $2)$_$;
 
 
 ALTER FUNCTION "public"."is_org_operational_admin"("user_uuid" "uuid", "org_id" "uuid") OWNER TO "postgres";
@@ -14973,176 +11613,9 @@ COMMENT ON FUNCTION "public"."latest_scans_for_equipment_ids"("p_organization_id
 
 
 CREATE OR REPLACE FUNCTION "public"."leave_organization"("p_organization_id" "uuid") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_current_user_id UUID;
-  v_user_name TEXT;
-  v_user_email TEXT;
-  v_user_role TEXT;
-  v_org_name TEXT;
-  v_queue_id UUID;
-  v_notes_count INTEGER;
-  v_scans_count INTEGER;
-  v_status_history_count INTEGER;
-  v_costs_count INTEGER;
-  v_transactions_count INTEGER;
-  v_pm_count INTEGER;
-BEGIN
-  v_current_user_id := auth.uid();
-  
-  IF v_current_user_id IS NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Not authenticated');
-  END IF;
-  
-  -- Get user's role in this organization
-  SELECT role INTO v_user_role
-  FROM organization_members
-  WHERE organization_id = p_organization_id
-    AND user_id = v_current_user_id
-    AND status = 'active';
-  
-  IF v_user_role IS NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'You are not a member of this organization');
-  END IF;
-  
-  -- Owners cannot leave - they must transfer ownership first
-  IF v_user_role = 'owner' THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Owners cannot leave the organization. Transfer ownership first.');
-  END IF;
-  
-  -- Get user details
-  SELECT name, email INTO v_user_name, v_user_email
-  FROM profiles WHERE id = v_current_user_id;
-  
-  -- Get organization name
-  SELECT name INTO v_org_name
-  FROM organizations WHERE id = p_organization_id;
-  
-  -- Count records that need denormalization
-  SELECT COUNT(*) INTO v_notes_count
-  FROM notes n
-  JOIN equipment e ON e.id = n.equipment_id
-  WHERE n.author_id = v_current_user_id
-    AND e.organization_id = p_organization_id
-    AND n.author_name IS NULL;
-  
-  SELECT COUNT(*) INTO v_scans_count
-  FROM scans s
-  JOIN equipment e ON e.id = s.equipment_id
-  WHERE s.scanned_by = v_current_user_id
-    AND e.organization_id = p_organization_id
-    AND s.scanned_by_name IS NULL;
-  
-  SELECT COUNT(*) INTO v_status_history_count
-  FROM work_order_status_history wosh
-  JOIN work_orders wo ON wo.id = wosh.work_order_id
-  WHERE wosh.changed_by = v_current_user_id
-    AND wo.organization_id = p_organization_id
-    AND wosh.changed_by_name IS NULL;
-  
-  SELECT COUNT(*) INTO v_costs_count
-  FROM work_order_costs woc
-  JOIN work_orders wo ON wo.id = woc.work_order_id
-  WHERE woc.created_by = v_current_user_id
-    AND wo.organization_id = p_organization_id
-    AND woc.created_by_name IS NULL;
-  
-  SELECT COUNT(*) INTO v_transactions_count
-  FROM inventory_transactions it
-  JOIN inventory_items ii ON ii.id = it.inventory_item_id
-  WHERE it.user_id = v_current_user_id
-    AND ii.organization_id = p_organization_id
-    AND it.user_name IS NULL;
-  
-  SELECT COUNT(*) INTO v_pm_count
-  FROM preventative_maintenance pm
-  WHERE (pm.created_by = v_current_user_id OR pm.completed_by = v_current_user_id)
-    AND pm.organization_id = p_organization_id
-    AND (pm.created_by_name IS NULL OR pm.completed_by_name IS NULL);
-  
-  -- Create departure queue entry if there are records to process
-  IF (v_notes_count + v_scans_count + v_status_history_count + v_costs_count + v_transactions_count + v_pm_count) > 0 THEN
-    INSERT INTO user_departure_queue (
-      organization_id,
-      user_id,
-      user_name,
-      user_email,
-      status,
-      tables_to_process
-    ) VALUES (
-      p_organization_id,
-      v_current_user_id,
-      COALESCE(v_user_name, v_user_email, 'Unknown'),
-      COALESCE(v_user_email, 'unknown@unknown.com'),
-      'pending',
-      jsonb_build_object(
-        'notes', jsonb_build_object('total', v_notes_count, 'processed', 0),
-        'scans', jsonb_build_object('total', v_scans_count, 'processed', 0),
-        'work_order_status_history', jsonb_build_object('total', v_status_history_count, 'processed', 0),
-        'work_order_costs', jsonb_build_object('total', v_costs_count, 'processed', 0),
-        'inventory_transactions', jsonb_build_object('total', v_transactions_count, 'processed', 0),
-        'preventative_maintenance', jsonb_build_object('total', v_pm_count, 'processed', 0)
-      )
-    )
-    RETURNING id INTO v_queue_id;
-  END IF;
-  
-  -- Create audit record
-  INSERT INTO member_removal_audit (
-    organization_id,
-    removed_user_id,
-    removed_user_name,
-    removed_user_role,
-    removed_by,
-    removal_reason,
-    metadata
-  ) VALUES (
-    p_organization_id,
-    v_current_user_id,
-    COALESCE(v_user_name, v_user_email, 'Unknown'),
-    v_user_role,
-    v_current_user_id, -- Self-removal
-    'User left organization voluntarily',
-    jsonb_build_object(
-      'departure_queue_id', v_queue_id,
-      'records_to_denormalize', v_notes_count + v_scans_count + v_status_history_count + v_costs_count + v_transactions_count + v_pm_count
-    )
-  );
-  
-  -- Remove from team_members first (to avoid FK issues)
-  DELETE FROM team_members
-  WHERE user_id = v_current_user_id
-    AND team_id IN (
-      SELECT id FROM teams WHERE organization_id = p_organization_id
-    );
-  
-  -- Remove from parts_managers
-  DELETE FROM parts_managers
-  WHERE user_id = v_current_user_id
-    AND organization_id = p_organization_id;
-  
-  -- Remove from notification_settings
-  DELETE FROM notification_settings
-  WHERE user_id = v_current_user_id
-    AND organization_id = p_organization_id;
-  
-  -- Finally remove from organization_members
-  DELETE FROM organization_members
-  WHERE user_id = v_current_user_id
-    AND organization_id = p_organization_id;
-  
-  RETURN jsonb_build_object(
-    'success', true,
-    'message', 'You have left ' || v_org_name,
-    'departure_queue_id', v_queue_id
-  );
-  
-EXCEPTION WHEN OTHERS THEN
-  RETURN jsonb_build_object('success', false, 'error', SQLERRM);
-END;
-$$;
+    AS $_$SELECT rpc_private.leave_organization($1)$_$;
 
 
 ALTER FUNCTION "public"."leave_organization"("p_organization_id" "uuid") OWNER TO "postgres";
@@ -15164,36 +11637,36 @@ BEGIN
   -- Get user's role in the organization
   SELECT role INTO user_role
   FROM organization_members
-  WHERE user_id = auth.uid() 
-    AND organization_id = org_id 
+  WHERE user_id = auth.uid()
+    AND organization_id = org_id
     AND status = 'active';
-  
+
   IF user_role IS NULL THEN
     RETURN jsonb_build_object('success', false, 'error', 'Not a member of this organization');
   END IF;
-  
+
   -- Prevent last owner from leaving
   IF user_role = 'owner' THEN
     SELECT COUNT(*) INTO owner_count
     FROM organization_members
-    WHERE organization_id = org_id 
-      AND role = 'owner' 
+    WHERE organization_id = org_id
+      AND role = 'owner'
       AND status = 'active';
-    
+
     IF owner_count <= 1 THEN
       RETURN jsonb_build_object('success', false, 'error', 'Cannot leave as the last owner');
     END IF;
   END IF;
-  
+
   -- Preserve user attribution and handle team transfers
   PERFORM preserve_user_attribution(auth.uid());
   PERFORM handle_team_manager_removal(auth.uid(), org_id);
-  
+
   -- Remove the user
   DELETE FROM organization_members
-  WHERE user_id = auth.uid() 
+  WHERE user_id = auth.uid()
     AND organization_id = org_id;
-  
+
   RETURN jsonb_build_object('success', true, 'message', 'Successfully left organization');
 END;
 $$;
@@ -15235,34 +11708,9 @@ COMMENT ON FUNCTION "public"."list_active_stripe_subscriptions"() IS 'Returns ac
 
 
 CREATE OR REPLACE FUNCTION "public"."list_operator_checkin_restorable_template_ids"("p_organization_id" "uuid", "p_template_ids" "uuid"[] DEFAULT NULL::"uuid"[]) RETURNS "uuid"[]
-    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    LANGUAGE "sql" STABLE
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-BEGIN
-  IF auth.uid() IS NULL THEN
-    RAISE EXCEPTION 'Authentication required';
-  END IF;
-
-  IF NOT public.is_org_admin(auth.uid(), p_organization_id) THEN
-    RAISE EXCEPTION 'Forbidden';
-  END IF;
-
-  RETURN COALESCE(
-    ARRAY(
-      SELECT DISTINCT submission.template_id
-      FROM public.operator_checkin_submissions AS submission
-      WHERE submission.organization_id = p_organization_id
-        AND submission.template_id IS NOT NULL
-        AND (
-          p_template_ids IS NULL
-          OR cardinality(p_template_ids) = 0
-          OR submission.template_id = ANY(p_template_ids)
-        )
-    ),
-    '{}'::uuid[]
-  );
-END;
-$$;
+    AS $_$SELECT rpc_private.list_operator_checkin_restorable_template_ids($1, $2)$_$;
 
 
 ALTER FUNCTION "public"."list_operator_checkin_restorable_template_ids"("p_organization_id" "uuid", "p_template_ids" "uuid"[]) OWNER TO "postgres";
@@ -15274,7 +11722,7 @@ CREATE OR REPLACE FUNCTION "public"."list_pm_templates"() RETURNS TABLE("templat
     AS $$
 BEGIN
     RETURN QUERY
-    SELECT 
+    SELECT
         t.name::TEXT,
         (SELECT COUNT(*) FROM jsonb_array_elements(t.template_data))::BIGINT as item_count,
         (t.organization_id IS NULL)::BOOLEAN as is_global
@@ -15292,7 +11740,7 @@ CREATE OR REPLACE FUNCTION "public"."list_pm_templates"("org_id" "uuid") RETURNS
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
     AS $$
-  SELECT 
+  SELECT
     t.id,
     t.organization_id,
     t.name,
@@ -15304,7 +11752,7 @@ CREATE OR REPLACE FUNCTION "public"."list_pm_templates"("org_id" "uuid") RETURNS
     t.created_at,
     t.updated_at
   FROM public.pm_checklist_templates t
-  WHERE t.organization_id IS NULL 
+  WHERE t.organization_id IS NULL
      OR t.organization_id = org_id
   ORDER BY t.organization_id NULLS FIRST, t.name;
 $$;
@@ -15329,19 +11777,19 @@ DECLARE
 BEGIN
   -- Get actor info
   SELECT * INTO v_actor FROM public.get_audit_actor_info();
-  
+
   -- Check if the organization still exists (might be in middle of deletion)
   v_effective_org_id := p_organization_id;
   IF p_organization_id IS NOT NULL THEN
     SELECT EXISTS(SELECT 1 FROM organizations WHERE id = p_organization_id) INTO v_org_exists;
-    
+
     -- If org doesn't exist, set org_id to NULL to preserve the audit record
     -- This handles cascade deletes where the org is being deleted
     IF NOT v_org_exists THEN
       v_effective_org_id := NULL;
     END IF;
   END IF;
-  
+
   -- Insert audit record
   INSERT INTO public.audit_log (
     organization_id,
@@ -15364,16 +11812,16 @@ BEGIN
     COALESCE(v_actor.actor_name, 'System'),
     v_actor.actor_email,
     p_changes,
-    CASE 
-      WHEN v_effective_org_id IS NULL AND p_organization_id IS NOT NULL 
+    CASE
+      WHEN v_effective_org_id IS NULL AND p_organization_id IS NOT NULL
       THEN jsonb_build_object('original_org_id', p_organization_id) || p_metadata
       ELSE p_metadata
     END
   )
   RETURNING id INTO v_audit_id;
-  
+
   RETURN v_audit_id;
-  
+
 EXCEPTION WHEN foreign_key_violation THEN
   -- If we still get FK violation (race condition), insert with NULL org_id
   INSERT INTO public.audit_log (
@@ -15400,7 +11848,7 @@ EXCEPTION WHEN foreign_key_violation THEN
     jsonb_build_object('original_org_id', p_organization_id) || p_metadata
   )
   RETURNING id INTO v_audit_id;
-  
+
   RETURN v_audit_id;
 END;
 $$;
@@ -15414,44 +11862,9 @@ COMMENT ON FUNCTION "public"."log_audit_entry"("p_organization_id" "uuid", "p_en
 
 
 CREATE OR REPLACE FUNCTION "public"."log_audit_export_notification"("p_organization_id" "uuid", "p_exported_count" integer) RETURNS "void"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-DECLARE
-  actor_name text;
-  caller_role text;
-BEGIN
-  SELECT om.role INTO caller_role
-  FROM public.organization_members om
-  WHERE om.organization_id = p_organization_id
-    AND om.user_id = auth.uid()
-    AND om.status = 'active';
-
-  IF caller_role IS NULL OR caller_role NOT IN ('owner', 'admin') THEN
-    RAISE EXCEPTION 'Unauthorized: caller must be an active owner or admin of the organization';
-  END IF;
-
-  SELECT COALESCE(p.name, 'A user')
-  INTO actor_name
-  FROM public.profiles p
-  WHERE p.id = auth.uid();
-
-  IF actor_name IS NULL THEN
-    actor_name := 'A user';
-  END IF;
-
-  PERFORM public.notify_org_admins(
-    p_organization_id,
-    'audit_export',
-    'Audit log exported',
-    actor_name || ' exported ' || p_exported_count::text || ' audit records.',
-    jsonb_build_object(
-      'exported_count', p_exported_count
-    ),
-    auth.uid()
-  );
-END;
-$$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT rpc_private.log_audit_export_notification($1, $2)$_$;
 
 
 ALTER FUNCTION "public"."log_audit_export_notification"("p_organization_id" "uuid", "p_exported_count" integer) OWNER TO "postgres";
@@ -15549,78 +11962,18 @@ ALTER FUNCTION "public"."log_dsr_status_change"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."log_equipment_location_change"("p_equipment_id" "uuid", "p_source" "text", "p_latitude" double precision DEFAULT NULL::double precision, "p_longitude" double precision DEFAULT NULL::double precision, "p_address_street" "text" DEFAULT NULL::"text", "p_address_city" "text" DEFAULT NULL::"text", "p_address_state" "text" DEFAULT NULL::"text", "p_address_country" "text" DEFAULT NULL::"text", "p_formatted_address" "text" DEFAULT NULL::"text", "p_metadata" "jsonb" DEFAULT '{}'::"jsonb") RETURNS "uuid"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-DECLARE
-  v_history_id uuid;
-BEGIN
-  -- Validate source
-  IF p_source NOT IN ('scan', 'manual', 'team_sync', 'quickbooks') THEN
-    RAISE EXCEPTION 'Invalid source: %', p_source;
-  END IF;
-
-  -- Verify caller has access to this equipment's org
-  IF NOT EXISTS (
-    SELECT 1 FROM public.equipment e
-    JOIN public.organization_members om ON om.organization_id = e.organization_id
-    WHERE e.id = p_equipment_id
-      AND om.user_id = (select auth.uid())
-      AND om.status = 'active'
-  ) THEN
-    RAISE EXCEPTION 'Access denied: user is not an active member of the equipment organization';
-  END IF;
-
-  INSERT INTO public.equipment_location_history (
-    equipment_id, source, latitude, longitude,
-    address_street, address_city, address_state, address_country,
-    formatted_address, changed_by, metadata
-  ) VALUES (
-    p_equipment_id, p_source, p_latitude, p_longitude,
-    p_address_street, p_address_city, p_address_state, p_address_country,
-    p_formatted_address, (select auth.uid()), p_metadata
-  )
-  RETURNING id INTO v_history_id;
-
-  RETURN v_history_id;
-END;
-$$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT rpc_private.log_equipment_location_change($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)$_$;
 
 
 ALTER FUNCTION "public"."log_equipment_location_change"("p_equipment_id" "uuid", "p_source" "text", "p_latitude" double precision, "p_longitude" double precision, "p_address_street" "text", "p_address_city" "text", "p_address_state" "text", "p_address_country" "text", "p_formatted_address" "text", "p_metadata" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."log_invitation_performance"("function_name" "text", "execution_time_ms" numeric, "success" boolean, "error_message" "text" DEFAULT NULL::"text") RETURNS "void"
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-BEGIN
-  -- Log to a simple table for monitoring (create if not exists)
-  CREATE TABLE IF NOT EXISTS invitation_performance_logs (
-    id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
-    function_name text NOT NULL,
-    execution_time_ms numeric NOT NULL,
-    success boolean NOT NULL,
-    error_message text,
-    created_at timestamp with time zone DEFAULT now()
-  );
-  
-  INSERT INTO invitation_performance_logs (
-    function_name, 
-    execution_time_ms, 
-    success, 
-    error_message
-  ) VALUES (
-    function_name, 
-    execution_time_ms, 
-    success, 
-    error_message
-  );
-EXCEPTION WHEN OTHERS THEN
-  -- Silently fail to avoid blocking main operations
-  NULL;
-END;
-$$;
+    AS $_$SELECT rpc_private.log_invitation_performance($1, $2, $3, $4)$_$;
 
 
 ALTER FUNCTION "public"."log_invitation_performance"("function_name" "text", "execution_time_ms" numeric, "success" boolean, "error_message" "text") OWNER TO "postgres";
@@ -15646,17 +11999,17 @@ BEGIN
   -- Security: Only service_role can call this function directly
   -- This prevents authenticated clients from bypassing permission checks
   v_is_service_role := (auth.role() = 'service_role');
-  
+
   IF NOT v_is_service_role THEN
     RAISE EXCEPTION 'Access denied: This function can only be called by service_role';
   END IF;
-  
+
   -- Security: In service_role context, p_actor_id must be provided to ensure proper attribution
   -- This prevents anonymous audit log entries and ensures we can track who performed the action
   IF p_actor_id IS NULL THEN
     RAISE EXCEPTION 'Access denied: p_actor_id is required when called from service_role context';
   END IF;
-  
+
   -- Authorization: Verify the actor belongs to the organization
   -- This ensures that service_role callers cannot forge audit entries for arbitrary organizations
   IF p_actor_id IS NOT NULL THEN
@@ -15668,21 +12021,21 @@ BEGIN
         AND om.user_id = p_actor_id
         AND om.status = 'active'
     ) INTO v_actor_belongs_to_org;
-    
+
     IF NOT v_actor_belongs_to_org THEN
-      RAISE EXCEPTION 'Access denied: Actor % is not a member of organization %', 
+      RAISE EXCEPTION 'Access denied: Actor % is not a member of organization %',
         p_actor_id, p_organization_id;
     END IF;
-    
+
     -- Use explicitly provided actor ID (for service-role context)
     v_user_id := p_actor_id;
     -- Fetch user details
-    SELECT p.name, u.email 
+    SELECT p.name, u.email
     INTO v_name, v_email
     FROM public.profiles p
     JOIN auth.users u ON u.id = p.id
     WHERE p.id = v_user_id;
-    
+
     IF v_name IS NULL THEN
       v_name := COALESCE(v_email, 'Unknown User');
     END IF;
@@ -15695,21 +12048,21 @@ BEGIN
     v_name := v_actor.actor_name;
     v_email := v_actor.actor_email;
   END IF;
-  
+
   -- Get work order title for entity name, scoped to organization
   SELECT title INTO v_work_order_title
   FROM public.work_orders
   WHERE id = p_work_order_id
     AND organization_id = p_organization_id;
-  
+
   -- Validate that work order exists and belongs to the organization
   IF v_work_order_title IS NULL THEN
-    RAISE EXCEPTION 'Work order % does not exist or does not belong to organization %', 
+    RAISE EXCEPTION 'Work order % does not exist or does not belong to organization %',
       p_work_order_id, p_organization_id;
   END IF;
-  
+
   v_entity_name := COALESCE(v_work_order_title, 'Work Order ' || p_work_order_id::TEXT);
-  
+
   -- Build changes object
   v_changes := jsonb_build_object(
     'action', p_action,
@@ -15717,13 +12070,13 @@ BEGIN
     'quickbooks_invoice_number', p_quickbooks_invoice_number,
     'realm_id', p_realm_id
   );
-  
+
   -- Build metadata with IP address if provided
   v_metadata := jsonb_build_object(
     'work_order_id', p_work_order_id,
     'ip_address', p_ip_address
   );
-  
+
   -- Insert audit record using variables directly (avoids RECORD type issues)
   INSERT INTO public.audit_log (
     organization_id,
@@ -15749,7 +12102,7 @@ BEGIN
     v_metadata
   )
   RETURNING id INTO v_audit_id;
-  
+
   RETURN v_audit_id;
 END;
 $$;
@@ -15768,10 +12121,10 @@ CREATE OR REPLACE FUNCTION "public"."log_pm_status_change"() RETURNS "trigger"
     AS $$
 BEGIN
   -- Only log if status actually changed and it's not a revert operation
-  IF OLD.status IS DISTINCT FROM NEW.status 
+  IF OLD.status IS DISTINCT FROM NEW.status
      AND NOT EXISTS (
-       SELECT 1 FROM pm_status_history 
-       WHERE pm_id = NEW.id 
+       SELECT 1 FROM pm_status_history
+       WHERE pm_id = NEW.id
        AND changed_at > now() - interval '1 second'
        AND changed_by = auth.uid()
      ) THEN
@@ -15781,7 +12134,7 @@ BEGIN
       NEW.id, OLD.status, NEW.status, auth.uid(), 'Status updated'
     );
   END IF;
-  
+
   RETURN NEW;
 END;
 $$;
@@ -15823,128 +12176,9 @@ ALTER FUNCTION "public"."log_scan_location_history"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."log_work_order_service_hours"("p_work_order_id" "uuid", "p_hours" numeric, "p_notes" "text" DEFAULT NULL::"text") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-DECLARE
-  v_org_id uuid;
-  v_equipment_id uuid;
-  v_current_hours numeric;
-  v_user_name text;
-  v_advanced boolean;
-BEGIN
-  IF auth.uid() IS NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Authentication required');
-  END IF;
-
-  IF p_hours IS NULL OR p_hours < 0 THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Hours must be a non-negative number');
-  END IF;
-
-  SELECT wo.organization_id, wo.equipment_id
-  INTO v_org_id, v_equipment_id
-  FROM public.work_orders wo
-  WHERE wo.id = p_work_order_id;
-
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Work order not found');
-  END IF;
-
-  -- Same access rule as update_equipment_working_hours.
-  IF NOT (
-    public.is_org_operational_admin(auth.uid(), v_org_id)
-    OR (
-      public.is_org_member(auth.uid(), v_org_id)
-      AND EXISTS (
-        SELECT 1
-        FROM public.equipment e
-        WHERE e.id = v_equipment_id
-          AND e.team_id IS NOT NULL
-          AND e.team_id IN (
-            SELECT tm.team_id
-            FROM public.team_members tm
-            WHERE tm.user_id = auth.uid()
-          )
-      )
-    )
-  ) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
-  END IF;
-
-  -- Lock the equipment row so concurrent entries cannot roll the meter back.
-  SELECT e.working_hours
-  INTO v_current_hours
-  FROM public.equipment e
-  WHERE e.id = v_equipment_id
-    AND e.organization_id = v_org_id
-  FOR UPDATE;
-
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Equipment not found');
-  END IF;
-
-  v_advanced := v_current_hours IS NULL OR p_hours > v_current_hours;
-
-  UPDATE public.work_orders
-  SET equipment_working_hours_at_creation = p_hours
-  WHERE id = p_work_order_id;
-
-  -- Hour-based PM intervals are measured from the reading at the service itself.
-  UPDATE public.preventative_maintenance
-  SET equipment_working_hours_at_completion = p_hours
-  WHERE work_order_id = p_work_order_id
-    AND organization_id = v_org_id
-    AND status = 'completed';
-
-  IF v_advanced THEN
-    UPDATE public.equipment
-    SET working_hours = p_hours,
-        updated_at = now()
-    WHERE id = v_equipment_id
-      AND organization_id = v_org_id;
-  END IF;
-
-  SELECT p.name INTO v_user_name FROM public.profiles p WHERE p.id = auth.uid();
-
-  -- A reading at or below the current meter is logged without changing it:
-  -- old_hours = new_hours and the reading itself is kept in the note.
-  INSERT INTO public.equipment_working_hours_history (
-    equipment_id,
-    old_hours,
-    new_hours,
-    hours_added,
-    updated_by,
-    updated_by_name,
-    update_source,
-    work_order_id,
-    notes
-  ) VALUES (
-    v_equipment_id,
-    v_current_hours,
-    CASE WHEN v_advanced THEN p_hours ELSE v_current_hours END,
-    CASE WHEN v_advanced THEN p_hours - COALESCE(v_current_hours, 0) ELSE 0 END,
-    auth.uid(),
-    v_user_name,
-    'work_order',
-    p_work_order_id,
-    CASE
-      WHEN v_advanced THEN COALESCE(p_notes, 'Service reading logged from work order')
-      ELSE concat(
-        'Historical service reading of ', p_hours::text,
-        ' hrs logged; current hours unchanged.',
-        CASE WHEN p_notes IS NOT NULL THEN ' ' || p_notes ELSE '' END
-      )
-    END
-  );
-
-  RETURN jsonb_build_object(
-    'success', true,
-    'logged_hours', p_hours,
-    'previous_hours', v_current_hours,
-    'equipment_hours_updated', v_advanced
-  );
-END;
-$$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT rpc_private.log_work_order_service_hours($1, $2, $3)$_$;
 
 
 ALTER FUNCTION "public"."log_work_order_service_hours"("p_work_order_id" "uuid", "p_hours" numeric, "p_notes" "text") OWNER TO "postgres";
@@ -16176,7 +12410,7 @@ BEGIN
   PERFORM pg_advisory_xact_lock(hashtext(p_workspace_org_id::text || ':' || p_user_id::text));
 
   -- Validate workspace org exists and is not a personal org
-  SELECT name, (EXISTS (SELECT 1 FROM public.personal_organizations WHERE organization_id = p_workspace_org_id)) 
+  SELECT name, (EXISTS (SELECT 1 FROM public.personal_organizations WHERE organization_id = p_workspace_org_id))
   INTO v_workspace_org_name, v_is_personal_org
   FROM public.organizations
   WHERE id = p_workspace_org_id;
@@ -16385,7 +12619,7 @@ BEGIN
 
   UPDATE public.part_identifiers
   SET organization_id = p_workspace_org_id,
-      norm_value = CASE 
+      norm_value = CASE
         WHEN EXISTS (
           SELECT 1 FROM public.part_identifiers pi2
           WHERE pi2.organization_id = p_workspace_org_id
@@ -16417,10 +12651,10 @@ BEGIN
   -- ========================================================================
   UPDATE public.notification_settings
   SET organization_id = p_workspace_org_id,
-      team_id = CASE 
-        WHEN team_id IS NOT NULL AND v_team_id_map ? team_id::text 
-        THEN team_id 
-        ELSE NULL 
+      team_id = CASE
+        WHEN team_id IS NOT NULL AND v_team_id_map ? team_id::text
+        THEN team_id
+        ELSE NULL
       END
   WHERE organization_id = v_personal_org_id;
 
@@ -16559,7 +12793,7 @@ BEGIN
   PERFORM pg_advisory_xact_lock(hashtext(p_workspace_org_id::text));
 
   -- Validate workspace org exists and is not a personal org
-  SELECT name, (EXISTS (SELECT 1 FROM public.personal_organizations WHERE organization_id = p_workspace_org_id)) 
+  SELECT name, (EXISTS (SELECT 1 FROM public.personal_organizations WHERE organization_id = p_workspace_org_id))
   INTO v_workspace_org_name, v_is_personal_org
   FROM public.organizations
   WHERE id = p_workspace_org_id;
@@ -16574,7 +12808,7 @@ BEGIN
 
   -- Find all personal orgs for users with matching domain
   FOR v_personal_org_record IN
-    SELECT 
+    SELECT
       po.organization_id as personal_org_id,
       po.user_id,
       p.name as user_name,
@@ -16800,7 +13034,7 @@ BEGIN
     -- Update part identifiers with conflict resolution
     UPDATE public.part_identifiers
     SET organization_id = p_workspace_org_id,
-        norm_value = CASE 
+        norm_value = CASE
           WHEN EXISTS (
             SELECT 1 FROM public.part_identifiers pi2
             WHERE pi2.organization_id = p_workspace_org_id
@@ -16833,10 +13067,10 @@ BEGIN
     -- Update notification_settings (team_id references are handled by team migration)
     UPDATE public.notification_settings
     SET organization_id = p_workspace_org_id,
-        team_id = CASE 
-          WHEN team_id IS NOT NULL AND v_team_id_map ? team_id::text 
-          THEN team_id 
-          ELSE NULL 
+        team_id = CASE
+          WHEN team_id IS NOT NULL AND v_team_id_map ? team_id::text
+          THEN team_id
+          ELSE NULL
         END
     WHERE organization_id = v_personal_org_record.personal_org_id;
 
@@ -16985,7 +13219,7 @@ BEGIN
   
   -- For PREFIX and WILDCARD, validate and normalize
   v_normalized := lower(trim(COALESCE(p_pattern, '')));
-  
+
   IF v_normalized = '' THEN
     RAISE EXCEPTION 'Pattern cannot be empty for match type %', p_match_type
       USING ERRCODE = '22023';
@@ -17004,26 +13238,26 @@ BEGIN
   IF p_match_type = 'wildcard' THEN
     -- Count asterisks
     v_asterisk_count := length(v_normalized) - length(replace(v_normalized, '*', ''));
-    
+
     -- Limit wildcards to prevent expensive patterns
     IF v_asterisk_count > 2 THEN
       RAISE EXCEPTION 'WILDCARD patterns can have at most 2 wildcards (*)'
         USING ERRCODE = '22023';
     END IF;
-    
+
     -- Don't allow patterns that are just wildcards (would match everything)
     IF v_normalized = '*' OR v_normalized = '**' OR v_normalized = '*-*' THEN
       RAISE EXCEPTION 'WILDCARD patterns must include at least 2 non-wildcard characters'
         USING ERRCODE = '22023';
     END IF;
-    
+
     -- Convert * to % and ? to _ for SQL LIKE
     v_normalized := replace(v_normalized, '*', '%');
     v_normalized := replace(v_normalized, '?', '_');
-    
+
     RETURN v_normalized;
   END IF;
-  
+
   -- Shouldn't reach here
   RETURN v_normalized;
 END;
@@ -17943,48 +14177,48 @@ DECLARE
   user_name TEXT;
 BEGIN
   -- Get user name from profiles
-  SELECT name INTO user_name 
-  FROM profiles 
+  SELECT name INTO user_name
+  FROM profiles
   WHERE id = user_uuid;
-  
+
   IF user_name IS NULL THEN
     user_name := 'Unknown User';
   END IF;
-  
+
   -- Update work orders created by user
-  UPDATE work_orders 
+  UPDATE work_orders
   SET created_by_name = user_name
-  WHERE created_by = user_uuid 
+  WHERE created_by = user_uuid
     AND created_by_name IS NULL;
-  
+
   -- Update work orders assigned to user
-  UPDATE work_orders 
+  UPDATE work_orders
   SET assignee_name = user_name
-  WHERE assignee_id = user_uuid 
+  WHERE assignee_id = user_uuid
     AND assignee_name IS NULL;
-  
+
   -- Update work order notes
-  UPDATE work_order_notes 
+  UPDATE work_order_notes
   SET author_name = user_name
-  WHERE author_id = user_uuid 
+  WHERE author_id = user_uuid
     AND author_name IS NULL;
-  
+
   -- Update equipment notes
-  UPDATE equipment_notes 
+  UPDATE equipment_notes
   SET author_name = user_name
-  WHERE author_id = user_uuid 
+  WHERE author_id = user_uuid
     AND author_name IS NULL;
-  
+
   -- Update work order images
-  UPDATE work_order_images 
+  UPDATE work_order_images
   SET uploaded_by_name = user_name
-  WHERE uploaded_by = user_uuid 
+  WHERE uploaded_by = user_uuid
     AND uploaded_by_name IS NULL;
-  
+
   -- Update equipment note images
-  UPDATE equipment_note_images 
+  UPDATE equipment_note_images
   SET uploaded_by_name = user_name
-  WHERE uploaded_by = user_uuid 
+  WHERE uploaded_by = user_uuid
     AND uploaded_by_name IS NULL;
 END;
 $$;
@@ -18367,7 +14601,7 @@ BEGIN
     v_result := process_departure_batch(v_queue_record.id, 1000);
     v_processed_count := v_processed_count + 1;
   END LOOP;
-  
+
   RETURN jsonb_build_object(
     'success', true,
     'queues_processed', v_processed_count
@@ -18401,36 +14635,36 @@ BEGIN
   FROM user_departure_queue
   WHERE id = p_queue_id
   FOR UPDATE SKIP LOCKED;
-  
+
   IF v_queue IS NULL THEN
     RETURN jsonb_build_object('success', false, 'error', 'Queue entry not found or locked');
   END IF;
-  
+
   IF v_queue.status = 'completed' THEN
     RETURN jsonb_build_object('success', true, 'message', 'Already completed');
   END IF;
-  
+
   v_tables_status := v_queue.tables_to_process;
-  
+
   -- Mark as processing
   UPDATE user_departure_queue
   SET status = 'processing', started_at = COALESCE(started_at, NOW())
   WHERE id = p_queue_id;
-  
+
   -- Process each table
   FOR v_table_name IN SELECT jsonb_object_keys(v_tables_status)
   LOOP
     v_processed := (v_tables_status->v_table_name->>'processed')::int;
     v_total := (v_tables_status->v_table_name->>'total')::int;
-    
+
     -- Skip if already complete
     IF v_processed >= v_total THEN
       CONTINUE;
     END IF;
-    
+
     v_all_complete := false;
     v_rows_updated := 0;
-    
+
     -- Process batch for this table
     CASE v_table_name
       WHEN 'notes' THEN
@@ -18445,7 +14679,7 @@ BEGIN
           RETURNING n.id
         )
         SELECT COUNT(*) INTO v_rows_updated FROM updated;
-        
+
       WHEN 'scans' THEN
         WITH updated AS (
           UPDATE scans s
@@ -18458,7 +14692,7 @@ BEGIN
           RETURNING s.id
         )
         SELECT COUNT(*) INTO v_rows_updated FROM updated;
-        
+
       WHEN 'work_order_status_history' THEN
         WITH updated AS (
           UPDATE work_order_status_history wosh
@@ -18471,7 +14705,7 @@ BEGIN
           RETURNING wosh.id
         )
         SELECT COUNT(*) INTO v_rows_updated FROM updated;
-        
+
       WHEN 'work_order_costs' THEN
         WITH updated AS (
           UPDATE work_order_costs woc
@@ -18484,7 +14718,7 @@ BEGIN
           RETURNING woc.id
         )
         SELECT COUNT(*) INTO v_rows_updated FROM updated;
-        
+
       WHEN 'inventory_transactions' THEN
         WITH updated AS (
           UPDATE inventory_transactions it
@@ -18497,7 +14731,7 @@ BEGIN
           RETURNING it.id
         )
         SELECT COUNT(*) INTO v_rows_updated FROM updated;
-        
+
       WHEN 'preventative_maintenance' THEN
         -- Update created_by_name
         WITH updated_created AS (
@@ -18509,31 +14743,31 @@ BEGIN
           RETURNING pm.id
         )
         SELECT COUNT(*) INTO v_rows_updated FROM updated_created;
-        
+
         -- Also update completed_by_name
         UPDATE preventative_maintenance pm
         SET completed_by_name = v_queue.user_name
         WHERE pm.completed_by = v_queue.user_id
           AND pm.organization_id = v_queue.organization_id
           AND pm.completed_by_name IS NULL;
-        
+
       ELSE
         v_rows_updated := 0;
     END CASE;
-    
+
     -- Update progress
     v_tables_status := jsonb_set(
       v_tables_status,
       ARRAY[v_table_name, 'processed'],
       to_jsonb(v_processed + v_rows_updated)
     );
-    
+
     -- If we processed rows, we're not done yet
     IF v_rows_updated > 0 THEN
       v_all_complete := false;
     END IF;
   END LOOP;
-  
+
   -- Re-check if all complete
   v_all_complete := true;
   FOR v_table_name IN SELECT jsonb_object_keys(v_tables_status)
@@ -18545,28 +14779,28 @@ BEGIN
       EXIT;
     END IF;
   END LOOP;
-  
+
   -- Update queue entry
   UPDATE user_departure_queue
-  SET 
+  SET
     tables_to_process = v_tables_status,
     last_batch_at = NOW(),
     status = CASE WHEN v_all_complete THEN 'completed' ELSE 'processing' END,
     completed_at = CASE WHEN v_all_complete THEN NOW() ELSE NULL END
   WHERE id = p_queue_id;
-  
+
   RETURN jsonb_build_object(
     'success', true,
     'all_complete', v_all_complete,
     'progress', v_tables_status
   );
-  
+
 EXCEPTION WHEN OTHERS THEN
   -- Mark as failed
   UPDATE user_departure_queue
   SET status = 'failed', error_message = SQLERRM, retry_count = retry_count + 1
   WHERE id = p_queue_id;
-  
+
   RETURN jsonb_build_object('success', false, 'error', SQLERRM);
 END;
 $$;
@@ -19032,6 +15266,29 @@ $$;
 ALTER FUNCTION "public"."record_work_order_milestone"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_milestone" "text", "p_scheduled_for" timestamp with time zone) OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."record_work_order_office_review"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_review_key" "text", "p_action" "text", "p_note" "text" DEFAULT NULL::"text") RETURNS boolean
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  select repair_desk.record_work_order_office_review(p_organization_id,p_work_order_id,p_review_key,p_action,p_note)
+$$;
+
+
+ALTER FUNCTION "public"."record_work_order_office_review"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_review_key" "text", "p_action" "text", "p_note" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."record_work_order_payment_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_payment_key" "text", "p_action" "text", "p_note" "text" DEFAULT NULL::"text", "p_next_check_at" timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS boolean
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  select repair_desk.record_work_order_payment_follow_up(
+    p_organization_id,p_work_order_id,p_payment_key,p_action,p_note,p_next_check_at)
+$$;
+
+
+ALTER FUNCTION "public"."record_work_order_payment_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_payment_key" "text", "p_action" "text", "p_note" "text", "p_next_check_at" timestamp with time zone) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."reflect_invoice"("p_org" "uuid", "p_realm" "text", "p_invoice" "text", "p_order" "uuid", "p_data" "jsonb") RETURNS integer
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
@@ -19125,58 +15382,9 @@ ALTER FUNCTION "public"."reflect_invoice"("p_org" "uuid", "p_realm" "text", "p_i
 
 
 CREATE OR REPLACE FUNCTION "public"."refresh_quickbooks_tokens_manual"() RETURNS TABLE("credentials_count" integer, "message" "text")
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  cred_count INTEGER;
-  v_user_id UUID;
-BEGIN
-  v_user_id := auth.uid();
-
-  IF v_user_id IS NULL THEN
-    RAISE EXCEPTION 'User must be authenticated'
-      USING ERRCODE = '28000';
-  END IF;
-
-  IF NOT EXISTS (
-    SELECT 1
-    FROM public.organization_members om
-    INNER JOIN public.quickbooks_credentials qc
-      ON qc.organization_id = om.organization_id
-    WHERE om.user_id = v_user_id
-      AND om.status = 'active'
-      AND public.can_user_manage_quickbooks(v_user_id, om.organization_id)
-  ) THEN
-    RAISE EXCEPTION 'QuickBooks management permission required'
-      USING ERRCODE = '42501';
-  END IF;
-
-  SELECT COUNT(*) INTO cred_count
-  FROM public.quickbooks_credentials qc
-  WHERE qc.access_token_expires_at < (NOW() + INTERVAL '15 minutes')
-    AND qc.refresh_token_expires_at > NOW()
-    AND EXISTS (
-      SELECT 1
-      FROM public.organization_members om
-      WHERE om.organization_id = qc.organization_id
-        AND om.user_id = v_user_id
-        AND om.status = 'active'
-        AND public.can_user_manage_quickbooks(v_user_id, om.organization_id)
-    );
-
-  PERFORM public._invoke_quickbooks_token_refresh_internal();
-
-  RETURN QUERY
-  SELECT
-    cred_count,
-    (
-      'QuickBooks token refresh job triggered (processes all organizations). '
-      || cred_count
-      || ' credential(s) expiring soon in your organization(s). Check edge function logs for results.'
-    )::TEXT;
-END;
-$$;
+    AS $$SELECT * FROM rpc_private.refresh_quickbooks_tokens_manual()$$;
 
 
 ALTER FUNCTION "public"."refresh_quickbooks_tokens_manual"() OWNER TO "postgres";
@@ -19244,19 +15452,19 @@ DECLARE
 BEGIN
   -- Get current billing period
   SELECT * INTO billing_period FROM public.get_current_billing_period();
-  
+
   -- Release the slot by decrementing used_slots
   UPDATE public.organization_slots
-  SET 
+  SET
     used_slots = GREATEST(0, used_slots - 1),
     updated_at = now()
   WHERE organization_id = org_id
     AND billing_period_start <= billing_period.period_start
     AND billing_period_end >= billing_period.period_end;
-  
+
   -- Mark invitation as no longer reserving slot
   UPDATE public.organization_invitations
-  SET 
+  SET
     slot_reserved = false,
     updated_at = now()
   WHERE id = invitation_id;
@@ -19295,55 +15503,55 @@ DECLARE
   v_queue_id UUID;
 BEGIN
   v_current_user_id := auth.uid();
-  
+
   IF v_current_user_id IS NULL THEN
     RETURN jsonb_build_object('success', false, 'error', 'Not authenticated');
   END IF;
-  
+
   -- Get current user's role
   SELECT role INTO v_current_user_role
   FROM organization_members
   WHERE organization_id = p_organization_id
     AND user_id = v_current_user_id
     AND status = 'active';
-  
+
   IF v_current_user_role IS NULL THEN
     RETURN jsonb_build_object('success', false, 'error', 'You are not a member of this organization');
   END IF;
-  
+
   -- Only owners and admins can remove members
   IF v_current_user_role NOT IN ('owner', 'admin') THEN
     RETURN jsonb_build_object('success', false, 'error', 'Only owners and admins can remove members');
   END IF;
-  
+
   -- Get target user's role
   SELECT role INTO v_target_role
   FROM organization_members
   WHERE organization_id = p_organization_id
     AND user_id = p_user_id
     AND status = 'active';
-  
+
   IF v_target_role IS NULL THEN
     RETURN jsonb_build_object('success', false, 'error', 'User is not a member of this organization');
   END IF;
-  
+
   -- Cannot remove owner
   IF v_target_role = 'owner' THEN
     RETURN jsonb_build_object('success', false, 'error', 'Cannot remove the organization owner');
   END IF;
-  
+
   -- Admins cannot remove other admins (only owners can)
   IF v_current_user_role = 'admin' AND v_target_role = 'admin' THEN
     RETURN jsonb_build_object('success', false, 'error', 'Only owners can remove admins');
   END IF;
-  
+
   -- Get user name and org name
   SELECT name INTO v_target_name
   FROM profiles WHERE id = p_user_id;
-  
+
   SELECT name INTO v_org_name
   FROM organizations WHERE id = p_organization_id;
-  
+
   -- Queue for batch processing (same as leave_organization but forced)
   INSERT INTO user_departure_queue (
     organization_id,
@@ -19352,7 +15560,7 @@ BEGIN
     user_email,
     status
   )
-  SELECT 
+  SELECT
     p_organization_id,
     p_user_id,
     COALESCE(p.name, p.email, 'Unknown'),
@@ -19361,7 +15569,7 @@ BEGIN
   FROM profiles p
   WHERE p.id = p_user_id
   RETURNING id INTO v_queue_id;
-  
+
   -- Create audit record
   INSERT INTO member_removal_audit (
     organization_id,
@@ -19378,27 +15586,27 @@ BEGIN
     v_current_user_id,
     COALESCE(p_reason, 'Removed by admin')
   );
-  
+
   -- Remove from team_members
   DELETE FROM team_members
   WHERE user_id = p_user_id
     AND team_id IN (SELECT id FROM teams WHERE organization_id = p_organization_id);
-  
+
   -- Remove from parts_managers
   DELETE FROM parts_managers
   WHERE user_id = p_user_id
     AND organization_id = p_organization_id;
-  
+
   -- Remove from notification_settings
   DELETE FROM notification_settings
   WHERE user_id = p_user_id
     AND organization_id = p_organization_id;
-  
+
   -- Remove from organization_members
   DELETE FROM organization_members
   WHERE user_id = p_user_id
     AND organization_id = p_organization_id;
-  
+
   -- Notify the removed user
   INSERT INTO notifications (
     organization_id,
@@ -19420,12 +15628,12 @@ BEGIN
       'reason', p_reason
     )
   );
-  
+
   RETURN jsonb_build_object(
     'success', true,
     'message', COALESCE(v_target_name, 'User') || ' has been removed from ' || v_org_name
   );
-  
+
 EXCEPTION WHEN OTHERS THEN
   RETURN jsonb_build_object('success', false, 'error', SQLERRM);
 END;
@@ -19451,46 +15659,46 @@ DECLARE
   result jsonb;
 BEGIN
   -- Get user details
-  SELECT om.role, p.name 
+  SELECT om.role, p.name
   INTO user_role, user_name
   FROM organization_members om
   JOIN profiles p ON om.user_id = p.id
-  WHERE om.user_id = user_uuid 
-    AND om.organization_id = org_id 
+  WHERE om.user_id = user_uuid
+    AND om.organization_id = org_id
     AND om.status = 'active';
-  
+
   IF user_role IS NULL THEN
     RETURN jsonb_build_object('success', false, 'error', 'User is not a member of this organization');
   END IF;
-  
+
   -- Check if this is the last owner
   IF user_role = 'owner' THEN
     SELECT COUNT(*) INTO owner_count
     FROM organization_members
-    WHERE organization_id = org_id 
-      AND role = 'owner' 
+    WHERE organization_id = org_id
+      AND role = 'owner'
       AND status = 'active';
-    
+
     IF owner_count <= 1 THEN
       RETURN jsonb_build_object('success', false, 'error', 'Cannot remove the last owner of the organization');
     END IF;
   END IF;
-  
+
   -- Preserve user attribution in historical records
   PERFORM preserve_user_attribution(user_uuid);
-  
+
   -- Handle team management transfers
   SELECT handle_team_manager_removal(user_uuid, org_id) INTO team_result;
-  
+
   IF NOT (team_result->>'success')::boolean THEN
     RETURN team_result;
   END IF;
-  
+
   -- Remove user from organization
   DELETE FROM organization_members
-  WHERE user_id = user_uuid 
+  WHERE user_id = user_uuid
     AND organization_id = org_id;
-  
+
   -- Create audit log entry with 'general' notification type
   INSERT INTO notifications (
     organization_id,
@@ -19514,7 +15722,7 @@ BEGIN
       'timestamp', now()
     )
   );
-  
+
   result := jsonb_build_object(
     'success', true,
     'removed_user_name', user_name,
@@ -19522,7 +15730,7 @@ BEGIN
     'teams_transferred', team_result->'teams_transferred',
     'new_manager_id', team_result->'new_manager_id'
   );
-  
+
   RETURN result;
 END;
 $$;
@@ -19532,298 +15740,9 @@ ALTER FUNCTION "public"."remove_organization_member_safely"("user_uuid" "uuid", 
 
 
 CREATE OR REPLACE FUNCTION "public"."replace_historical_work_order_timeline"("p_work_order_id" "uuid", "p_organization_id" "uuid", "p_events" "jsonb", "p_skip_audit" boolean DEFAULT false) RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-DECLARE
-  v_work_order public.work_orders%ROWTYPE;
-  v_event jsonb;
-  v_event_count integer;
-  v_index integer;
-  v_previous_status public.work_order_status;
-  v_old_status public.work_order_status;
-  v_new_status public.work_order_status;
-  v_changed_at timestamptz;
-  v_reason text;
-  v_assignee_id uuid;
-  v_allowed public.work_order_status[];
-  v_last_changed_at timestamptz;
-  v_acceptance_date timestamptz;
-  v_completed_date timestamptz;
-  v_assignee public.work_orders.assignee_id%TYPE;
-  v_metadata jsonb;
-BEGIN
-  IF p_organization_id IS NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Organization is required');
-  END IF;
-
-  IF NOT public.is_org_operational_admin(auth.uid(), p_organization_id) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
-  END IF;
-
-  SELECT *
-  INTO v_work_order
-  FROM public.work_orders
-  WHERE id = p_work_order_id
-    AND organization_id = p_organization_id
-  FOR UPDATE;
-
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Work order not found');
-  END IF;
-
-  IF NOT v_work_order.is_historical THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Timeline editing is only allowed for historical work orders');
-  END IF;
-
-  IF p_events IS NULL OR jsonb_typeof(p_events) <> 'array' OR jsonb_array_length(p_events) = 0 THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Timeline events are required');
-  END IF;
-
-  v_event_count := jsonb_array_length(p_events);
-
-  -- Paper imports have one completion, no submission or assignment event.
-  -- Correct only the service time, preserving the original actor, performer,
-  -- reason, entry date and history row. Ordinary transition rules stay intact.
-  IF v_event_count = 1 AND p_events->0->>'new_status' = 'completed'
-     AND v_work_order.status = 'completed'
-     AND v_work_order.is_historical IS TRUE
-     AND p_skip_audit IS FALSE
-     AND p_events->0->>'old_status' IS NULL
-     AND p_events->0->>'assignee_id' IS NULL THEN
-    v_changed_at := NULLIF(p_events->0->>'changed_at', '')::timestamptz;
-    IF v_changed_at IS NULL OR NOT isfinite(v_changed_at) THEN
-      RETURN jsonb_build_object('success', false, 'error', 'A valid service date is required');
-    END IF;
-
-    UPDATE public.work_order_status_history AS h
-       SET changed_at = v_changed_at
-     WHERE h.work_order_id = p_work_order_id
-       AND h.old_status IS NULL AND h.new_status = 'completed'
-       AND h.is_historical_creation IS TRUE
-       AND NOT EXISTS (
-         SELECT 1 FROM public.work_order_status_history other
-         WHERE other.work_order_id = h.work_order_id AND other.id <> h.id
-       );
-
-    IF NOT FOUND THEN
-      RETURN jsonb_build_object('success', false, 'error', 'The timeline changed. Reload the work order and try again.');
-    END IF;
-
-    UPDATE public.work_orders
-       SET historical_start_date = v_changed_at, completed_date = v_changed_at
-     WHERE id = p_work_order_id AND organization_id = p_organization_id;
-
-    -- The normal equipment trigger only handles a transition to completed.
-    -- A correction can move this PM behind another qualifying work order.
-    IF v_work_order.has_pm OR v_work_order.pm_required THEN
-      PERFORM 1 FROM public.equipment
-       WHERE id = v_work_order.equipment_id AND organization_id = p_organization_id
-       FOR UPDATE;
-
-      UPDATE public.equipment AS e
-         SET last_maintenance = latest.serviced,
-             last_maintenance_work_order_id = latest.id,
-             updated_at = now()
-        FROM (
-          SELECT w.id, w.completed_date::date AS serviced
-            FROM public.work_orders AS w
-           WHERE w.organization_id = p_organization_id
-             AND w.equipment_id = v_work_order.equipment_id
-             AND w.status = 'completed' AND w.completed_date IS NOT NULL
-             AND (w.has_pm OR w.pm_required)
-           ORDER BY w.completed_date DESC, w.id
-           LIMIT 1
-        ) AS latest
-       WHERE e.id = v_work_order.equipment_id AND e.organization_id = p_organization_id
-         -- Leave a newer, independently entered maintenance date intact.
-         AND (e.last_maintenance_work_order_id = p_work_order_id
-              OR e.last_maintenance IS NULL OR latest.serviced > e.last_maintenance)
-         AND (e.last_maintenance, e.last_maintenance_work_order_id)
-             IS DISTINCT FROM (latest.serviced, latest.id);
-    END IF;
-
-    PERFORM public.log_audit_entry(
-      p_organization_id, 'work_order', p_work_order_id, v_work_order.title, 'UPDATE',
-      jsonb_build_object('completed_date', jsonb_build_object(
-        'old', v_work_order.completed_date, 'new', v_changed_at
-      )),
-      jsonb_build_object('source', 'historical_timeline_editor', 'service_date_corrected', true)
-    );
-
-    RETURN jsonb_build_object(
-      'success', true, 'work_order_id', p_work_order_id, 'event_count', 1, 'status', 'completed'
-    );
-  END IF;
-
-  v_previous_status := NULL;
-  v_last_changed_at := NULL;
-  v_acceptance_date := NULL;
-  v_completed_date := NULL;
-  v_assignee := NULL;
-
-  FOR v_index IN 0..(v_event_count - 1) LOOP
-    v_event := p_events -> v_index;
-    v_old_status := NULLIF(v_event ->> 'old_status', '')::public.work_order_status;
-    v_new_status := NULLIF(v_event ->> 'new_status', '')::public.work_order_status;
-    v_changed_at := NULLIF(v_event ->> 'changed_at', '')::timestamptz;
-    v_reason := NULLIF(v_event ->> 'reason', '');
-    v_assignee_id := NULLIF(v_event ->> 'assignee_id', '')::uuid;
-
-    IF v_new_status IS NULL OR v_changed_at IS NULL THEN
-      RETURN jsonb_build_object('success', false, 'error', 'Each timeline event requires new_status and changed_at');
-    END IF;
-
-    IF v_index = 0 AND v_new_status <> 'submitted' THEN
-      RETURN jsonb_build_object('success', false, 'error', 'Timeline must begin with submitted');
-    END IF;
-
-    IF v_old_status IS DISTINCT FROM v_previous_status THEN
-      RETURN jsonb_build_object('success', false, 'error', 'Timeline event chain is inconsistent');
-    END IF;
-
-    IF v_previous_status IS NULL THEN
-      IF v_old_status IS NOT NULL THEN
-        RETURN jsonb_build_object('success', false, 'error', 'First timeline event must start from created state');
-      END IF;
-    ELSE
-      v_allowed := public.historical_timeline_allowed_next_statuses(v_previous_status);
-      IF NOT (v_new_status = ANY (v_allowed)) THEN
-        RETURN jsonb_build_object(
-          'success', false,
-          'error', format('Invalid transition from %s to %s', v_previous_status, v_new_status)
-        );
-      END IF;
-    END IF;
-
-    IF v_new_status = 'assigned' AND v_assignee_id IS NULL THEN
-      RETURN jsonb_build_object('success', false, 'error', 'Assigned events require an assignee');
-    END IF;
-
-    IF v_assignee_id IS NOT NULL
-       AND NOT public.is_valid_work_order_assignee(
-         v_work_order.equipment_id,
-         v_work_order.organization_id,
-         v_assignee_id
-       ) THEN
-      RETURN jsonb_build_object('success', false, 'error', 'Assignee is not valid for this work order');
-    END IF;
-
-    IF v_last_changed_at IS NOT NULL AND v_changed_at < v_last_changed_at THEN
-      RETURN jsonb_build_object('success', false, 'error', 'Timeline events must be in chronological order');
-    END IF;
-
-    IF v_new_status = 'accepted'
-       OR (v_new_status IN ('assigned', 'in_progress') AND v_assignee_id IS NOT NULL) THEN
-      v_acceptance_date := COALESCE(v_acceptance_date, v_changed_at);
-    END IF;
-
-    IF v_new_status = 'assigned' AND v_assignee_id IS NOT NULL THEN
-      v_assignee := v_assignee_id;
-    END IF;
-
-    IF v_new_status = 'completed' THEN
-      v_completed_date := v_changed_at;
-    ELSIF v_new_status IN ('submitted', 'accepted', 'assigned', 'in_progress', 'on_hold') THEN
-      v_completed_date := NULL;
-    END IF;
-
-    v_previous_status := v_new_status;
-    v_last_changed_at := v_changed_at;
-  END LOOP;
-
-  DELETE FROM public.work_order_status_history
-  WHERE work_order_id = p_work_order_id;
-
-  v_previous_status := NULL;
-
-  FOR v_index IN 0..(v_event_count - 1) LOOP
-    v_event := p_events -> v_index;
-    v_old_status := NULLIF(v_event ->> 'old_status', '')::public.work_order_status;
-    v_new_status := NULLIF(v_event ->> 'new_status', '')::public.work_order_status;
-    v_changed_at := NULLIF(v_event ->> 'changed_at', '')::timestamptz;
-    v_reason := COALESCE(NULLIF(v_event ->> 'reason', ''), 'Historical status recorded');
-    v_assignee_id := NULLIF(v_event ->> 'assignee_id', '')::uuid;
-
-    v_metadata := '{}'::jsonb;
-    IF v_new_status = 'assigned' AND v_assignee_id IS NOT NULL THEN
-      v_metadata := jsonb_build_object('assignee_id', v_assignee_id);
-    END IF;
-
-    INSERT INTO public.work_order_status_history (
-      work_order_id,
-      old_status,
-      new_status,
-      changed_by,
-      changed_at,
-      reason,
-      metadata,
-      is_historical_creation
-    ) VALUES (
-      p_work_order_id,
-      v_old_status,
-      v_new_status,
-      auth.uid(),
-      v_changed_at,
-      v_reason,
-      v_metadata,
-      true
-    );
-
-    v_previous_status := v_new_status;
-  END LOOP;
-
-  PERFORM set_config('equipqr.skip_work_order_status_log', 'true', true);
-
-  UPDATE public.work_orders
-  SET
-    status = v_previous_status,
-    assignee_id = v_assignee,
-    created_date = (p_events -> 0 ->> 'changed_at')::timestamptz,
-    historical_start_date = (p_events -> 0 ->> 'changed_at')::timestamptz,
-    acceptance_date = v_acceptance_date,
-    completed_date = v_completed_date,
-    updated_at = NOW()
-  WHERE id = p_work_order_id;
-
-  PERFORM set_config('equipqr.skip_work_order_status_log', 'false', true);
-
-  IF NOT p_skip_audit THEN
-    PERFORM public.log_audit_entry(
-      v_work_order.organization_id,
-      'work_order',
-      p_work_order_id,
-      v_work_order.title,
-      'UPDATE',
-      jsonb_build_object(
-        'timeline', jsonb_build_object(
-          'old', NULL,
-          'new', jsonb_build_object('event_count', v_event_count)
-        )
-      ),
-      jsonb_build_object(
-        'timeline_replaced', true,
-        'event_count', v_event_count,
-        'source', 'historical_timeline_editor'
-      )
-    );
-  END IF;
-
-  RETURN jsonb_build_object(
-    'success', true,
-    'work_order_id', p_work_order_id,
-    'event_count', v_event_count,
-    'status', v_previous_status
-  );
-
-EXCEPTION WHEN OTHERS THEN
-  PERFORM set_config('equipqr.skip_work_order_status_log', 'false', true);
-  RETURN jsonb_build_object(
-    'success', false,
-    'error', 'Failed to replace historical timeline: ' || SQLERRM
-  );
-END;
-$$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT rpc_private.replace_historical_work_order_timeline($1, $2, $3, $4)$_$;
 
 
 ALTER FUNCTION "public"."replace_historical_work_order_timeline"("p_work_order_id" "uuid", "p_organization_id" "uuid", "p_events" "jsonb", "p_skip_audit" boolean) OWNER TO "postgres";
@@ -19845,136 +15764,9 @@ ALTER FUNCTION "public"."request_equipment_access"("p_tag" "uuid", "p_role" "tex
 
 
 CREATE OR REPLACE FUNCTION "public"."request_workspace_personal_org_merge"("p_workspace_org_id" "uuid", "p_target_user_id" "uuid", "p_reason" "text" DEFAULT NULL::"text") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_requester_id uuid;
-  v_requester_name text;
-  v_target_name text;
-  v_org_name text;
-  v_existing_pending uuid;
-  v_request_id uuid;
-  v_personal_org_id uuid;
-BEGIN
-  v_requester_id := auth.uid();
-
-  IF v_requester_id IS NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Not authenticated');
-  END IF;
-
-  -- Validate requester is an active owner/admin of the workspace org
-  IF NOT EXISTS (
-    SELECT 1 FROM public.organization_members om
-    WHERE om.organization_id = p_workspace_org_id
-      AND om.user_id = v_requester_id
-      AND om.role IN ('owner', 'admin')
-      AND om.status = 'active'
-  ) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Only organization administrators can request a merge');
-  END IF;
-
-  -- Validate target is an active member of the workspace org
-  IF NOT EXISTS (
-    SELECT 1 FROM public.organization_members om
-    WHERE om.organization_id = p_workspace_org_id
-      AND om.user_id = p_target_user_id
-      AND om.status = 'active'
-  ) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Target user must be an active member of the organization');
-  END IF;
-
-  -- Ensure target has a personal organization to merge
-  SELECT organization_id INTO v_personal_org_id
-  FROM public.personal_organizations
-  WHERE user_id = p_target_user_id;
-
-  IF v_personal_org_id IS NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Target user does not have a personal organization to merge');
-  END IF;
-
-  -- Expire any pending requests that are past their expiration
-  UPDATE public.workspace_personal_org_merge_requests
-  SET status = 'expired',
-      responded_at = now(),
-      completed_at = now()
-  WHERE workspace_org_id = p_workspace_org_id
-    AND requested_for_user_id = p_target_user_id
-    AND status = 'pending'
-    AND expires_at < now();
-
-  -- Prevent duplicate active requests
-  SELECT id INTO v_existing_pending
-  FROM public.workspace_personal_org_merge_requests
-  WHERE workspace_org_id = p_workspace_org_id
-    AND requested_for_user_id = p_target_user_id
-    AND status = 'pending'
-    AND expires_at > now()
-  LIMIT 1;
-
-  IF v_existing_pending IS NOT NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'A pending merge request already exists for this user');
-  END IF;
-
-  SELECT COALESCE(name, 'Unknown') INTO v_requester_name
-  FROM public.profiles WHERE id = v_requester_id;
-
-  SELECT COALESCE(name, 'Unknown') INTO v_target_name
-  FROM public.profiles WHERE id = p_target_user_id;
-
-  SELECT COALESCE(name, 'Organization') INTO v_org_name
-  FROM public.organizations WHERE id = p_workspace_org_id;
-
-  INSERT INTO public.workspace_personal_org_merge_requests (
-    workspace_org_id,
-    requested_by_user_id,
-    requested_for_user_id,
-    requested_by_name,
-    requested_for_name,
-    request_reason
-  ) VALUES (
-    p_workspace_org_id,
-    v_requester_id,
-    p_target_user_id,
-    v_requester_name,
-    v_target_name,
-    p_reason
-  ) RETURNING id INTO v_request_id;
-
-  INSERT INTO public.notifications (
-    organization_id,
-    user_id,
-    type,
-    title,
-    message,
-    data,
-    is_global
-  ) VALUES (
-    p_workspace_org_id,
-    p_target_user_id,
-    'workspace_merge_request',
-    'Data merge requested',
-    v_requester_name || ' requested to merge your personal organization into ' || v_org_name || '.',
-    jsonb_build_object(
-      'organization_id', p_workspace_org_id,
-      'merge_request_id', v_request_id,
-      'workspace_org_id', p_workspace_org_id,
-      'workspace_org_name', v_org_name,
-      'requested_by_user_id', v_requester_id,
-      'requested_by_name', v_requester_name
-    ),
-    true
-  );
-
-  RETURN jsonb_build_object(
-    'success', true,
-    'request_id', v_request_id,
-    'message', 'Merge request sent to ' || v_target_name
-  );
-EXCEPTION WHEN OTHERS THEN
-  RETURN jsonb_build_object('success', false, 'error', SQLERRM);
-END;
-$$;
+    AS $_$SELECT rpc_private.request_workspace_personal_org_merge($1, $2, $3)$_$;
 
 
 ALTER FUNCTION "public"."request_workspace_personal_org_merge"("p_workspace_org_id" "uuid", "p_target_user_id" "uuid", "p_reason" "text") OWNER TO "postgres";
@@ -20014,48 +15806,9 @@ ALTER FUNCTION "public"."reserve_import_chunk"("p_org" "uuid", "p_import" "text"
 
 
 CREATE OR REPLACE FUNCTION "public"."reserve_slot_for_invitation"("org_id" "uuid", "invitation_id" "uuid") RETURNS boolean
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  slot_available BOOLEAN := FALSE;
-  billing_period RECORD;
-  slot_record RECORD;
-BEGIN
-  -- Get current billing period
-  SELECT * INTO billing_period FROM public.get_current_billing_period();
-  
-  -- Check if slots are available and get the first available slot record
-  SELECT * INTO slot_record
-  FROM public.organization_slots
-  WHERE organization_id = org_id
-    AND billing_period_start <= billing_period.period_start
-    AND billing_period_end >= billing_period.period_end
-    AND (purchased_slots - used_slots) > 0
-  ORDER BY created_at
-  FOR UPDATE;
-  
-  IF FOUND THEN
-    -- Reserve the slot by incrementing used_slots
-    UPDATE public.organization_slots
-    SET 
-      used_slots = used_slots + 1,
-      updated_at = now()
-    WHERE id = slot_record.id;
-    
-    -- Mark invitation as having reserved slot
-    UPDATE public.organization_invitations
-    SET 
-      slot_reserved = true,
-      updated_at = now()
-    WHERE id = invitation_id;
-    
-    RETURN TRUE;
-  END IF;
-  
-  RETURN FALSE;
-END;
-$$;
+    AS $_$SELECT rpc_private.reserve_slot_for_invitation($1, $2)$_$;
 
 
 ALTER FUNCTION "public"."reserve_slot_for_invitation"("org_id" "uuid", "invitation_id" "uuid") OWNER TO "postgres";
@@ -20187,122 +15940,18 @@ ALTER FUNCTION "public"."resolve_effective_pm_interval_policy"("p_equipment_id" 
 
 
 CREATE OR REPLACE FUNCTION "public"."resolve_operator_checkin_by_token"("p_token_hash" "text") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-DECLARE
-  v_row record;
-BEGIN
-  IF p_token_hash IS NULL OR length(trim(p_token_hash)) = 0 THEN
-    RETURN NULL;
-  END IF;
-
-  SELECT
-    s.id,
-    s.organization_id,
-    s.equipment_id,
-    s.template_id,
-    s.enabled,
-    jsonb_build_object(
-      'id', e.id,
-      'name', e.name,
-      'serial_number', e.serial_number,
-      'manufacturer', e.manufacturer,
-      'model', e.model,
-      'status', e.status,
-      'location', e.location,
-      'working_hours', e.working_hours,
-      'custom_attributes', e.custom_attributes,
-      'organization_id', e.organization_id,
-      'team', CASE WHEN t.id IS NULL THEN NULL ELSE jsonb_build_object('id', t.id, 'name', t.name) END,
-      'organizations', jsonb_build_object(
-        'id', o.id,
-        'name', o.name,
-        'scan_location_collection_enabled', o.scan_location_collection_enabled
-      )
-    ) AS equipment,
-    jsonb_build_object(
-      'id', tpl.id,
-      'name', tpl.name,
-      'template_data', tpl.template_data,
-      'is_active', tpl.is_active
-    ) AS template
-  INTO v_row
-  FROM public.equipment_operator_checkin_settings s
-  JOIN public.equipment e
-    ON e.id = s.equipment_id
-   AND e.organization_id = s.organization_id
-  JOIN public.organizations o ON o.id = s.organization_id
-  LEFT JOIN public.teams t ON t.id = e.team_id
-  JOIN public.operator_checklist_templates tpl
-    ON tpl.id = s.template_id
-   AND tpl.organization_id = s.organization_id
-  WHERE s.public_token_hash = p_token_hash
-    AND s.enabled = true
-    AND tpl.is_active = true
-  LIMIT 1;
-
-  IF v_row IS NULL THEN
-    RETURN NULL;
-  END IF;
-
-  RETURN jsonb_build_object(
-    'id', v_row.id,
-    'organization_id', v_row.organization_id,
-    'equipment_id', v_row.equipment_id,
-    'template_id', v_row.template_id,
-    'enabled', v_row.enabled,
-    'equipment', v_row.equipment,
-    'template', v_row.template
-  );
-END;
-$$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT rpc_private.resolve_operator_checkin_by_token($1)$_$;
 
 
 ALTER FUNCTION "public"."resolve_operator_checkin_by_token"("p_token_hash" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."resolve_quick_form_by_token"("p_token_hash" "text") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_row record;
-BEGIN
-  IF p_token_hash IS NULL OR length(trim(p_token_hash)) = 0 THEN
-    RETURN NULL;
-  END IF;
-
-  SELECT
-    f.id,
-    f.organization_id,
-    f.name,
-    f.description,
-    f.form_data,
-    f.is_active,
-    o.name AS organization_name
-  INTO v_row
-  FROM public.quick_forms f
-  JOIN public.organizations o ON o.id = f.organization_id
-  WHERE f.public_token_hash = p_token_hash
-    AND f.is_active = true
-  LIMIT 1;
-
-  IF v_row IS NULL THEN
-    RETURN NULL;
-  END IF;
-
-  RETURN jsonb_build_object(
-    'id', v_row.id,
-    'organization_id', v_row.organization_id,
-    'name', v_row.name,
-    'description', v_row.description,
-    'form_data', v_row.form_data,
-    'is_active', v_row.is_active,
-    'organization_name', v_row.organization_name
-  );
-END;
-$$;
+    AS $_$SELECT rpc_private.resolve_quick_form_by_token($1)$_$;
 
 
 ALTER FUNCTION "public"."resolve_quick_form_by_token"("p_token_hash" "text") OWNER TO "postgres";
@@ -20320,202 +15969,9 @@ ALTER FUNCTION "public"."resolve_service_tag"("p_tag" "uuid", "p_suffix" "text",
 
 
 CREATE OR REPLACE FUNCTION "public"."respond_to_ownership_transfer"("p_transfer_id" "uuid", "p_accept" boolean, "p_departing_owner_role" "text" DEFAULT 'admin'::"text", "p_response_reason" "text" DEFAULT NULL::"text") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_transfer RECORD;
-  v_current_user_id UUID;
-  v_org_name TEXT;
-  v_new_org_id UUID;
-  v_from_user_email TEXT;
-BEGIN
-  v_current_user_id := auth.uid();
-
-  IF v_current_user_id IS NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Not authenticated');
-  END IF;
-
-  -- Get transfer request
-  -- Match the initiation lock order to avoid a race with expiry.
-  PERFORM 1 FROM public.organizations o
-  JOIN public.ownership_transfer_requests t ON t.organization_id=o.id
-  WHERE t.id=p_transfer_id FOR UPDATE OF o;
-  SELECT * INTO v_transfer
-  FROM ownership_transfer_requests
-  WHERE id = p_transfer_id FOR UPDATE;
-
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Transfer request not found');
-  END IF;
-
-  -- Validate caller is the target user
-  IF v_transfer.to_user_id != v_current_user_id THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Only the target user can respond to this transfer request');
-  END IF;
-
-  -- Validate request is still pending
-  IF v_transfer.status != 'pending' THEN
-    RETURN jsonb_build_object('success', false, 'error', 'This transfer request has already been processed');
-  END IF;
-
-  -- Check if expired
-  IF v_transfer.expires_at < NOW() THEN
-    UPDATE ownership_transfer_requests
-    SET status = 'expired'
-    WHERE id = p_transfer_id;
-
-    RETURN jsonb_build_object('success', false, 'error', 'This transfer request has expired');
-  END IF;
-
-  -- Get organization name
-  SELECT name INTO v_org_name
-  FROM organizations WHERE id = v_transfer.organization_id;
-
-  IF p_accept THEN
-    PERFORM 1 FROM public.organization_members
-    WHERE organization_id=v_transfer.organization_id AND status='active'
-    AND ((user_id=v_transfer.from_user_id AND role='owner') OR
-         (user_id=v_transfer.to_user_id AND role='admin')) ORDER BY user_id FOR UPDATE;
-    IF (SELECT count(*) FROM public.organization_members
-        WHERE organization_id=v_transfer.organization_id AND status='active'
-        AND ((user_id=v_transfer.from_user_id AND role='owner') OR
-             (user_id=v_transfer.to_user_id AND role='admin'))) <> 2 THEN
-      RAISE EXCEPTION 'Ownership or recipient role changed';
-    END IF;
-    -- === ACCEPT TRANSFER ===
-
-    -- Check if departing owner needs a new personal org
-    -- (if they don't own any other organization)
-    IF NOT EXISTS (
-      SELECT 1 FROM organization_members om
-      WHERE om.user_id = v_transfer.from_user_id
-        AND om.role = 'owner'
-        AND om.status = 'active'
-        AND om.organization_id != v_transfer.organization_id
-    ) THEN
-      -- Get departing owner's email for org name
-      SELECT email INTO v_from_user_email
-      FROM profiles WHERE id = v_transfer.from_user_id;
-
-      -- Create new personal organization for departing owner
-      INSERT INTO organizations (name, plan, member_count, max_members, features)
-      VALUES (
-        v_transfer.from_user_name || '''s Organization',
-        'free',
-        1,
-        5,
-        ARRAY['Equipment Management', 'Work Orders', 'Team Management']
-      )
-      RETURNING id INTO v_new_org_id;
-
-      -- Add departing owner as owner of new org
-      INSERT INTO organization_members (organization_id, user_id, role, status)
-      VALUES (v_new_org_id, v_transfer.from_user_id, 'owner', 'active');
-    END IF;
-
-    -- Update departing owner's role (or remove them)
-    IF p_departing_owner_role = 'remove' THEN
-      DELETE FROM organization_members
-      WHERE organization_id = v_transfer.organization_id
-        AND user_id = v_transfer.from_user_id;
-    ELSE
-      UPDATE organization_members
-      SET role = p_departing_owner_role
-      WHERE organization_id = v_transfer.organization_id
-        AND user_id = v_transfer.from_user_id;
-    END IF;
-
-    -- Promote new owner
-    UPDATE organization_members
-    SET role = 'owner'
-    WHERE organization_id = v_transfer.organization_id
-      AND user_id = v_transfer.to_user_id;
-
-    -- Update transfer request
-    UPDATE ownership_transfer_requests
-    SET
-      status = 'accepted',
-      departing_owner_role = p_departing_owner_role,
-      response_reason = p_response_reason,
-      responded_at = NOW(),
-      completed_at = NOW()
-    WHERE id = p_transfer_id;
-
-    -- Notify original owner (GLOBAL - visible across all orgs)
-    INSERT INTO notifications (
-      organization_id,
-      user_id,
-      type,
-      title,
-      message,
-      data,
-      is_global
-    ) VALUES (
-      v_transfer.organization_id,
-      v_transfer.from_user_id,
-      'ownership_transfer_accepted',
-      'Ownership Transfer Accepted',
-      v_transfer.to_user_name || ' has accepted ownership of ' || v_org_name || '.',
-      jsonb_build_object(
-        'transfer_id', p_transfer_id,
-        'organization_id', v_transfer.organization_id,
-        'organization_name', v_org_name,
-        'new_org_id', v_new_org_id
-      ),
-      true  -- Mark as global notification
-    );
-
-    RETURN jsonb_build_object(
-      'success', true,
-      'message', 'You are now the owner of ' || v_org_name,
-      'new_personal_org_id', v_new_org_id
-    );
-
-  ELSE
-    -- === REJECT TRANSFER ===
-
-    UPDATE ownership_transfer_requests
-    SET
-      status = 'rejected',
-      response_reason = p_response_reason,
-      responded_at = NOW()
-    WHERE id = p_transfer_id;
-
-    -- Notify original owner (GLOBAL - visible across all orgs)
-    INSERT INTO notifications (
-      organization_id,
-      user_id,
-      type,
-      title,
-      message,
-      data,
-      is_global
-    ) VALUES (
-      v_transfer.organization_id,
-      v_transfer.from_user_id,
-      'ownership_transfer_rejected',
-      'Ownership Transfer Declined',
-      v_transfer.to_user_name || ' has declined the ownership transfer for ' || v_org_name || '.',
-      jsonb_build_object(
-        'transfer_id', p_transfer_id,
-        'organization_id', v_transfer.organization_id,
-        'organization_name', v_org_name,
-        'reason', p_response_reason
-      ),
-      true  -- Mark as global notification
-    );
-
-    RETURN jsonb_build_object(
-      'success', true,
-      'message', 'Transfer request declined'
-    );
-  END IF;
-
-EXCEPTION WHEN OTHERS THEN
-  RETURN jsonb_build_object('success', false, 'error', SQLERRM);
-END;
-$$;
+    AS $_$SELECT rpc_private.respond_to_ownership_transfer($1, $2, $3, $4)$_$;
 
 
 ALTER FUNCTION "public"."respond_to_ownership_transfer"("p_transfer_id" "uuid", "p_accept" boolean, "p_departing_owner_role" "text", "p_response_reason" "text") OWNER TO "postgres";
@@ -20526,132 +15982,9 @@ COMMENT ON FUNCTION "public"."respond_to_ownership_transfer"("p_transfer_id" "uu
 
 
 CREATE OR REPLACE FUNCTION "public"."respond_to_workspace_personal_org_merge"("p_request_id" "uuid", "p_accept" boolean, "p_response_reason" "text" DEFAULT NULL::"text") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $_$
-DECLARE
-  v_request RECORD;
-  v_current_user_id uuid;
-  v_org_name text;
-  v_migration_stats jsonb;
-BEGIN
-  v_current_user_id := auth.uid();
-
-  IF v_current_user_id IS NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Not authenticated');
-  END IF;
-
-  SELECT * INTO v_request
-  FROM public.workspace_personal_org_merge_requests
-  WHERE id = p_request_id;
-
-  IF v_request IS NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Merge request not found');
-  END IF;
-
-  IF v_request.requested_for_user_id != v_current_user_id THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Only the target user can respond to this merge request');
-  END IF;
-
-  IF v_request.status != 'pending' THEN
-    RETURN jsonb_build_object('success', false, 'error', 'This merge request has already been processed');
-  END IF;
-
-  IF v_request.expires_at < now() THEN
-    UPDATE public.workspace_personal_org_merge_requests
-    SET status = 'expired',
-        responded_at = now(),
-        completed_at = now()
-    WHERE id = p_request_id;
-
-    RETURN jsonb_build_object('success', false, 'error', 'This merge request has expired');
-  END IF;
-
-  SELECT COALESCE(name, 'Organization') INTO v_org_name
-  FROM public.organizations WHERE id = v_request.workspace_org_id;
-
-  IF p_accept THEN
-    -- Accept and execute per-user migration
-    EXECUTE
-      'SELECT public.migrate_personal_org_to_workspace_for_user($1, $2)'
-    INTO v_migration_stats
-    USING v_request.workspace_org_id, v_request.requested_for_user_id;
-
-    UPDATE public.workspace_personal_org_merge_requests
-    SET status = 'accepted',
-        response_reason = p_response_reason,
-        responded_at = now(),
-        completed_at = now()
-    WHERE id = p_request_id;
-
-    INSERT INTO public.notifications (
-      organization_id,
-      user_id,
-      type,
-      title,
-      message,
-      data,
-      is_global
-    ) VALUES (
-      v_request.workspace_org_id,
-      v_request.requested_by_user_id,
-      'workspace_merge_accepted',
-      'Data merge accepted',
-      v_request.requested_for_name || ' accepted the personal org merge into ' || v_org_name || '.',
-      jsonb_build_object(
-        'organization_id', v_request.workspace_org_id,
-        'merge_request_id', v_request.id,
-        'workspace_org_id', v_request.workspace_org_id,
-        'workspace_org_name', v_org_name
-      ),
-      true
-    );
-
-    RETURN jsonb_build_object(
-      'success', true,
-      'message', 'Personal organization merged into ' || v_org_name,
-      'migration_stats', v_migration_stats
-    );
-  ELSE
-    UPDATE public.workspace_personal_org_merge_requests
-    SET status = 'rejected',
-        response_reason = p_response_reason,
-        responded_at = now(),
-        completed_at = now()
-    WHERE id = p_request_id;
-
-    INSERT INTO public.notifications (
-      organization_id,
-      user_id,
-      type,
-      title,
-      message,
-      data,
-      is_global
-    ) VALUES (
-      v_request.workspace_org_id,
-      v_request.requested_by_user_id,
-      'workspace_merge_rejected',
-      'Data merge rejected',
-      v_request.requested_for_name || ' declined the personal org merge into ' || v_org_name || '.',
-      jsonb_build_object(
-        'organization_id', v_request.workspace_org_id,
-        'merge_request_id', v_request.id,
-        'workspace_org_id', v_request.workspace_org_id,
-        'workspace_org_name', v_org_name
-      ),
-      true
-    );
-
-    RETURN jsonb_build_object(
-      'success', true,
-      'message', 'Merge request rejected'
-    );
-  END IF;
-EXCEPTION WHEN OTHERS THEN
-  RETURN jsonb_build_object('success', false, 'error', SQLERRM);
-END;
-$_$;
+    AS $_$SELECT rpc_private.respond_to_workspace_personal_org_merge($1, $2, $3)$_$;
 
 
 ALTER FUNCTION "public"."respond_to_workspace_personal_org_merge"("p_request_id" "uuid", "p_accept" boolean, "p_response_reason" "text") OWNER TO "postgres";
@@ -20662,74 +15995,9 @@ COMMENT ON FUNCTION "public"."respond_to_workspace_personal_org_merge"("p_reques
 
 
 CREATE OR REPLACE FUNCTION "public"."restore_operator_checklist_template"("p_template_id" "uuid") RETURNS integer
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_org_id uuid;
-  v_has_submissions boolean;
-  v_reenabled_count integer;
-BEGIN
-  IF auth.uid() IS NULL THEN
-    RAISE EXCEPTION 'Authentication required';
-  END IF;
-
-  SELECT organization_id INTO v_org_id
-  FROM public.operator_checklist_templates
-  WHERE id = p_template_id
-  FOR UPDATE;
-
-  IF v_org_id IS NULL THEN
-    RAISE EXCEPTION 'Template not found';
-  END IF;
-
-  IF NOT public.is_org_admin(auth.uid(), v_org_id) THEN
-    RAISE EXCEPTION 'Forbidden';
-  END IF;
-
-  IF (SELECT is_active FROM public.operator_checklist_templates WHERE id = p_template_id) THEN
-    RAISE EXCEPTION 'Template is already active';
-  END IF;
-
-  SELECT EXISTS (
-    SELECT 1
-    FROM public.operator_checkin_submissions
-    WHERE template_id = p_template_id
-      AND organization_id = v_org_id
-  ) INTO v_has_submissions;
-
-  IF NOT v_has_submissions THEN
-    IF EXISTS (
-      SELECT 1
-      FROM public.operator_checkin_submissions
-      WHERE template_id = p_template_id
-        AND organization_id IS DISTINCT FROM v_org_id
-    ) THEN
-      RAISE EXCEPTION 'Cannot restore template: cross-organization submission references detected';
-    END IF;
-
-    RAISE EXCEPTION 'Cannot restore template without ledger submissions';
-  END IF;
-
-  UPDATE public.operator_checklist_templates
-  SET is_active = true,
-      updated_by = auth.uid(),
-      updated_at = now()
-  WHERE id = p_template_id
-    AND organization_id = v_org_id;
-
-  UPDATE public.equipment_operator_checkin_settings
-  SET enabled = true,
-      updated_at = now()
-  WHERE template_id = p_template_id
-    AND organization_id = v_org_id
-    AND enabled = false;
-
-  GET DIAGNOSTICS v_reenabled_count = ROW_COUNT;
-
-  RETURN v_reenabled_count;
-END;
-$$;
+    AS $_$SELECT rpc_private.restore_operator_checklist_template($1)$_$;
 
 
 ALTER FUNCTION "public"."restore_operator_checklist_template"("p_template_id" "uuid") OWNER TO "postgres";
@@ -20769,105 +16037,18 @@ ALTER FUNCTION "public"."retire_quickbooks_pair"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."revert_pm_completion"("p_pm_id" "uuid", "p_reason" "text" DEFAULT 'Reverted by admin'::"text") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  current_status text;
-  org_id uuid;
-  result jsonb;
-BEGIN
-  -- Get current status and org
-  SELECT status, organization_id INTO current_status, org_id
-  FROM preventative_maintenance
-  WHERE id = p_pm_id;
-  
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('success', false, 'error', 'PM record not found');
-  END IF;
-  
-  -- Check if user is admin
-  IF NOT is_org_operational_admin(auth.uid(), org_id) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
-  END IF;
-  
-  -- Only allow reverting from completed
-  IF current_status != 'completed' THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Can only revert completed PM records');
-  END IF;
-  
-  -- Insert history record
-  INSERT INTO pm_status_history (
-    pm_id, old_status, new_status, changed_by, reason, metadata
-  ) VALUES (
-    p_pm_id, current_status, 'pending', auth.uid(), p_reason,
-    jsonb_build_object('reverted_from', current_status, 'reverted_at', now())
-  );
-  
-  -- Update PM status
-  UPDATE preventative_maintenance 
-  SET 
-    status = 'pending',
-    completed_at = NULL,
-    completed_by = NULL,
-    updated_at = now()
-  WHERE id = p_pm_id;
-  
-  RETURN jsonb_build_object('success', true, 'old_status', current_status, 'new_status', 'pending');
-END;
-$$;
+    AS $_$SELECT rpc_private.revert_pm_completion($1, $2)$_$;
 
 
 ALTER FUNCTION "public"."revert_pm_completion"("p_pm_id" "uuid", "p_reason" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."revert_work_order_status"("p_work_order_id" "uuid", "p_reason" "text" DEFAULT 'Reverted by admin'::"text") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  current_status work_order_status;
-  org_id uuid;
-  result jsonb;
-BEGIN
-  -- Get current status and org
-  SELECT status, organization_id INTO current_status, org_id
-  FROM work_orders
-  WHERE id = p_work_order_id;
-  
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Work order not found');
-  END IF;
-  
-  -- Check if user is admin
-  IF NOT is_org_operational_admin(auth.uid(), org_id) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
-  END IF;
-  
-  -- Only allow reverting from completed or cancelled
-  IF current_status NOT IN ('completed', 'cancelled') THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Can only revert completed or cancelled work orders');
-  END IF;
-  
-  -- Insert history record
-  INSERT INTO work_order_status_history (
-    work_order_id, old_status, new_status, changed_by, reason, metadata
-  ) VALUES (
-    p_work_order_id, current_status, 'accepted', auth.uid(), p_reason,
-    jsonb_build_object('reverted_from', current_status, 'reverted_at', now())
-  );
-  
-  -- Update work order status
-  UPDATE work_orders 
-  SET 
-    status = 'accepted',
-    completed_date = NULL,
-    updated_at = now()
-  WHERE id = p_work_order_id;
-  
-  RETURN jsonb_build_object('success', true, 'old_status', current_status, 'new_status', 'accepted');
-END;
-$$;
+    AS $_$SELECT rpc_private.revert_work_order_status($1, $2)$_$;
 
 
 ALTER FUNCTION "public"."revert_work_order_status"("p_work_order_id" "uuid", "p_reason" "text") OWNER TO "postgres";
@@ -20896,38 +16077,9 @@ ALTER FUNCTION "public"."review_estimate"("p_token" "text", "p_decision" "text",
 
 
 CREATE OR REPLACE FUNCTION "public"."revoke_provisioned_member"("p_staged_member_id" "uuid") RETURNS "void"
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_user_id uuid := auth.uid();
-  v_org_id uuid;
-BEGIN
-  IF v_user_id IS NULL THEN
-    RAISE EXCEPTION 'Not authenticated' USING ERRCODE = '42501';
-  END IF;
-
-  SELECT pm.organization_id INTO v_org_id
-  FROM public.organization_provisioned_members pm
-  WHERE pm.id = p_staged_member_id;
-
-  -- Active owners/admins only: live support (status 'support') is excluded.
-  IF v_org_id IS NULL OR NOT public.user_is_org_admin(v_org_id, v_user_id) THEN
-    RAISE EXCEPTION 'Staged member not found' USING ERRCODE = '42501';
-  END IF;
-
-  UPDATE public.organization_provisioned_members
-  SET status = 'revoked',
-      revoked_at = now(),
-      revoked_by = v_user_id
-  WHERE id = p_staged_member_id
-    AND status = 'pending';
-
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'Only pending staged members can be revoked' USING ERRCODE = '22023';
-  END IF;
-END;
-$$;
+    AS $_$SELECT rpc_private.revoke_provisioned_member($1)$_$;
 
 
 ALTER FUNCTION "public"."revoke_provisioned_member"("p_staged_member_id" "uuid") OWNER TO "postgres";
@@ -20938,40 +16090,9 @@ COMMENT ON FUNCTION "public"."revoke_provisioned_member"("p_staged_member_id" "u
 
 
 CREATE OR REPLACE FUNCTION "public"."revoke_support_access"("p_organization_id" "uuid") RETURNS boolean
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_user_id uuid := auth.uid();
-  v_revoked integer;
-BEGIN
-  IF v_user_id IS NULL OR NOT EXISTS (
-    SELECT 1 FROM public.organization_members om
-    WHERE om.organization_id = p_organization_id
-      AND om.user_id = v_user_id
-      AND om.role = 'owner'
-      AND om.status = 'active'
-  ) THEN
-    RAISE EXCEPTION 'Only the organization owner can revoke support access' USING ERRCODE = '42501';
-  END IF;
-
-  PERFORM 1 FROM public.organizations WHERE id=p_organization_id FOR UPDATE;
-  UPDATE public.organization_support_grants
-  SET revoked_at = now(),
-      revoked_by = v_user_id
-  WHERE organization_id = p_organization_id
-    AND revoked_at IS NULL
-    AND granted_at=(current_setting('request.headers',true)::jsonb->>'x-expected-version')::timestamptz;
-  GET DIAGNOSTICS v_revoked = ROW_COUNT;
-
-  IF v_revoked=0 THEN RETURN false; END IF;
-  DELETE FROM public.organization_members
-  WHERE organization_id = p_organization_id
-    AND status = 'support';
-
-  RETURN v_revoked > 0;
-END;
-$$;
+    AS $_$SELECT rpc_private.revoke_support_access($1)$_$;
 
 
 ALTER FUNCTION "public"."revoke_support_access"("p_organization_id" "uuid") OWNER TO "postgres";
@@ -20982,104 +16103,18 @@ COMMENT ON FUNCTION "public"."revoke_support_access"("p_organization_id" "uuid")
 
 
 CREATE OR REPLACE FUNCTION "public"."rotate_operator_checkin_token"("p_settings_id" "uuid") RETURNS TABLE("raw_token" "text", "token_hash" "text")
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public', 'extensions', 'pg_temp'
-    AS $$
-DECLARE
-  v_org_id uuid;
-  v_new_token text;
-  v_new_hash text;
-BEGIN
-  IF auth.uid() IS NULL THEN
-    RAISE EXCEPTION 'Authentication required';
-  END IF;
-
-  SELECT organization_id INTO v_org_id
-  FROM public.equipment_operator_checkin_settings
-  WHERE id = p_settings_id;
-
-  IF v_org_id IS NULL THEN
-    RAISE EXCEPTION 'Settings not found';
-  END IF;
-
-  IF NOT public.is_org_admin(auth.uid(), v_org_id) THEN
-    RAISE EXCEPTION 'Forbidden';
-  END IF;
-
-  v_new_token := encode(gen_random_bytes(32), 'hex');
-  v_new_hash := encode(digest(v_new_token, 'sha256'), 'hex');
-
-  UPDATE public.equipment_operator_checkin_settings
-  SET public_token_hash = v_new_hash,
-      token_rotated_at = now(),
-      token_rotated_by = auth.uid(),
-      updated_at = now()
-  WHERE id = p_settings_id;
-
-  INSERT INTO public.operator_checkin_token_secrets (settings_id, organization_id, raw_token)
-  VALUES (p_settings_id, v_org_id, v_new_token)
-  ON CONFLICT (settings_id) DO UPDATE
-    SET raw_token = EXCLUDED.raw_token,
-        organization_id = EXCLUDED.organization_id,
-        updated_at = now();
-
-  raw_token := v_new_token;
-  token_hash := v_new_hash;
-  RETURN NEXT;
-END;
-$$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT * FROM rpc_private.rotate_operator_checkin_token($1)$_$;
 
 
 ALTER FUNCTION "public"."rotate_operator_checkin_token"("p_settings_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."rotate_quick_form_token"("p_quick_form_id" "uuid") RETURNS TABLE("raw_token" "text", "token_hash" "text")
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public', 'extensions', 'pg_temp'
-    AS $$
-DECLARE
-  v_org_id uuid;
-  v_new_token text;
-  v_new_hash text;
-BEGIN
-  IF auth.uid() IS NULL THEN
-    RAISE EXCEPTION 'Authentication required';
-  END IF;
-
-  SELECT organization_id INTO v_org_id
-  FROM public.quick_forms
-  WHERE id = p_quick_form_id;
-
-  IF v_org_id IS NULL THEN
-    RAISE EXCEPTION 'Quick form not found';
-  END IF;
-
-  IF NOT public.is_org_admin(auth.uid(), v_org_id) THEN
-    RAISE EXCEPTION 'Forbidden';
-  END IF;
-
-  v_new_token := encode(gen_random_bytes(32), 'hex');
-  v_new_hash := encode(digest(v_new_token, 'sha256'), 'hex');
-
-  UPDATE public.quick_forms
-  SET public_token_hash = v_new_hash,
-      token_rotated_at = now(),
-      token_rotated_by = auth.uid(),
-      updated_at = now()
-  WHERE id = p_quick_form_id;
-
-  INSERT INTO public.quick_form_token_secrets (quick_form_id, organization_id, raw_token)
-  VALUES (p_quick_form_id, v_org_id, v_new_token)
-  ON CONFLICT (quick_form_id) DO UPDATE
-    SET raw_token = EXCLUDED.raw_token,
-        organization_id = EXCLUDED.organization_id,
-        updated_at = now();
-
-  raw_token := v_new_token;
-  token_hash := v_new_hash;
-  RETURN NEXT;
-END;
-$$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT * FROM rpc_private.rotate_quick_form_token($1)$_$;
 
 
 ALTER FUNCTION "public"."rotate_quick_form_token"("p_quick_form_id" "uuid") OWNER TO "postgres";
@@ -21169,131 +16204,9 @@ ALTER FUNCTION "public"."search_shop"("p_org" "uuid", "p_query" "text") OWNER TO
 
 
 CREATE OR REPLACE FUNCTION "public"."select_google_workspace_members"("p_organization_id" "uuid", "p_emails" "text"[], "p_admin_emails" "text"[] DEFAULT '{}'::"text"[]) RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_user_id uuid;
-  v_member_count int := 0;
-  v_admin_applied int := 0;
-  v_admin_pending int := 0;
-  v_invalid_emails text[];
-BEGIN
-  v_user_id := auth.uid();
-  IF v_user_id IS NULL THEN
-    RAISE EXCEPTION 'User must be authenticated';
-  END IF;
-
-  IF NOT EXISTS (
-    SELECT 1 FROM public.organization_members om
-    WHERE om.organization_id = p_organization_id
-      AND om.user_id = v_user_id
-      AND om.status = 'active'
-      AND om.role IN ('owner', 'admin')
-  ) THEN
-    RAISE EXCEPTION 'Only organization administrators can add members';
-  END IF;
-
-  SELECT array_agg(normalized_email ORDER BY normalized_email)
-  INTO v_invalid_emails
-  FROM (
-    SELECT public.normalize_email(e) AS normalized_email
-    FROM unnest(p_emails) AS e
-  ) requested
-  WHERE NOT EXISTS (
-    SELECT 1
-    FROM public.google_workspace_directory_users gdu
-    WHERE gdu.organization_id = p_organization_id
-      AND public.normalize_email(gdu.primary_email) = requested.normalized_email
-      AND gdu.suspended = false
-  );
-
-  IF v_invalid_emails IS NOT NULL AND array_length(v_invalid_emails, 1) > 0 THEN
-    RAISE EXCEPTION
-      'One or more emails are not active Google Workspace directory users for this organization: %',
-      array_to_string(v_invalid_emails, ', ');
-  END IF;
-
-  INSERT INTO public.organization_member_claims (
-    organization_id, email, source, status, created_by
-  )
-  SELECT
-    p_organization_id,
-    public.normalize_email(e),
-    'google_workspace',
-    'selected',
-    v_user_id
-  FROM unnest(p_emails) AS e
-  ON CONFLICT (organization_id, public.normalize_email(email))
-    WHERE status IN ('selected', 'claimed')
-    DO UPDATE
-      SET status = 'selected',
-          created_by = EXCLUDED.created_by,
-          created_at = now();
-
-  INSERT INTO public.organization_members (organization_id, user_id, role, status, access_source)
-  SELECT p_organization_id, u.id, 'member', 'active', 'google_workspace'
-  FROM auth.users u
-  WHERE public.normalize_email(u.email) = ANY (
-    SELECT public.normalize_email(e) FROM unnest(p_emails) AS e
-  )
-  ON CONFLICT (organization_id, user_id) DO UPDATE
-    SET status = 'active',
-        access_source = 'google_workspace'
-    WHERE public.organization_members.access_source IS NULL
-       OR public.organization_members.access_source = 'google_workspace';
-
-  GET DIAGNOSTICS v_member_count = ROW_COUNT;
-
-  INSERT INTO public.organization_role_grants_pending (
-    organization_id, email, desired_role, status, created_by
-  )
-  SELECT
-    p_organization_id,
-    public.normalize_email(e),
-    'admin',
-    'pending',
-    v_user_id
-  FROM unnest(p_admin_emails) AS e
-  ON CONFLICT (organization_id, public.normalize_email(email))
-    WHERE status = 'pending'
-    DO NOTHING;
-
-  UPDATE public.organization_members om
-  SET role = 'admin'
-  FROM auth.users u
-  WHERE om.organization_id = p_organization_id
-    AND om.user_id = u.id
-    AND public.normalize_email(u.email) = ANY (
-      SELECT public.normalize_email(e) FROM unnest(p_admin_emails) AS e
-    )
-    AND om.role = 'member'
-    AND public.is_user_google_oauth_verified(u.id);
-
-  GET DIAGNOSTICS v_admin_applied = ROW_COUNT;
-
-  UPDATE public.organization_role_grants_pending pg
-  SET status = 'applied',
-      applied_user_id = u.id,
-      applied_at = now()
-  FROM auth.users u
-  WHERE pg.organization_id = p_organization_id
-    AND pg.status = 'pending'
-    AND public.normalize_email(pg.email) = public.normalize_email(u.email)
-    AND public.is_user_google_oauth_verified(u.id);
-
-  SELECT COUNT(*) INTO v_admin_pending
-  FROM public.organization_role_grants_pending pg
-  WHERE pg.organization_id = p_organization_id
-    AND pg.status = 'pending';
-
-  RETURN jsonb_build_object(
-    'members_added', v_member_count,
-    'admin_applied', v_admin_applied,
-    'admin_pending', v_admin_pending
-  );
-END;
-$$;
+    AS $_$SELECT rpc_private.select_google_workspace_members($1, $2, $3)$_$;
 
 
 ALTER FUNCTION "public"."select_google_workspace_members"("p_organization_id" "uuid", "p_emails" "text"[], "p_admin_emails" "text"[]) OWNER TO "postgres";
@@ -21377,6 +16290,17 @@ $$;
 ALTER FUNCTION "public"."set_rls_context"("context_name" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."set_work_order_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_follow_up_key" "text", "p_next_check_at" timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS boolean
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  select repair_desk.set_work_order_follow_up(p_organization_id,p_work_order_id,p_follow_up_key,p_next_check_at)
+$$;
+
+
+ALTER FUNCTION "public"."set_work_order_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_follow_up_key" "text", "p_next_check_at" timestamp with time zone) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."should_notify_user_for_work_order"("user_uuid" "uuid", "work_order_team_id" "uuid", "work_order_status" "text", "organization_uuid" "uuid") RETURNS boolean
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -21386,20 +16310,20 @@ DECLARE
   status_enabled boolean := false;
 BEGIN
   -- Check if user has notification settings for this team
-  SELECT 
+  SELECT
     ns.enabled,
     (ns.statuses @> to_jsonb(ARRAY[work_order_status]))
   INTO notification_enabled, status_enabled
   FROM public.notification_settings ns
-  WHERE ns.user_id = user_uuid 
+  WHERE ns.user_id = user_uuid
     AND ns.team_id = work_order_team_id
     AND ns.organization_id = organization_uuid;
-  
+
   -- If no settings found, default to false (opt-in)
   IF notification_enabled IS NULL THEN
     RETURN false;
   END IF;
-  
+
   -- Return true only if notifications are enabled AND the specific status is enabled
   RETURN notification_enabled AND status_enabled;
 END;
@@ -21823,18 +16747,9 @@ ALTER FUNCTION "public"."submit_quick_form_public"("p_token_hash" "text", "p_fie
 
 
 CREATE OR REPLACE FUNCTION "public"."support_grant_is_live"("p_grant_id" "uuid") RETURNS boolean
-    LANGUAGE "sql" STABLE SECURITY DEFINER
+    LANGUAGE "sql" STABLE
     SET "search_path" TO 'public', 'pg_temp'
-    SET "row_security" TO 'off'
-    AS $$
-  SELECT EXISTS (
-    SELECT 1
-    FROM public.organization_support_grants g
-    WHERE g.id = p_grant_id
-      AND g.revoked_at IS NULL
-      AND g.expires_at > now()
-  );
-$$;
+    AS $_$SELECT rpc_private.support_grant_is_live($1)$_$;
 
 
 ALTER FUNCTION "public"."support_grant_is_live"("p_grant_id" "uuid") OWNER TO "postgres";
@@ -22015,18 +16930,18 @@ BEGIN
     -- When a new primary equipment is set or updated
     IF NEW.is_primary THEN
         -- First, unset any other primary equipment for this work order
-        UPDATE public.work_order_equipment 
-        SET is_primary = false 
-        WHERE work_order_id = NEW.work_order_id 
-          AND id != NEW.id 
+        UPDATE public.work_order_equipment
+        SET is_primary = false
+        WHERE work_order_id = NEW.work_order_id
+          AND id != NEW.id
           AND is_primary = true;
-        
+
         -- Update the work_orders table with the new primary equipment
-        UPDATE public.work_orders 
-        SET equipment_id = NEW.equipment_id 
+        UPDATE public.work_orders
+        SET equipment_id = NEW.equipment_id
         WHERE id = NEW.work_order_id;
     END IF;
-    
+
     RETURN NEW;
 END;
 $$;
@@ -22134,7 +17049,7 @@ BEGIN
   IF auth.role() != 'service_role' THEN
     RETURN jsonb_build_object('success', false, 'error', 'Unauthorized');
   END IF;
-  
+
   RETURN process_all_pending_departures();
 END;
 $$;
@@ -22162,98 +17077,9 @@ ALTER FUNCTION "public"."update_customers_updated_at"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."update_equipment_note"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_note_id" "uuid", "p_content" "text" DEFAULT NULL::"text", "p_is_private" boolean DEFAULT NULL::boolean) RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-DECLARE
-  v_user_id uuid := auth.uid();
-  v_note public.equipment_notes%ROWTYPE;
-  v_changes jsonb := '{}'::jsonb;
-BEGIN
-  IF v_user_id IS NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Authentication required');
-  END IF;
-
-  IF NOT EXISTS (
-    SELECT 1
-    FROM public.organization_members om
-    WHERE om.organization_id = p_organization_id
-      AND om.user_id = v_user_id
-      AND om.status = 'active'
-  ) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
-  END IF;
-
-  IF NOT public.can_edit_equipment_note(v_user_id, p_organization_id, p_equipment_id, p_note_id) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
-  END IF;
-
-  SELECT en.* INTO v_note
-  FROM public.equipment_notes en
-  JOIN public.equipment e ON e.id = en.equipment_id
-  WHERE en.id = p_note_id
-    AND en.equipment_id = p_equipment_id
-    AND e.organization_id = p_organization_id
-  FOR UPDATE OF en;
-
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Note not found');
-  END IF;
-
-  IF p_content IS NOT NULL AND p_content IS DISTINCT FROM v_note.content THEN
-    v_changes := v_changes || jsonb_build_object(
-      'content', jsonb_build_object('old', v_note.content, 'new', p_content)
-    );
-  END IF;
-
-  IF p_is_private IS NOT NULL AND p_is_private IS DISTINCT FROM v_note.is_private THEN
-    IF NOT (
-      public.is_org_operational_admin(v_user_id, p_organization_id)
-      OR public.is_equipment_team_manager(v_user_id, p_equipment_id)
-      OR (
-        v_note.author_id = v_user_id
-        AND NOT public.is_team_viewer_or_requestor(
-          v_user_id,
-          (SELECT e.team_id FROM public.equipment e WHERE e.id = p_equipment_id)
-        )
-      )
-    ) THEN
-      RETURN jsonb_build_object('success', false, 'error', 'Permission denied for visibility change');
-    END IF;
-
-    v_changes := v_changes || jsonb_build_object(
-      'is_private', jsonb_build_object('old', v_note.is_private, 'new', p_is_private)
-    );
-  END IF;
-
-  IF v_changes = '{}'::jsonb THEN
-    RETURN jsonb_build_object('success', true, 'note_id', p_note_id, 'unchanged', true);
-  END IF;
-
-  UPDATE public.equipment_notes
-  SET
-    content = COALESCE(p_content, content),
-    is_private = COALESCE(p_is_private, is_private),
-    last_modified_by = v_user_id,
-    last_modified_at = now(),
-    updated_at = now()
-  WHERE id = p_note_id;
-
-  PERFORM public.log_audit_entry(
-    p_organization_id,
-    'equipment',
-    p_equipment_id,
-    (SELECT e.name FROM public.equipment e WHERE e.id = p_equipment_id),
-    'UPDATE',
-    v_changes,
-    jsonb_build_object('note_id', p_note_id, 'source', 'equipment_note_editor')
-  );
-
-  RETURN jsonb_build_object('success', true, 'note_id', p_note_id);
-EXCEPTION WHEN OTHERS THEN
-  RETURN jsonb_build_object('success', false, 'error', 'Failed to update note: ' || SQLERRM);
-END;
-$$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT rpc_private.update_equipment_note($1, $2, $3, $4, $5)$_$;
 
 
 ALTER FUNCTION "public"."update_equipment_note"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_note_id" "uuid", "p_content" "text", "p_is_private" boolean) OWNER TO "postgres";
@@ -22264,84 +17090,9 @@ COMMENT ON FUNCTION "public"."update_equipment_note"("p_organization_id" "uuid",
 
 
 CREATE OR REPLACE FUNCTION "public"."update_equipment_working_hours"("p_equipment_id" "uuid", "p_new_hours" numeric, "p_update_source" "text" DEFAULT 'manual'::"text", "p_work_order_id" "uuid" DEFAULT NULL::"uuid", "p_notes" "text" DEFAULT NULL::"text") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-DECLARE
-  current_hours numeric;
-  user_name text;
-  org_id uuid;
-  result jsonb;
-BEGIN
-  -- Get current hours and organization
-  SELECT working_hours, organization_id INTO current_hours, org_id
-  FROM equipment
-  WHERE id = p_equipment_id FOR UPDATE;
-  
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Equipment not found');
-  END IF;
-  
-  -- Check permissions
-  IF NOT (
-    is_org_operational_admin(auth.uid(), org_id) 
-    OR (
-      is_org_member(auth.uid(), org_id) 
-      AND EXISTS (
-        SELECT 1 FROM equipment e
-        WHERE e.id = p_equipment_id
-        AND e.team_id IS NOT NULL 
-        AND e.team_id IN (
-          SELECT tm.team_id FROM team_members tm 
-          WHERE tm.user_id = auth.uid()
-        )
-      )
-    )
-  ) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
-  END IF;
-  
-  -- Get user name
-  SELECT name INTO user_name FROM profiles WHERE id = auth.uid();
-  
-  -- Update equipment working hours
-  UPDATE equipment 
-  SET 
-    working_hours = p_new_hours,
-    updated_at = now()
-  WHERE id = p_equipment_id;
-  
-  -- Create history entry
-  INSERT INTO equipment_working_hours_history (
-    equipment_id,
-    old_hours,
-    new_hours,
-    hours_added,
-    updated_by,
-    updated_by_name,
-    update_source,
-    work_order_id,
-    notes
-  ) VALUES (
-    p_equipment_id,
-    current_hours,
-    p_new_hours,
-    p_new_hours - COALESCE(current_hours, 0),
-    auth.uid(),
-    user_name,
-    p_update_source,
-    p_work_order_id,
-    p_notes
-  );
-  
-  RETURN jsonb_build_object(
-    'success', true,
-    'old_hours', current_hours,
-    'new_hours', p_new_hours,
-    'hours_added', p_new_hours - COALESCE(current_hours, 0)
-  );
-END;
-$$;
+    AS $_$SELECT rpc_private.update_equipment_working_hours($1, $2, $3, $4, $5)$_$;
 
 
 ALTER FUNCTION "public"."update_equipment_working_hours"("p_equipment_id" "uuid", "p_new_hours" numeric, "p_update_source" "text", "p_work_order_id" "uuid", "p_notes" "text") OWNER TO "postgres";
@@ -22362,97 +17113,9 @@ ALTER FUNCTION "public"."update_external_customer_contacts_updated_at"() OWNER T
 
 
 CREATE OR REPLACE FUNCTION "public"."update_historical_work_order_note_timestamp"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid", "p_created_at" timestamp with time zone) RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-DECLARE
-  v_work_order public.work_orders%ROWTYPE;
-  v_note public.work_order_notes%ROWTYPE;
-  v_old_created_at timestamptz;
-BEGIN
-  IF p_organization_id IS NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Organization is required');
-  END IF;
-
-  IF p_created_at IS NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Note timestamp is required');
-  END IF;
-
-  IF NOT public.is_org_operational_admin(auth.uid(), p_organization_id) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
-  END IF;
-
-  SELECT *
-  INTO v_work_order
-  FROM public.work_orders
-  WHERE id = p_work_order_id
-    AND organization_id = p_organization_id
-  FOR UPDATE;
-
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Work order not found');
-  END IF;
-
-  IF NOT v_work_order.is_historical THEN
-    RETURN jsonb_build_object(
-      'success',
-      false,
-      'error',
-      'Note timestamp editing is only allowed for historical work orders'
-    );
-  END IF;
-
-  SELECT *
-  INTO v_note
-  FROM public.work_order_notes
-  WHERE id = p_note_id
-    AND work_order_id = p_work_order_id
-  FOR UPDATE;
-
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Note not found');
-  END IF;
-
-  v_old_created_at := v_note.created_at;
-
-  UPDATE public.work_order_notes
-  SET
-    created_at = p_created_at,
-    updated_at = NOW()
-  WHERE id = p_note_id;
-
-  PERFORM public.log_audit_entry(
-    v_work_order.organization_id,
-    'work_order',
-    p_work_order_id,
-    v_work_order.title,
-    'UPDATE',
-    jsonb_build_object(
-      'note_timestamp', jsonb_build_object(
-        'old', v_old_created_at,
-        'new', p_created_at
-      )
-    ),
-    jsonb_build_object(
-      'note_id', p_note_id,
-      'source', 'historical_note_timestamp_editor'
-    )
-  );
-
-  RETURN jsonb_build_object(
-    'success', true,
-    'work_order_id', p_work_order_id,
-    'note_id', p_note_id,
-    'created_at', p_created_at
-  );
-
-EXCEPTION WHEN OTHERS THEN
-  RETURN jsonb_build_object(
-    'success', false,
-    'error', 'Failed to update note timestamp: ' || SQLERRM
-  );
-END;
-$$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT rpc_private.update_historical_work_order_note_timestamp($1, $2, $3, $4)$_$;
 
 
 ALTER FUNCTION "public"."update_historical_work_order_note_timestamp"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid", "p_created_at" timestamp with time zone) OWNER TO "postgres";
@@ -22463,96 +17126,18 @@ COMMENT ON FUNCTION "public"."update_historical_work_order_note_timestamp"("p_or
 
 
 CREATE OR REPLACE FUNCTION "public"."update_manual_external_customer_contact"("p_organization_id" "uuid", "p_contact_id" "uuid", "p_name" "text", "p_email" "text", "p_phone" "text", "p_role" "text", "p_notes" "text") RETURNS "public"."external_customer_contacts"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-DECLARE
-  v_row public.external_customer_contacts;
-  v_org_id uuid;
-  v_source text;
-  v_source_external_id text;
-  v_source_field text;
-  v_customer_id uuid;
-BEGIN
-  IF (SELECT auth.uid()) IS NULL THEN
-    RAISE EXCEPTION 'Not authenticated';
-  END IF;
-
-  SELECT
-    ecc.customer_id,
-    ecc.source,
-    ecc.source_external_id,
-    ecc.source_field,
-    c.organization_id
-  INTO
-    v_customer_id,
-    v_source,
-    v_source_external_id,
-    v_source_field,
-    v_org_id
-  FROM public.external_customer_contacts ecc
-  JOIN public.customers c ON c.id = ecc.customer_id
-  WHERE ecc.id = p_contact_id;
-
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'Contact not found';
-  END IF;
-
-  IF v_org_id IS DISTINCT FROM p_organization_id THEN
-    RAISE EXCEPTION 'Customer not found';
-  END IF;
-
-  IF public.is_org_operational_admin((SELECT auth.uid()), v_org_id) THEN
-    NULL;
-  ELSIF v_source = 'manual'
-    AND v_source_external_id IS NULL
-    AND v_source_field IS NULL
-    AND public.can_manage_manual_external_customer_contact(p_organization_id, v_customer_id) THEN
-    NULL;
-  ELSE
-    RAISE EXCEPTION 'Permission denied';
-  END IF;
-
-  UPDATE public.external_customer_contacts
-  SET
-    name = p_name,
-    email = p_email,
-    phone = p_phone,
-    role = p_role,
-    notes = p_notes
-  WHERE id = p_contact_id
-  RETURNING * INTO v_row;
-
-  RETURN v_row;
-END;
-$$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT rpc_private.update_manual_external_customer_contact($1, $2, $3, $4, $5, $6, $7)$_$;
 
 
 ALTER FUNCTION "public"."update_manual_external_customer_contact"("p_organization_id" "uuid", "p_contact_id" "uuid", "p_name" "text", "p_email" "text", "p_phone" "text", "p_role" "text", "p_notes" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."update_member_quickbooks_permission"("p_organization_id" "uuid", "p_target_user_id" "uuid", "p_can_manage_quickbooks" boolean) RETURNS TABLE("success" boolean, "message" "text")
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-declare target_role text;
-begin
-  if auth.uid() is null then raise exception 'User must be authenticated'; end if;
-  perform from public.organization_members
-    where user_id=auth.uid() and organization_id=p_organization_id and status='active' and role='owner'
-    for share;
-  if not found then raise exception 'Only organization owners can change QuickBooks permissions'; end if;
-  select role into target_role from public.organization_members
-    where user_id=p_target_user_id and organization_id=p_organization_id and status='active'
-    for update;
-  if target_role is null then raise exception 'Target user is not a member of this organization'; end if;
-  if target_role='owner' then raise exception 'Cannot change QuickBooks permission for organization owner'; end if;
-  if target_role<>'admin' then raise exception 'QuickBooks management can only be granted to admins'; end if;
-  update public.organization_members set can_manage_quickbooks=p_can_manage_quickbooks
-    where user_id=p_target_user_id and organization_id=p_organization_id;
-  return query select true, case when p_can_manage_quickbooks
-    then 'QuickBooks management permission granted' else 'QuickBooks management permission revoked' end;
-end $$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT * FROM rpc_private.update_member_quickbooks_permission($1, $2, $3)$_$;
 
 
 ALTER FUNCTION "public"."update_member_quickbooks_permission"("p_organization_id" "uuid", "p_target_user_id" "uuid", "p_can_manage_quickbooks" boolean) OWNER TO "postgres";
@@ -22585,8 +17170,8 @@ CREATE OR REPLACE FUNCTION "public"."update_organization_billing_metrics"("org_i
     SET "search_path" TO 'public', 'pg_temp'
     AS $$
 BEGIN
-  UPDATE public.organizations 
-  SET 
+  UPDATE public.organizations
+  SET
     billable_members = public.calculate_billable_members(org_id),
     last_billing_calculation = now()
   WHERE id = org_id;
@@ -22603,33 +17188,33 @@ CREATE OR REPLACE FUNCTION "public"."update_organization_member_count"() RETURNS
     AS $$
 BEGIN
   IF TG_OP = 'INSERT' THEN
-    UPDATE organizations 
+    UPDATE organizations
     SET member_count = (
-      SELECT COUNT(*) FROM organization_members 
+      SELECT COUNT(*) FROM organization_members
       WHERE organization_id = NEW.organization_id AND status = 'active'
     )
     WHERE id = NEW.organization_id;
     RETURN NEW;
   ELSIF TG_OP = 'DELETE' THEN
-    UPDATE organizations 
+    UPDATE organizations
     SET member_count = (
-      SELECT COUNT(*) FROM organization_members 
+      SELECT COUNT(*) FROM organization_members
       WHERE organization_id = OLD.organization_id AND status = 'active'
     )
     WHERE id = OLD.organization_id;
     RETURN OLD;
   ELSIF TG_OP = 'UPDATE' THEN
     -- Update both old and new organizations if organization_id changed
-    UPDATE organizations 
+    UPDATE organizations
     SET member_count = (
-      SELECT COUNT(*) FROM organization_members 
+      SELECT COUNT(*) FROM organization_members
       WHERE organization_id = OLD.organization_id AND status = 'active'
     )
     WHERE id = OLD.organization_id;
-    
-    UPDATE organizations 
+
+    UPDATE organizations
     SET member_count = (
-      SELECT COUNT(*) FROM organization_members 
+      SELECT COUNT(*) FROM organization_members
       WHERE organization_id = NEW.organization_id AND status = 'active'
     )
     WHERE id = NEW.organization_id;
@@ -22657,7 +17242,7 @@ BEGIN
     FROM equipment_notes en
     JOIN equipment e ON en.equipment_id = e.id
     WHERE en.id = (
-      CASE 
+      CASE
         WHEN TG_OP = 'DELETE' THEN OLD.equipment_note_id
         ELSE NEW.equipment_note_id
       END
@@ -22666,7 +17251,7 @@ BEGIN
     SELECT organization_id INTO org_id
     FROM work_orders
     WHERE id = (
-      CASE 
+      CASE
         WHEN TG_OP = 'DELETE' THEN OLD.work_order_id
         ELSE NEW.work_order_id
       END
@@ -22679,19 +17264,19 @@ BEGIN
       org_id := NEW.organization_id;
     END IF;
   END IF;
-  
+
   IF org_id IS NULL THEN
     RETURN NULL;
   END IF;
-  
+
   -- Recalculate storage
   new_storage_mb := get_organization_storage_mb(org_id);
-  
+
   -- Update organizations table
   UPDATE organizations
   SET storage_used_mb = new_storage_mb
   WHERE id = org_id;
-  
+
   RETURN COALESCE(NEW, OLD);
 END;
 $$;
@@ -22811,101 +17396,9 @@ ALTER FUNCTION "public"."update_work_order_costs_updated_at"() OWNER TO "postgre
 
 
 CREATE OR REPLACE FUNCTION "public"."update_work_order_note"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid", "p_content" "text" DEFAULT NULL::"text", "p_is_private" boolean DEFAULT NULL::boolean) RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-DECLARE
-  v_user_id uuid := auth.uid();
-  v_note public.work_order_notes%ROWTYPE;
-  v_changes jsonb := '{}'::jsonb;
-  v_team_id uuid;
-BEGIN
-  IF v_user_id IS NULL THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Authentication required');
-  END IF;
-
-  IF NOT EXISTS (
-    SELECT 1
-    FROM public.organization_members om
-    WHERE om.organization_id = p_organization_id
-      AND om.user_id = v_user_id
-      AND om.status = 'active'
-  ) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
-  END IF;
-
-  IF NOT public.can_edit_work_order_note(v_user_id, p_organization_id, p_work_order_id, p_note_id) THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
-  END IF;
-
-  SELECT won.* INTO v_note
-  FROM public.work_order_notes won
-  JOIN public.work_orders wo ON wo.id = won.work_order_id
-  WHERE won.id = p_note_id
-    AND won.work_order_id = p_work_order_id
-    AND wo.organization_id = p_organization_id
-  FOR UPDATE OF won;
-
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('success', false, 'error', 'Note not found');
-  END IF;
-
-  IF p_content IS NOT NULL AND p_content IS DISTINCT FROM v_note.content THEN
-    v_changes := v_changes || jsonb_build_object(
-      'content', jsonb_build_object('old', v_note.content, 'new', p_content)
-    );
-  END IF;
-
-  IF p_is_private IS NOT NULL AND p_is_private IS DISTINCT FROM v_note.is_private THEN
-    SELECT e.team_id INTO v_team_id
-    FROM public.work_orders wo
-    LEFT JOIN public.equipment e ON e.id = wo.equipment_id
-    WHERE wo.id = p_work_order_id;
-
-    IF NOT (
-      public.is_org_operational_admin(v_user_id, p_organization_id)
-      OR public.is_work_order_team_manager(v_user_id, p_work_order_id)
-      OR (
-        v_note.author_id = v_user_id
-        AND (v_team_id IS NULL OR NOT public.is_team_viewer_or_requestor(v_user_id, v_team_id))
-      )
-    ) THEN
-      RETURN jsonb_build_object('success', false, 'error', 'Permission denied for visibility change');
-    END IF;
-
-    v_changes := v_changes || jsonb_build_object(
-      'is_private', jsonb_build_object('old', v_note.is_private, 'new', p_is_private)
-    );
-  END IF;
-
-  IF v_changes = '{}'::jsonb THEN
-    RETURN jsonb_build_object('success', true, 'note_id', p_note_id, 'unchanged', true);
-  END IF;
-
-  UPDATE public.work_order_notes
-  SET
-    content = COALESCE(p_content, content),
-    is_private = COALESCE(p_is_private, is_private),
-    last_modified_by = v_user_id,
-    last_modified_at = now(),
-    updated_at = now()
-  WHERE id = p_note_id;
-
-  PERFORM public.log_audit_entry(
-    p_organization_id,
-    'work_order',
-    p_work_order_id,
-    (SELECT wo.title FROM public.work_orders wo WHERE wo.id = p_work_order_id),
-    'UPDATE',
-    v_changes,
-    jsonb_build_object('note_id', p_note_id, 'source', 'work_order_note_editor')
-  );
-
-  RETURN jsonb_build_object('success', true, 'note_id', p_note_id);
-EXCEPTION WHEN OTHERS THEN
-  RETURN jsonb_build_object('success', false, 'error', 'Failed to update note: ' || SQLERRM);
-END;
-$$;
+    LANGUAGE "sql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$SELECT rpc_private.update_work_order_note($1, $2, $3, $4, $5)$_$;
 
 
 ALTER FUNCTION "public"."update_work_order_note"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid", "p_content" "text", "p_is_private" boolean) OWNER TO "postgres";
@@ -22934,40 +17427,18 @@ COMMENT ON FUNCTION "public"."user_has_access"("user_uuid" "uuid") IS 'Check if 
 
 
 CREATE OR REPLACE FUNCTION "public"."user_is_org_admin"("org_id" "uuid", "check_user_id" "uuid" DEFAULT "auth"."uid"()) RETURNS boolean
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-BEGIN
-  -- This function runs with definer rights, bypassing RLS
-  RETURN EXISTS (
-    SELECT 1 
-    FROM organization_members 
-    WHERE organization_id = org_id 
-      AND user_id = check_user_id
-      AND role IN ('owner', 'admin')
-      AND status = 'active'
-  );
-END;
-$$;
+    AS $_$SELECT rpc_private.user_is_org_admin($1, $2)$_$;
 
 
 ALTER FUNCTION "public"."user_is_org_admin"("org_id" "uuid", "check_user_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."user_is_org_member"("org_id" "uuid", "check_user_id" "uuid" DEFAULT "auth"."uid"()) RETURNS boolean
-    LANGUAGE "plpgsql" SECURITY DEFINER
+    LANGUAGE "sql"
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-BEGIN
-  RETURN EXISTS (
-    SELECT 1
-    FROM organization_members
-    WHERE organization_id = org_id
-      AND user_id = check_user_id
-      AND (status = 'active' OR (status = 'support' AND public.support_grant_is_live(support_grant_id)))
-  );
-END;
-$$;
+    AS $_$SELECT rpc_private.user_is_org_member($1, $2)$_$;
 
 
 ALTER FUNCTION "public"."user_is_org_member"("org_id" "uuid", "check_user_id" "uuid") OWNER TO "postgres";
@@ -23028,41 +17499,41 @@ BEGIN
   INTO invitation_record
   FROM organization_invitations
   WHERE id = p_invitation_id;
-  
+
   -- Validate invitation exists
   IF NOT FOUND THEN
     RETURN jsonb_build_object(
-      'success', false, 
+      'success', false,
       'error', 'Invitation not found'
     );
   END IF;
-  
+
   -- Validate invitation status
   IF invitation_record.status != 'pending' THEN
     RETURN jsonb_build_object(
-      'success', false, 
+      'success', false,
       'error', 'Invitation is not pending'
     );
   END IF;
-  
+
   -- Validate invitation not expired
   IF invitation_record.expires_at < now() THEN
     RETURN jsonb_build_object(
-      'success', false, 
+      'success', false,
       'error', 'Invitation has expired'
     );
   END IF;
-  
+
   -- Check if email already exists in auth system
   SELECT public.check_email_exists_in_auth(invitation_record.email) INTO email_exists;
-  
+
   IF email_exists THEN
     RETURN jsonb_build_object(
-      'success', false, 
+      'success', false,
       'error', 'User already exists in the system'
     );
   END IF;
-  
+
   -- Return success with invitation details
   RETURN jsonb_build_object(
     'success', true,
@@ -23074,10 +17545,10 @@ BEGIN
       'invited_by', invitation_record.invited_by
     )
   );
-  
+
 EXCEPTION WHEN OTHERS THEN
   RETURN jsonb_build_object(
-    'success', false, 
+    'success', false,
     'error', 'Validation failed: ' || SQLERRM
   );
 END;
@@ -23213,7 +17684,7 @@ DECLARE
   v_equipment_team_id UUID;
 BEGIN
   -- Only validate when assignee_id or equipment_id changes
-  IF TG_OP = 'INSERT' OR 
+  IF TG_OP = 'INSERT' OR
      (TG_OP = 'UPDATE' AND (
        OLD.assignee_id IS DISTINCT FROM NEW.assignee_id OR
        OLD.equipment_id IS DISTINCT FROM NEW.equipment_id
@@ -23492,6 +17963,21 @@ $$;
 
 
 ALTER FUNCTION "repair_desk"."can_read_paper"("s" "repair_desk"."slips", "actor" "uuid", "rights" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "repair_desk"."capture_manual_delivery_source"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  select nullif(btrim(w.quickbooks_invoice_id),'') is null into strict new.standalone_delivery
+  from public.work_orders w where w.organization_id=new.organization_id and w.id=new.work_order_id;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "repair_desk"."capture_manual_delivery_source"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "repair_desk"."capture_paper_source"() RETURNS "trigger"
@@ -24103,8 +18589,10 @@ CREATE OR REPLACE FUNCTION "repair_desk"."notify_work_order"("job" "uuid", "acto
       case milestone
         when 'viewed' then 'viewed by the shop'
         when 'scheduled' then 'scheduled'
+        when 'in_shop' then '· In-shop work'
         when 'part_ordered' then '· Part ordered'
         when 'waiting_for_part' then '· Waiting for a part'
+        when 'parts_received' then '· Parts received'
         else case
           when 'accepted' = any(events) and 'assigned' = any(events) then 'accepted and assigned'
           when chosen.event = 'assigned' and om.user_id = w.assignee_id then 'assigned to you'
@@ -24181,6 +18669,93 @@ end $$;
 
 
 ALTER FUNCTION "repair_desk"."observe_invoice_amounts"("org" "uuid", "job" "uuid", "realm" "text", "invoice" "text", "snapshot" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "repair_desk"."office_review_context"("p_org" "uuid", "p_job" "uuid") RETURNS TABLE("title" "text", "equipment_name" "text", "has_pm" boolean, "completed_at" timestamp with time zone, "completion_estimated" boolean, "paperwork_id" "uuid", "paperwork_state" "text", "quickbooks_invoice_id" "text", "quickbooks_invoice_environment" "text", "invoice_linked" boolean, "invoice_status" "text", "invoice_sync_failed" boolean, "delivery_confirmed" boolean, "reviewed_at" timestamp with time zone, "reviewed_by_name" "text", "decision" "text", "decision_note" "text", "decision_at" timestamp with time zone, "decision_by_name" "text", "review_key" "text", "completion_key" "text", "delivery_key" "text", "work_order_id" "uuid")
+    LANGUAGE "sql" STABLE SECURITY DEFINER ROWS 100
+    SET "search_path" TO ''
+    AS $$
+  with jobs as (
+    select w.id, w.organization_id, repair_desk.service_text(w.title) as title,
+      repair_desk.service_text(e.name) as equipment_name,
+      (w.has_pm or starts_with(w.title,'[PM request] ') or exists (
+        select from public.preventative_maintenance pm
+        where pm.organization_id=w.organization_id and pm.work_order_id=w.id
+      )) as has_pm,
+      coalesce(w.completed_date,h.finished_at,w.created_date) as completed_at,
+      w.completed_date is null and h.finished_at is null as completion_estimated,
+      coalesce(h.finished_at,w.completed_date,w.created_date) as proof_since,
+      s.id as paperwork_id, s.state as paperwork_state, s.revision as paper_revision,
+      w.quickbooks_invoice_id, w.quickbooks_invoice_environment, w.quickbooks_realm_id,
+      nullif(btrim(w.quickbooks_invoice_id),'') is not null as invoice_linked,
+      w.invoice_status, w.invoice_sync_error is not null as invoice_sync_failed,
+      w.invoice_last_synced_at, w.invoice_sent_at, w.invoice_paid_at, w.updated_at,
+      -- Posted means a draft was created. Only its own matching mirror can
+      -- prove delivery. An earlier reservation has no invoice to send yet.
+      (s.id is null or (s.state='posted' and s.receipt->>'id'=w.quickbooks_invoice_id
+        and s.receipt->>'realmId'=w.quickbooks_realm_id
+        and s.receipt->>'environment'=w.quickbooks_invoice_environment)) as matching_invoice,
+      -- Include transitions out of Completed for older timelines whose
+      -- initial completion can suppress a duplicate entry on recompletion.
+      md5(jsonb_build_array(w.id,h.id,h.transitions)::text) as completion_key,
+      -- A removed, voided or replaced invoice must not inherit an earlier
+      -- decision. Deletion leaves a sync timestamp on the unlinked job.
+      md5(jsonb_build_array(w.id,s.id,s.state,w.quickbooks_realm_id,w.quickbooks_invoice_id,
+        w.quickbooks_invoice_environment,coalesce(w.invoice_status='voided',false),
+        case when w.quickbooks_invoice_id is null then extract(epoch from w.invoice_last_synced_at) end)::text) as delivery_key
+    from public.work_orders w
+    join public.equipment e on e.id=w.equipment_id and e.organization_id=w.organization_id
+    left join repair_desk.slips s on s.organization_id=w.organization_id and s.reserved_job=w.id
+    left join lateral (
+      select x.id, count(*) over () as transitions,
+        max(x.changed_at) filter (where x.new_status='completed') over () as finished_at
+      from public.work_order_status_history x
+      where x.work_order_id=w.id and x.old_status is distinct from x.new_status
+        and (x.new_status='completed' or x.old_status='completed')
+      order by x.changed_at desc,x.id desc limit 1
+    ) h on true
+    where w.organization_id=p_org and (p_job is null or w.id=p_job) and w.status='completed'
+      and (select public.is_org_admin(auth.uid(),p_org))
+      -- Historical Only defaults to excluded, but Log Completed can
+      -- opt back into billing. Finished Paperwork sets the same exclusion
+      -- flag while it manages a job, including work recorded from paper.
+      and (s.state is null or s.state not in ('internal','billed'))
+      and (not w.quickbooks_sync_excluded or s.id is not null)
+  ), evidence as (
+    select j.*, ev.id as revision, ev.reviewed_at, ev.reviewed_by_name, ev.note, ev.actor_name, ev.acted_at,
+      case when ev.delivery_key=j.delivery_key and ev.action in ('no_invoice','sent_elsewhere')
+        then ev.action end as decision,
+      (j.invoice_linked and nullif(btrim(j.quickbooks_realm_id),'') is not null
+        and j.matching_invoice and not j.invoice_sync_failed
+        and j.invoice_last_synced_at between j.proof_since and statement_timestamp()
+        and (j.invoice_sent_at is null or j.invoice_sent_at between j.proof_since and j.invoice_last_synced_at)
+        and (j.invoice_paid_at is null or j.invoice_paid_at >= j.proof_since)
+        and (j.invoice_status in ('sent','viewed','paid') or
+          (j.invoice_status in ('partially_paid','overdue') and j.invoice_sent_at is not null))
+      ) is true as delivery_confirmed
+    from jobs j
+    left join lateral (
+      select r.id,r.action,r.delivery_key,r.note,r.actor_name,r.acted_at,r.reviewed_at,r.reviewed_by_name
+      from repair_desk.office_review_events r
+      where r.organization_id=j.organization_id and r.work_order_id=j.id and r.completion_key=j.completion_key
+      order by r.id desc limit 1
+    ) ev on true
+  )
+  select a.title,a.equipment_name,a.has_pm,a.completed_at,a.completion_estimated,
+    a.paperwork_id,a.paperwork_state,a.quickbooks_invoice_id,a.quickbooks_invoice_environment,
+    a.invoice_linked,a.invoice_status,a.invoice_sync_failed,a.delivery_confirmed,
+    a.reviewed_at,a.reviewed_by_name,a.decision,
+    case when a.decision is not null then a.note end,
+    case when a.decision is not null then a.acted_at end,
+    case when a.decision is not null then a.actor_name end,
+    md5(jsonb_build_array(a.completion_key,a.delivery_key,a.revision,a.paper_revision,a.invoice_status,
+      a.invoice_sync_failed,a.delivery_confirmed,extract(epoch from a.updated_at))::text),
+    a.completion_key,a.delivery_key,a.id
+  from evidence a
+$$;
+
+
+ALTER FUNCTION "repair_desk"."office_review_context"("p_org" "uuid", "p_job" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "repair_desk"."paper_access"("org" "uuid", "actor" "uuid", "config" "jsonb") RETURNS "jsonb"
@@ -24653,6 +19228,151 @@ $$;
 ALTER FUNCTION "repair_desk"."paper_visible_settings"("org" "uuid", "actor" "uuid", "rights" "jsonb", "config" "jsonb") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "repair_desk"."payment_follow_up_context"("p_org" "uuid", "p_job" "uuid") RETURNS TABLE("work_order_id" "uuid", "title" "text", "equipment_name" "text", "has_pm" boolean, "paperwork_id" "uuid", "quickbooks_invoice_id" "text", "quickbooks_invoice_environment" "text", "invoice_status" "text", "invoice_balance_cents" integer, "invoice_due_date" "date", "invoice_last_checked_at" timestamp with time zone, "invoice_sync_failed" boolean, "manual_delivery" boolean, "delivery_reference" "text", "delivery_at" timestamp with time zone, "delivery_estimated" boolean, "verify_first" boolean, "payment_confirmed" boolean, "can_settle" boolean, "settlement_reference" "text", "settled_at" timestamp with time zone, "settled_by_name" "text", "next_check_at" timestamp with time zone, "check_note" "text", "check_recorded_at" timestamp with time zone, "check_by_name" "text", "payment_key" "text", "delivery_key" "text", "can_retract" boolean, "retraction_reason" "text", "retracted_at" timestamp with time zone, "retracted_by_name" "text")
+    LANGUAGE "sql" STABLE SECURITY DEFINER ROWS 100
+    SET "search_path" TO ''
+    AS $$
+  with latest as (
+    -- Only an actual correction in the same office review can retract a
+    -- manual delivery. A new completion or review doesn't settle the old one.
+    select distinct on (x.work_order_id,x.completion_key,x.delivery_key)
+      x.work_order_id,x.completion_key,x.delivery_key,x.action,x.id,x.note,x.acted_at,x.standalone_delivery
+    from repair_desk.office_review_events x
+    where x.organization_id=p_org and (p_job is null or x.work_order_id=p_job)
+      and (select public.is_org_admin(auth.uid(),p_org))
+    order by x.work_order_id,x.completion_key,x.delivery_key,x.id desc
+  ), manual as (
+    select x.*,lower(regexp_replace(x.note,'[[:space:]]+',' ','g')) as reference_key
+    from latest x where x.action='sent_elsewhere'
+  ), jobs as (
+    select w.id,w.title,e.name,w.has_pm,w.created_date,w.completed_date,w.status,w.quickbooks_sync_excluded,
+      s.id as paperwork_id,w.quickbooks_invoice_id,w.quickbooks_invoice_environment,w.quickbooks_realm_id,
+      w.invoice_status,w.invoice_balance_cents,w.invoice_due_date,w.invoice_sent_at,w.invoice_paid_at,
+      w.invoice_last_synced_at,coalesce(w.invoice_last_checked_at,w.invoice_last_synced_at) as checked_at,
+      -- The mirror records the attempt and successful check a few clock
+      -- ticks apart. A later failed attempt invalidates the last good read.
+      w.invoice_sync_error is not null or coalesce(w.invoice_last_attempt_at >
+        coalesce(w.invoice_last_checked_at,w.invoice_last_synced_at) + interval '1 second',false) as invoice_sync_failed,
+      (s.id is null or (s.state='posted' and s.receipt->>'id'=w.quickbooks_invoice_id
+        and s.receipt->>'realmId'=w.quickbooks_realm_id
+        and s.receipt->>'environment'=w.quickbooks_invoice_environment)) as paper_matches,
+      md5(jsonb_build_array(w.id,s.id,s.state,w.quickbooks_realm_id,w.quickbooks_invoice_id,
+        w.quickbooks_invoice_environment,coalesce(w.invoice_status='voided',false),
+        case when w.quickbooks_invoice_id is null then extract(epoch from w.invoice_last_synced_at) end)::text) as invoice_key
+    from public.work_orders w
+    join public.equipment e on e.id=w.equipment_id and e.organization_id=w.organization_id
+    left join repair_desk.slips s on s.organization_id=w.organization_id and s.reserved_job=w.id
+    where w.organization_id=p_org and (p_job is null or w.id=p_job)
+      and (select public.is_org_admin(auth.uid(),p_org))
+      and (nullif(btrim(w.quickbooks_invoice_id),'') is not null or w.id in (select work_order_id from manual))
+  ), independent as (
+    -- Same job and reference across completions represents one delivery.
+    -- Preserve the earliest handoff and its checks, not a second obligation.
+    select distinct on (m.work_order_id,m.reference_key) m.work_order_id,m.id,m.note,m.acted_at,m.delivery_key,
+      bool_or(j.status='completed' and not j.quickbooks_sync_excluded and m.delivery_key=j.invoice_key
+        and m.completion_key=md5(jsonb_build_array(j.id,h.id,h.transitions)::text))
+        over (partition by m.work_order_id,m.reference_key) as on_current_review
+    from manual m
+    join jobs j on j.id=m.work_order_id
+    left join lateral (
+      select x.id,count(*) over () as transitions
+      from public.work_order_status_history x
+      where x.work_order_id=m.work_order_id and x.old_status is distinct from x.new_status
+        and (x.new_status='completed' or x.old_status='completed')
+      order by x.changed_at desc,x.id desc limit 1
+    ) h on true
+    where m.standalone_delivery
+    order by m.work_order_id,m.reference_key,m.id
+  ), linked_copies as (
+    select distinct on (m.work_order_id,m.delivery_key) m.work_order_id,m.delivery_key,m.id,m.note,m.acted_at
+    from manual m where not m.standalone_delivery
+    order by m.work_order_id,m.delivery_key,m.id desc
+  ), delivered as (
+    -- A hand-delivered copy of the same linked invoice counts just once.
+    select j.id,j.title,j.name,j.has_pm,j.paperwork_id,j.quickbooks_invoice_id,j.quickbooks_invoice_environment,
+      j.quickbooks_realm_id,j.invoice_status,j.invoice_balance_cents,j.invoice_due_date,j.invoice_sent_at,j.invoice_paid_at,
+      j.invoice_last_synced_at,j.checked_at,j.invoice_sync_failed,j.paper_matches,true as linked,
+      m.id is not null as manual_delivery,m.note as delivery_reference,
+      coalesce(m.acted_at,j.invoice_sent_at,case when j.invoice_status='paid' then j.invoice_paid_at end,
+        j.invoice_last_synced_at,j.completed_date,j.created_date) as delivery_at,
+      m.id is null and j.invoice_sent_at is null as delivery_estimated,
+      md5(jsonb_build_array(j.invoice_key,null)::text) as delivery_key,false as retractable,m.id as manual_id
+    from jobs j
+    left join linked_copies m on m.work_order_id=j.id and m.delivery_key=j.invoice_key
+    where nullif(btrim(j.quickbooks_invoice_id),'') is not null and j.invoice_status is distinct from 'voided'
+      and (m.id is not null or j.invoice_status in ('sent','viewed','paid')
+        or (j.invoice_status in ('partially_paid','overdue') and j.invoice_sent_at is not null))
+    union all
+    -- A later export must never attach its balance, dates or payment to an
+    -- earlier independent invoice. Each standalone reference can be settled.
+    select j.id,j.title,j.name,j.has_pm,null,null,null,null,null,null,null,null,null,null,null,false,false,false,
+      true,m.note,m.acted_at,false,md5(jsonb_build_array(m.delivery_key,m.id)::text),not m.on_current_review,m.id
+    from jobs j join independent m on m.work_order_id=j.id
+  ), evidence as (
+    select d.*,
+      (d.linked and nullif(btrim(d.quickbooks_realm_id),'') is not null and d.paper_matches
+        and not d.invoice_sync_failed and d.invoice_last_synced_at is not null
+        and d.invoice_last_synced_at<=d.checked_at and d.checked_at between d.delivery_at and statement_timestamp()
+        and (d.invoice_sent_at is null or d.invoice_sent_at<=d.checked_at)
+      ) is true as verified
+    from delivered d
+  ), status as (
+    select v.*,
+      -- Paid invoices leave the provider's polling schedule. A successful
+      -- final read stands until contradicted, but never predates delivery.
+      (v.verified and v.invoice_status='paid' and v.invoice_balance_cents=0
+        and v.invoice_last_synced_at>=v.delivery_at
+        and (v.invoice_paid_at is null or v.invoice_paid_at between v.delivery_at and v.checked_at)
+      ) is true as payment_confirmed,
+      v.verified and v.checked_at >= now()-interval '24 hours' as current_read
+    from evidence v
+  ), decisions as (
+    select s.*,ev.id as revision,ev.action,ev.note,ev.next_check_at,ev.recorded_at,ev.actor_name,
+      (not s.linked or (s.current_read and s.invoice_balance_cents=0
+        and s.invoice_status in ('sent','viewed','partially_paid','overdue','draft'))) is true as manual_allowed,
+      -- A saved verification doesn't expire with the open-invoice poll.
+      -- A changed mirror must stand on its own evidence before settling.
+      (ev.action='settle' and (not s.linked or s.payment_confirmed or
+        (s.verified and s.invoice_balance_cents=0 and s.invoice_last_synced_at<=ev.recorded_at))) is true as settled,
+      not s.payment_confirmed and (s.manual_delivery or not s.current_read
+        or coalesce(s.invoice_balance_cents,0)<=0 or s.invoice_status='paid') as verify_first
+    from status s
+    left join lateral (
+      select x.id,x.action,x.note,x.next_check_at,x.recorded_at,x.actor_name
+      from repair_desk.payment_follow_up_events x
+      where x.organization_id=p_org and x.work_order_id=s.id and x.delivery_key=s.delivery_key
+      order by x.id desc limit 1
+    ) ev on true
+  )
+  select a.id,repair_desk.service_text(a.title),repair_desk.service_text(a.name),
+    (a.has_pm or starts_with(a.title,'[PM request] ') or exists (
+      select from public.preventative_maintenance pm where pm.organization_id=p_org and pm.work_order_id=a.id
+    )),a.paperwork_id,a.quickbooks_invoice_id,a.quickbooks_invoice_environment,a.invoice_status,
+    case when a.linked then a.invoice_balance_cents end,
+    case when a.linked then a.invoice_due_date end,a.checked_at,a.invoice_sync_failed,
+    a.manual_delivery,a.delivery_reference,a.delivery_at,a.delivery_estimated,a.verify_first,a.payment_confirmed,
+    a.manual_allowed and not a.settled and a.action is distinct from 'retract_delivery',
+    case when a.settled then a.note end,
+    case when a.settled then a.recorded_at end,
+    case when a.settled then a.actor_name end,
+    case when a.action='schedule' and not a.payment_confirmed then a.next_check_at end,
+    case when a.action='schedule' and not a.payment_confirmed then a.note end,
+    case when a.action='schedule' and not a.payment_confirmed then a.recorded_at end,
+    case when a.action='schedule' and not a.payment_confirmed then a.actor_name end,
+    md5(jsonb_build_array(a.delivery_key,a.revision,a.manual_id,a.retractable,a.invoice_status,a.invoice_balance_cents,a.invoice_due_date,
+      a.invoice_sync_failed,a.payment_confirmed,a.current_read,a.manual_allowed,
+      extract(epoch from a.checked_at),extract(epoch from a.invoice_last_synced_at))::text),
+    a.delivery_key,a.retractable and not a.settled and a.action is distinct from 'retract_delivery',
+    case when a.action='retract_delivery' then a.note end,
+    case when a.action='retract_delivery' then a.recorded_at end,
+    case when a.action='retract_delivery' then a.actor_name end
+  from decisions a
+$$;
+
+
+ALTER FUNCTION "repair_desk"."payment_follow_up_context"("p_org" "uuid", "p_job" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "repair_desk"."planning_labels"("p_org" "uuid", "p_equipment" "uuid", "p_title" "text") RETURNS TABLE("title" "text", "equipment_name" "text")
     LANGUAGE "sql" STABLE SECURITY DEFINER ROWS 1
     SET "search_path" TO ''
@@ -24723,6 +19443,10 @@ declare
 begin
   if s.state is distinct from (case when stock_only then 'held' else 'draft' end)
       or not repair_desk.can_read_paper(s,actor,rights) then raise exception 'Reload the paper and check its status.'; end if;
+  if doc ? 'performerName' and (nullif(btrim(doc->>'performerName'),'') is null
+      or nullif(doc->>'performerId','') is not null) then
+    raise exception 'Enter the name from the paper or choose Unknown.';
+  end if;
   total:=repair_desk.paper_total(s,config,rights,stock_only);
   if job is not null then
     select w.equipment_id into machine from public.work_orders w
@@ -24754,8 +19478,9 @@ begin
       'completed',actor,nullif(doc->>'performerId','')::uuid,true,dated,dated,meter,true,false,false)
     returning id into job;
     insert into public.work_order_equipment(work_order_id,equipment_id,is_primary) values(job,machine,true);
-    insert into public.work_order_status_history(work_order_id,new_status,changed_by,changed_at,reason,is_historical_creation)
-    values(job,'completed',actor,dated,'Completion reported on paper '||(doc->>'reference'),true);
+    insert into public.work_order_status_history(work_order_id,new_status,changed_by,changed_at,reason,is_historical_creation,metadata)
+    values(job,'completed',actor,dated,'Completion reported on paper '||(doc->>'reference'),true,
+      case when doc ? 'performerName' then jsonb_build_object('reported_performer', btrim(doc->>'performerName')) else '{}'::jsonb end);
   elsif s.job_id is null then
     update public.work_orders set quickbooks_sync_excluded=true where id=job;
   end if;
@@ -24884,7 +19609,7 @@ begin
     raise exception 'Work order unavailable' using errcode = '42501';
   end if;
 
-  if p_milestone is null or p_milestone not in ('viewed','scheduled','part_ordered','waiting_for_part')
+  if p_milestone is null or p_milestone not in ('viewed','scheduled','in_shop','part_ordered','waiting_for_part','parts_received')
     or (p_milestone = 'scheduled') <> (p_scheduled_for is not null)
     or not isfinite(p_scheduled_for) or p_scheduled_for <= clock_timestamp() then
     raise exception 'Invalid work order update' using errcode = '22023';
@@ -24899,10 +19624,17 @@ begin
   select m.* into previous from public.work_order_milestones m
   where m.organization_id = p_organization_id and m.work_order_id = p_work_order_id
     and (m.milestone = p_milestone or
-      (m.milestone in ('part_ordered','waiting_for_part') and p_milestone in ('part_ordered','waiting_for_part')))
-  order by m.created_at desc limit 1;
+      (m.milestone in ('scheduled','in_shop') and p_milestone in ('scheduled','in_shop')) or
+      (m.milestone in ('part_ordered','waiting_for_part','parts_received') and p_milestone in ('part_ordered','waiting_for_part','parts_received')))
+  order by m.created_at desc,m.id desc limit 1;
   if previous.milestone = p_milestone and previous.scheduled_for is not distinct from p_scheduled_for then
     return false;
+  end if;
+
+  -- A second confirmation is a harmless retry above. With no earlier
+  -- parts order or wait there is nothing to receive.
+  if p_milestone='parts_received' and previous.id is null then
+    raise exception 'Record a parts order or wait before confirming receipt' using errcode='22023';
   end if;
 
   insert into public.work_order_milestones(organization_id, work_order_id, milestone, scheduled_for)
@@ -24915,6 +19647,133 @@ $$;
 
 
 ALTER FUNCTION "repair_desk"."record_work_order_milestone"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_milestone" "text", "p_scheduled_for" timestamp with time zone) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "repair_desk"."record_work_order_office_review"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_review_key" "text", "p_action" "text", "p_note" "text" DEFAULT NULL::"text") RETURNS boolean
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+declare
+  actor uuid := auth.uid();
+  who text;
+  current_review record;
+  evidence text := regexp_replace(p_note,'^[[:space:]]+|[[:space:]]+$','','g');
+  stamp timestamptz;
+begin
+  if not public.is_org_admin(actor,p_organization_id) then
+    raise exception 'Work order unavailable' using errcode='42501';
+  end if;
+  -- Match the paperwork lock order. A new paper also locks its job
+  -- before reserving it. Concurrent reviewers serialize on that same job.
+  perform from repair_desk.slips s
+    where s.organization_id=p_organization_id and s.reserved_job=p_work_order_id for share;
+  perform from public.work_orders w
+    where w.organization_id=p_organization_id and w.id=p_work_order_id for update;
+  select * into current_review from repair_desk.office_review_context(p_organization_id,p_work_order_id);
+  if not found then
+    raise exception 'Work order unavailable' using errcode='42501';
+  end if;
+  if current_review.review_key is distinct from p_review_key then
+    raise exception 'Office review changed. Refresh and try again.' using errcode='40001';
+  end if;
+  if p_action is null or p_action not in ('reviewed','no_invoice','sent_elsewhere','clear_decision','reopen_review') then
+    raise exception 'Invalid office action' using errcode='22023';
+  end if;
+  if p_action in ('no_invoice','sent_elsewhere') then
+    if evidence is null or char_length(evidence) not between 1 and 300 then
+      raise exception 'Enter a reason or reference of 1 to 300 characters' using errcode='22023';
+    end if;
+    if current_review.delivery_confirmed then
+      raise exception 'QuickBooks already confirms delivery' using errcode='22023';
+    end if;
+    if current_review.paperwork_id is not null and
+      (p_action <> 'sent_elsewhere' or current_review.paperwork_state <> 'posted'
+        or not current_review.invoice_linked or current_review.invoice_status='voided') then
+      raise exception 'Finish this job in Finished Paperwork' using errcode='22023';
+    end if;
+  elsif p_note is not null then
+    raise exception 'Unexpected office note' using errcode='22023';
+  end if;
+  if (p_action='reviewed' and current_review.reviewed_at is not null)
+    or (p_action='clear_decision' and current_review.decision is null)
+    or (p_action='reopen_review' and current_review.reviewed_at is null)
+    or (p_action=current_review.decision and evidence=current_review.decision_note) then
+    return false;
+  end if;
+  select coalesce(nullif(btrim(p.name),''),'Office reviewer') into strict who from public.profiles p where p.id=actor;
+  stamp := clock_timestamp();
+  insert into repair_desk.office_review_events(organization_id,work_order_id,completion_key,delivery_key,
+    action,note,actor_id,actor_name,acted_at,reviewed_at,reviewed_by_name)
+  values (p_organization_id,p_work_order_id,current_review.completion_key,current_review.delivery_key,
+    p_action,evidence,actor,who,stamp,
+    case when p_action <> 'reopen_review' then coalesce(current_review.reviewed_at,stamp) end,
+    case when p_action <> 'reopen_review' then coalesce(current_review.reviewed_by_name,who) end);
+  return true;
+end;
+$_$;
+
+
+ALTER FUNCTION "repair_desk"."record_work_order_office_review"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_review_key" "text", "p_action" "text", "p_note" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "repair_desk"."record_work_order_payment_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_payment_key" "text", "p_action" "text", "p_note" "text" DEFAULT NULL::"text", "p_next_check_at" timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS boolean
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+declare
+  actor uuid := auth.uid();
+  who text;
+  item record;
+  evidence text := regexp_replace(p_note,'^[[:space:]]+|[[:space:]]+$','','g');
+begin
+  if not public.is_org_admin(actor,p_organization_id) then
+    raise exception 'Payment follow-up unavailable' using errcode='42501';
+  end if;
+  -- Serialize with office decisions, paperwork and provider observations.
+  perform from repair_desk.slips s
+    where s.organization_id=p_organization_id and s.reserved_job=p_work_order_id for share;
+  perform from public.work_orders w
+    where w.organization_id=p_organization_id and w.id=p_work_order_id for update;
+  if not found then
+    raise exception 'Payment follow-up unavailable' using errcode='42501';
+  end if;
+  select * into item from repair_desk.payment_follow_up_context(p_organization_id,p_work_order_id) c
+  where c.payment_key=p_payment_key;
+  if not found then
+    raise exception 'Payment follow-up changed. Refresh and try again.' using errcode='40001';
+  end if;
+  if p_action is null or p_action not in ('schedule','clear_check','settle','undo_settlement','retract_delivery','restore_delivery')
+    or (p_action='schedule')<>(p_next_check_at is not null)
+    or not isfinite(p_next_check_at) or p_next_check_at<=clock_timestamp()
+    or (p_action in ('schedule','settle','retract_delivery'))<>(p_note is not null)
+    or char_length(evidence) not between 1 and 300 then
+    raise exception 'Check the action, reference and future date' using errcode='22023';
+  end if;
+  if p_action='retract_delivery' and not item.can_retract then
+    raise exception 'Check delivery in the current office review' using errcode='22023';
+  end if;
+  if p_action='settle' and not item.can_settle then
+    raise exception 'Check the existing invoice balance before recording settlement' using errcode='22023';
+  end if;
+  if p_action='schedule' and (item.payment_confirmed or item.settlement_reference is not null or item.retraction_reason is not null) then
+    raise exception 'This invoice is already settled' using errcode='22023';
+  end if;
+  if (p_action='clear_check' and item.next_check_at is null)
+    or (p_action='restore_delivery' and item.retraction_reason is null)
+    or (p_action='undo_settlement' and item.settlement_reference is null)
+    or (p_action='schedule' and item.next_check_at=p_next_check_at and item.check_note=evidence) then
+    return false;
+  end if;
+  select coalesce(nullif(btrim(p.name),''),'Office reviewer') into strict who from public.profiles p where p.id=actor;
+  insert into repair_desk.payment_follow_up_events(organization_id,work_order_id,delivery_key,
+    action,note,next_check_at,actor_id,actor_name)
+  values (p_organization_id,p_work_order_id,item.delivery_key,p_action,evidence,p_next_check_at,actor,who);
+  return true;
+end;
+$_$;
+
+
+ALTER FUNCTION "repair_desk"."record_work_order_payment_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_payment_key" "text", "p_action" "text", "p_note" "text", "p_next_check_at" timestamp with time zone) OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "repair_desk"."require_scope"("org" "uuid", "job" "uuid", "doc" "jsonb" DEFAULT NULL::"jsonb", "slip" "uuid" DEFAULT NULL::"uuid") RETURNS "void"
@@ -25078,13 +19937,15 @@ begin
   -- Drafts accept blank values but never an incompatible shape. A malformed
   -- draft must not prevent everyone on that team from loading their desk.
   if exists(select from unnest(array['reference','customer','equipment','serial','serviceDate','author','notes',
-      'teamId','equipmentId','workOrderId','performerId','po','related','invoiceDate','dueDate','reviewNote','newVisitReason','matchEvidence']) k
+      'teamId','equipmentId','workOrderId','performerId','performerName','po','related','invoiceDate','dueDate','reviewNote','newVisitReason','matchEvidence']) k
       where doc ? k and jsonb_typeof(doc->k)<>'string')
     or exists(select from unnest(array['approvedCents','ceilingCents']) k
       where doc ? k and (jsonb_typeof(doc->k)<>'number' or doc->>k !~ '^-?[0-9]{1,10}$'))
     or (doc ? 'ceilingIncludesTax' and jsonb_typeof(doc->'ceilingIncludesTax')<>'boolean')
     or (doc ? 'taxTreatment' and coalesce(doc->>'taxTreatment','') not in ('taxable','exempt'))
     or exists(select from unnest(array['source','holdDetails']) k where doc ? k and jsonb_typeof(doc->k)<>'object')
+    or (doc ? 'performerName' and (length(doc->>'performerName') > 100
+        or doc->>'performerName' ~ '[[:cntrl:]]' or nullif(doc->>'performerId','') is not null))
     or (doc ? 'meter' and jsonb_typeof(doc->'meter')<>'number')
     or (doc ? 'approximate' and jsonb_typeof(doc->'approximate')<>'boolean')
     or (doc ? 'newEquipment' and exists(select from unnest(array['name','serial','manufacturer','model','location']) k
@@ -25367,6 +20228,45 @@ $_$;
 ALTER FUNCTION "repair_desk"."service_text"("input" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "repair_desk"."set_work_order_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_follow_up_key" "text", "p_next_check_at" timestamp with time zone) RETURNS boolean
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  current_key text;
+  current_check timestamptz;
+begin
+  perform 1 from public.work_orders w
+  cross join lateral repair_desk.planning_labels(w.organization_id,w.equipment_id,w.title) labels
+  where w.organization_id=p_organization_id and w.id=p_work_order_id and not w.is_historical
+  for update of w;
+  if not found then
+    raise exception 'Work order unavailable' using errcode='42501';
+  end if;
+  select f.follow_up_key,f.next_check_at into current_key,current_check
+  from public.work_orders_needing_follow_up f
+  where f.organization_id=p_organization_id and f.id=p_work_order_id;
+  if not found or current_key is distinct from p_follow_up_key then
+    raise exception 'Follow-up changed. Refresh and try again.' using errcode='40001';
+  end if;
+  if p_next_check_at is not null and (not isfinite(p_next_check_at) or p_next_check_at <= clock_timestamp()) then
+    raise exception 'Choose a future check time' using errcode='22023';
+  end if;
+  if current_check is not distinct from p_next_check_at then
+    return false;
+  end if;
+  insert into repair_desk.work_order_follow_up_checks(work_order_id,organization_id,episode,next_check_at)
+  values (p_work_order_id,p_organization_id,split_part(current_key,'|',1),p_next_check_at)
+  on conflict (work_order_id, organization_id) do update set
+    episode=excluded.episode, next_check_at=excluded.next_check_at, revision=excluded.revision;
+  return true;
+end;
+$$;
+
+
+ALTER FUNCTION "repair_desk"."set_work_order_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_follow_up_key" "text", "p_next_check_at" timestamp with time zone) OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "repair_desk"."estimates" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "organization_id" "uuid" NOT NULL,
@@ -25437,6 +20337,6689 @@ end $$;
 
 
 ALTER FUNCTION "repair_desk"."track_core"("ticket" "public"."work_orders", "params" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."accept_invitation_atomic"("p_invitation_token" "uuid", "p_user_id" "uuid" DEFAULT "auth"."uid"()) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    SET "row_security" TO 'off'
+    AS $$
+DECLARE
+  invitation_record RECORD;
+  org_name TEXT;
+  result jsonb;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Not authenticated');
+  END IF;
+
+  IF p_user_id IS DISTINCT FROM auth.uid() THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Unauthorized');
+  END IF;
+
+  SELECT id, organization_id, email, role, status, expires_at, accepted_by
+  INTO invitation_record
+  FROM organization_invitations
+  WHERE invitation_token = p_invitation_token FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Invitation not found');
+  END IF;
+
+  IF invitation_record.status != 'pending' THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Invitation has already been processed');
+  END IF;
+
+  IF invitation_record.expires_at < now() THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Invitation has expired');
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM auth.users
+    WHERE id = p_user_id
+      AND lower(trim(email)) = lower(trim(invitation_record.email))
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'User email does not match invitation email');
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM organization_members
+    WHERE user_id = p_user_id
+      AND organization_id = invitation_record.organization_id
+      AND status = 'active'
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'User is already a member of this organization');
+  END IF;
+
+  UPDATE organization_invitations
+  SET
+    status = 'accepted',
+    accepted_at = now(),
+    accepted_by = p_user_id,
+    updated_at = now()
+  WHERE id = invitation_record.id;
+
+  INSERT INTO organization_members (
+    organization_id,
+    user_id,
+    role,
+    status,
+    access_source
+  ) VALUES (
+    invitation_record.organization_id,
+    p_user_id,
+    invitation_record.role,
+    'active',
+    'invitation'
+  );
+
+  SELECT name INTO org_name
+  FROM organizations
+  WHERE id = invitation_record.organization_id;
+
+  result := jsonb_build_object(
+    'success', true,
+    'organization_id', invitation_record.organization_id,
+    'organization_name', COALESCE(org_name, 'Unknown Organization'),
+    'role', invitation_record.role
+  );
+
+  RETURN result;
+
+EXCEPTION
+  WHEN unique_violation THEN
+    RETURN jsonb_build_object('success', false, 'error', 'User is already a member of this organization');
+  WHEN OTHERS THEN
+    RETURN jsonb_build_object(
+      'success', false,
+      'error', 'Failed to accept invitation. Please try again or contact support.'
+    );
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."accept_invitation_atomic"("p_invitation_token" "uuid", "p_user_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."adjust_inventory_quantity"("p_item_id" "uuid", "p_delta" integer, "p_reason" "text", "p_work_order_id" "uuid" DEFAULT NULL::"uuid") RETURNS integer
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_current_quantity INTEGER;
+  v_organization_id UUID;
+  v_work_order_org_id UUID;
+  v_user_id UUID;
+BEGIN
+  v_user_id := auth.uid();
+
+  IF p_delta IS NULL THEN
+    RAISE EXCEPTION 'Inventory adjustment delta cannot be null';
+  END IF;
+
+  IF p_delta = 0 THEN
+    RAISE EXCEPTION 'Inventory adjustment delta cannot be zero';
+  END IF;
+
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'User must be authenticated';
+  END IF;
+
+  SELECT quantity_on_hand, organization_id
+  INTO v_current_quantity, v_organization_id
+  FROM public.inventory_items
+  WHERE id = p_item_id
+  FOR UPDATE;
+
+  IF v_current_quantity IS NULL THEN
+    RAISE EXCEPTION 'Inventory item not found: %', p_item_id;
+  END IF;
+
+  IF p_work_order_id IS NOT NULL THEN
+    SELECT organization_id
+    INTO v_work_order_org_id
+    FROM public.work_orders
+    WHERE id = p_work_order_id;
+
+    IF v_work_order_org_id IS NULL OR v_work_order_org_id <> v_organization_id THEN
+      RAISE EXCEPTION 'Work order does not belong to the inventory item organization';
+    END IF;
+  END IF;
+
+  -- Parts Managers (and org owners/admins) may adjust freely. Parts Consumers
+  -- may only make work-order-scoped adjustments (consume/restore) on work
+  -- orders they hold operational cost access to.
+  IF NOT public.can_manage_inventory(v_organization_id, v_user_id) THEN
+    IF p_work_order_id IS NULL
+       OR NOT public.can_access_inventory(v_organization_id, v_user_id)
+       OR NOT public.can_access_work_order_costs(p_work_order_id, v_user_id) THEN
+      RAISE EXCEPTION 'User does not have permission to adjust inventory';
+    END IF;
+  END IF;
+
+  IF current_setting('request.headers',true)::jsonb->>'idempotency-key' IS NULL THEN
+    RAISE EXCEPTION 'Inventory idempotency key required' USING ERRCODE = '22023';
+  END IF;
+  RETURN public.adjust_inventory_quantity_once(v_organization_id,
+    (current_setting('request.headers',true)::jsonb->>'idempotency-key')::uuid,
+    p_item_id, p_delta, p_reason, p_work_order_id);
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."adjust_inventory_quantity"("p_item_id" "uuid", "p_delta" integer, "p_reason" "text", "p_work_order_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."adjust_inventory_quantity"("p_item_id" "uuid", "p_delta" integer, "p_reason" "text", "p_work_order_id" "uuid") IS 'Adjusts inventory quantity with transaction logging. Parts Managers (and org owners/admins) may adjust freely; Parts Consumers may only make work-order-scoped adjustments on work orders where they hold operational cost access. The work order must belong to the same organization as the inventory item.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."adjust_inventory_quantity_once"("p_organization_id" "uuid", "p_request_id" "uuid", "p_item_id" "uuid", "p_delta" integer, "p_reason" "text", "p_work_order_id" "uuid" DEFAULT NULL::"uuid") RETURNS integer
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+ return warehouse.post_adjustment(p_organization_id,p_request_id,p_item_id,p_delta,p_reason,p_work_order_id,false);
+end $$;
+
+
+ALTER FUNCTION "rpc_private"."adjust_inventory_quantity_once"("p_organization_id" "uuid", "p_request_id" "uuid", "p_item_id" "uuid", "p_delta" integer, "p_reason" "text", "p_work_order_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."apply_pending_admin_grants_for_user"("p_user_id" "uuid") RETURNS integer
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_count int := 0;
+  v_caller uuid := (select auth.uid());
+BEGIN
+  -- Self-only guard (quiet variant)
+  --   * In trigger / service-role context (auth.uid() IS NULL): allow execution.
+  --     handle_new_user() relies on this branch.
+  --   * In user context with mismatched p_user_id: log and return 0 instead of
+  --     raising. The function is idempotent and the call is non-essential, so
+  --     a benign no-op is preferable to a 400 in the browser console.
+  IF v_caller IS NOT NULL AND p_user_id IS DISTINCT FROM v_caller THEN
+    RAISE NOTICE 'apply_pending_admin_grants_for_user: caller % attempted to apply grants for % -- ignored',
+      v_caller, p_user_id;
+    RETURN 0;
+  END IF;
+
+  IF NOT public.is_user_google_oauth_verified(p_user_id) THEN
+    RETURN 0;
+  END IF;
+
+  UPDATE public.organization_members om
+  SET role = 'admin'
+  FROM auth.users u
+  WHERE om.user_id = p_user_id
+    AND u.id = p_user_id
+    AND public.normalize_email(u.email) IN (
+      SELECT public.normalize_email(pg.email)
+      FROM public.organization_role_grants_pending pg
+      WHERE pg.status = 'pending'
+        AND pg.organization_id = om.organization_id
+    )
+    AND om.role = 'member';
+
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+
+  UPDATE public.organization_role_grants_pending pg
+  SET status = 'applied',
+      applied_user_id = p_user_id,
+      applied_at = now()
+  FROM auth.users u
+  WHERE u.id = p_user_id
+    AND pg.status = 'pending'
+    AND public.normalize_email(pg.email) = public.normalize_email(u.email);
+
+  RETURN v_count;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."apply_pending_admin_grants_for_user"("p_user_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."apply_pending_admin_grants_for_user"("p_user_id" "uuid") IS 'Promotes the supplied user to admin in any organization that has a matching pending grant (by normalized email). Self-only when called in user context (quiet no-op on mismatch); permissive in trigger / service-role context. Idempotent and safe to call repeatedly.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."can_access_work_order_costs"("p_work_order_id" "uuid", "p_user_id" "uuid" DEFAULT "auth"."uid"()) RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.work_orders wo
+    LEFT JOIN public.equipment e ON e.id = wo.equipment_id
+    WHERE wo.id = p_work_order_id
+      AND (
+        public.is_org_operational_admin(p_user_id, wo.organization_id)
+        OR (
+          public.is_org_member(p_user_id, wo.organization_id)
+          AND service_passport.is_live_equipment(wo.equipment_id)
+          AND (
+            wo.assignee_id = p_user_id
+            OR (
+              e.team_id IS NOT NULL
+              AND EXISTS (
+                SELECT 1
+                FROM public.team_members tm
+                WHERE tm.team_id = e.team_id
+                  AND tm.user_id = p_user_id
+                  AND tm.role::text IN ('owner', 'manager', 'technician')
+              )
+            )
+          )
+        )
+      )
+  );
+$$;
+
+
+ALTER FUNCTION "rpc_private"."can_access_work_order_costs"("p_work_order_id" "uuid", "p_user_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."can_access_work_order_costs"("p_work_order_id" "uuid", "p_user_id" "uuid") IS 'Operational permission to log work and consume assigned inventory. Does not grant price visibility.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."can_manage_invitation_atomic"("user_uuid" "uuid", "invitation_id" "uuid") RETURNS boolean
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    SET "row_security" TO 'off'
+    AS $$
+DECLARE
+  org_id uuid;
+  invited_by_user uuid;
+  is_admin_result boolean := false;
+BEGIN
+  -- Get invitation details
+  SELECT organization_id, invited_by
+  INTO org_id, invited_by_user
+  FROM organization_invitations
+  WHERE id = invitation_id;
+
+  -- If user created the invitation, they can manage it
+  IF invited_by_user = user_uuid THEN
+    RETURN true;
+  END IF;
+
+  -- Check if user is admin
+  IF org_id IS NOT NULL THEN
+    SELECT EXISTS (
+      SELECT 1
+      FROM organization_members
+      WHERE user_id = user_uuid
+        AND organization_id = org_id
+        AND role IN ('owner', 'admin')
+        AND status = 'active'
+    ) INTO is_admin_result;
+
+    RETURN is_admin_result;
+  END IF;
+
+  RETURN false;
+EXCEPTION WHEN OTHERS THEN
+  RETURN false;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."can_manage_invitation_atomic"("user_uuid" "uuid", "invitation_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."can_manage_manual_external_customer_contact"("p_organization_id" "uuid", "p_customer_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.customers c
+    WHERE c.id = p_customer_id
+      AND c.organization_id = p_organization_id
+      AND (
+        public.is_org_operational_admin((SELECT auth.uid()), c.organization_id)
+        OR EXISTS (
+          SELECT 1
+          FROM public.teams t
+          JOIN public.team_members tm ON tm.team_id = t.id
+          WHERE t.customer_id = c.id
+            AND t.organization_id = c.organization_id
+            AND tm.user_id = (SELECT auth.uid())
+            AND tm.role = 'manager'::public.team_member_role
+        )
+      )
+  );
+$$;
+
+
+ALTER FUNCTION "rpc_private"."can_manage_manual_external_customer_contact"("p_organization_id" "uuid", "p_customer_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."can_user_manage_quickbooks"("p_user_id" "uuid", "p_organization_id" "uuid") RETURNS boolean
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_role TEXT;
+  v_can_manage BOOLEAN;
+BEGIN
+  -- Get user's membership info
+  SELECT role, can_manage_quickbooks
+  INTO v_role, v_can_manage
+  FROM public.organization_members
+  WHERE user_id = p_user_id
+    AND organization_id = p_organization_id
+    AND status = 'active';
+
+  -- No membership found
+  IF v_role IS NULL THEN
+    RETURN false;
+  END IF;
+
+  -- Owners always have permission
+  IF v_role = 'owner' THEN
+    RETURN true;
+  END IF;
+
+  -- Admins need explicit permission
+  IF v_role = 'admin' AND v_can_manage = true THEN
+    RETURN true;
+  END IF;
+
+  -- Members and admins without explicit permission cannot manage QuickBooks
+  RETURN false;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."can_user_manage_quickbooks"("p_user_id" "uuid", "p_organization_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."can_user_manage_quickbooks"("p_user_id" "uuid", "p_organization_id" "uuid") IS 'Checks if a user can manage QuickBooks for an organization. Owners always can. Admins only if can_manage_quickbooks flag is true.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."cancel_ownership_transfer"("p_transfer_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_transfer RECORD;
+  v_current_user_id UUID;
+  v_org_name TEXT;
+BEGIN
+  v_current_user_id := auth.uid();
+
+  IF v_current_user_id IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Not authenticated');
+  END IF;
+
+  -- Get transfer request
+  -- Match the initiation lock order to avoid a race with expiry.
+  PERFORM 1 FROM public.organizations o
+  JOIN public.ownership_transfer_requests t ON t.organization_id=o.id
+  WHERE t.id=p_transfer_id FOR UPDATE OF o;
+  SELECT * INTO v_transfer
+  FROM ownership_transfer_requests
+  WHERE id = p_transfer_id FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Transfer request not found');
+  END IF;
+
+  -- Validate caller is the initiator (from_user)
+  IF v_transfer.from_user_id != v_current_user_id THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Only the initiator can cancel this transfer request');
+  END IF;
+
+  -- Validate request is still pending
+  IF v_transfer.status != 'pending' THEN
+    RETURN jsonb_build_object('success', false, 'error', 'This transfer request has already been processed');
+  END IF;
+
+  -- Get organization name
+  SELECT name INTO v_org_name
+  FROM organizations WHERE id = v_transfer.organization_id;
+
+  -- Cancel the transfer
+  UPDATE ownership_transfer_requests
+  SET status = 'cancelled', responded_at = NOW()
+  WHERE id = p_transfer_id;
+
+  -- Notify target user (GLOBAL - visible across all orgs)
+  INSERT INTO notifications (
+    organization_id,
+    user_id,
+    type,
+    title,
+    message,
+    data,
+    is_global
+  ) VALUES (
+    v_transfer.organization_id,
+    v_transfer.to_user_id,
+    'ownership_transfer_cancelled',
+    'Ownership Transfer Cancelled',
+    v_transfer.from_user_name || ' has cancelled the ownership transfer request for ' || v_org_name || '.',
+    jsonb_build_object(
+      'transfer_id', p_transfer_id,
+      'organization_id', v_transfer.organization_id,
+      'organization_name', v_org_name
+    ),
+    true  -- Mark as global notification
+  );
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'message', 'Transfer request cancelled'
+  );
+
+EXCEPTION WHEN OTHERS THEN
+  RETURN jsonb_build_object('success', false, 'error', SQLERRM);
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."cancel_ownership_transfer"("p_transfer_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."cancel_ownership_transfer"("p_transfer_id" "uuid") IS 'Cancel a pending ownership transfer request. Only the initiator can call this.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."check_admin_permission_safe"("user_uuid" "uuid", "org_id" "uuid") RETURNS boolean
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  result boolean := false;
+BEGIN
+  -- Use the raw bypass function
+  SELECT public.raw_check_admin_bypass(user_uuid, org_id) INTO result;
+  RETURN result;
+EXCEPTION WHEN OTHERS THEN
+  -- Return false on any error
+  RETURN false;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."check_admin_permission_safe"("user_uuid" "uuid", "org_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."check_org_access_secure"("user_uuid" "uuid", "org_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.organization_members
+    WHERE user_id = user_uuid
+      AND organization_id = org_id
+      AND (status = 'active' OR (status = 'support' AND public.support_grant_is_live(support_grant_id)))
+  );
+$$;
+
+
+ALTER FUNCTION "rpc_private"."check_org_access_secure"("user_uuid" "uuid", "org_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."check_storage_limit"("org_id" "uuid", "file_size_bytes" bigint, "max_storage_gb" numeric DEFAULT 5) RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  current_storage_mb BIGINT;
+  current_storage_gb NUMERIC;
+  file_size_mb NUMERIC;
+  would_exceed BOOLEAN;
+  remaining_gb NUMERIC;
+  result JSONB;
+BEGIN
+  -- Get current storage
+  current_storage_mb := get_organization_storage_mb(org_id);
+  current_storage_gb := current_storage_mb / 1024.0;
+  file_size_mb := file_size_bytes / 1048576.0;
+
+  -- Check if adding this file would exceed limit
+  would_exceed := (current_storage_gb + (file_size_mb / 1024.0)) > max_storage_gb;
+  remaining_gb := GREATEST(0, max_storage_gb - current_storage_gb);
+
+  result := jsonb_build_object(
+    'can_upload', NOT would_exceed,
+    'current_storage_gb', ROUND(current_storage_gb, 2),
+    'max_storage_gb', max_storage_gb,
+    'file_size_mb', ROUND(file_size_mb, 2),
+    'would_exceed', would_exceed,
+    'remaining_gb', ROUND(remaining_gb, 2),
+    'usage_percent', ROUND((current_storage_gb / max_storage_gb * 100)::numeric, 1)
+  );
+
+  RETURN result;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."check_storage_limit"("org_id" "uuid", "file_size_bytes" bigint, "max_storage_gb" numeric) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."check_storage_limit"("org_id" "uuid", "file_size_bytes" bigint, "max_storage_gb" numeric) IS 'Check if organization has storage space for a file. Returns JSON with quota info. Limit: 5GB by default. Created 2025-01-28.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."complete_product_onboarding"("p_organization_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_user_id uuid := auth.uid();
+  v_updated integer;
+BEGIN
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'Not authenticated';
+  END IF;
+
+  UPDATE public.organization_members om
+  SET product_onboarding_completed_at = COALESCE(om.product_onboarding_completed_at, NOW())
+  WHERE om.organization_id = p_organization_id
+    AND om.user_id = v_user_id
+    AND om.status = 'active'
+    AND om.role IN ('owner', 'admin');
+
+  GET DIAGNOSTICS v_updated = ROW_COUNT;
+
+  IF v_updated = 0 THEN
+    RAISE EXCEPTION 'Only active organization owners or admins can complete product onboarding';
+  END IF;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."complete_product_onboarding"("p_organization_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."complete_product_onboarding"("p_organization_id" "uuid") IS 'Marks product onboarding complete for the current user in the given organization. Idempotent.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."convert_work_order_to_historical"("p_work_order_id" "uuid", "p_organization_id" "uuid", "p_events" "jsonb", "p_skip_audit" boolean DEFAULT false) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  v_work_order public.work_orders%ROWTYPE;
+  v_replace_result jsonb;
+BEGIN
+  IF p_organization_id IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Organization is required');
+  END IF;
+
+  IF p_events IS NULL OR jsonb_typeof(p_events) <> 'array' OR jsonb_array_length(p_events) = 0 THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Timeline events are required');
+  END IF;
+
+  SELECT *
+  INTO v_work_order
+  FROM public.work_orders
+  WHERE id = p_work_order_id
+    AND organization_id = p_organization_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Work order not found');
+  END IF;
+
+  IF NOT public.is_org_operational_admin(auth.uid(), v_work_order.organization_id) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
+  END IF;
+
+  IF v_work_order.is_historical THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Work order is already historical');
+  END IF;
+
+  BEGIN
+    UPDATE public.work_orders
+    SET
+      is_historical = true,
+      historical_start_date = COALESCE(
+        historical_start_date,
+        (p_events -> 0 ->> 'changed_at')::timestamptz
+      )
+    WHERE id = p_work_order_id;
+
+    v_replace_result := public.replace_historical_work_order_timeline(
+      p_work_order_id,
+      p_organization_id,
+      p_events,
+      p_skip_audit
+    );
+
+    IF COALESCE((v_replace_result ->> 'success')::boolean, false) IS NOT TRUE THEN
+      RAISE EXCEPTION USING
+        ERRCODE = 'P0001',
+        MESSAGE = COALESCE(v_replace_result ->> 'error', 'Failed to replace historical timeline');
+    END IF;
+  EXCEPTION
+    WHEN SQLSTATE 'P0001' THEN
+      RETURN COALESCE(
+        v_replace_result,
+        jsonb_build_object('success', false, 'error', 'Failed to replace historical timeline')
+      );
+    WHEN OTHERS THEN
+      RETURN jsonb_build_object(
+        'success', false,
+        'error', 'Failed to convert work order to historical'
+      );
+  END;
+
+  RETURN v_replace_result;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."convert_work_order_to_historical"("p_work_order_id" "uuid", "p_organization_id" "uuid", "p_events" "jsonb", "p_skip_audit" boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."convert_work_order_to_historical"("p_work_order_id" "uuid", "p_organization_id" "uuid", "p_events" "jsonb", "p_skip_audit" boolean) IS 'Admin-only conversion of an existing operational work order to a historical record with backdated timeline. Issue #1093.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."create_google_workspace_oauth_session"("p_organization_id" "uuid" DEFAULT NULL::"uuid", "p_redirect_url" "text" DEFAULT NULL::"text", "p_origin_url" "text" DEFAULT NULL::"text") RETURNS TABLE("session_token" "text", "nonce" "text", "expires_at" timestamp with time zone)
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'extensions', 'pg_temp'
+    AS $$
+DECLARE
+  v_user_id uuid;
+  v_session_token text;
+  v_expires_at timestamptz;
+  v_nonce text;
+BEGIN
+  v_user_id := auth.uid();
+
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'User must be authenticated to create OAuth session';
+  END IF;
+
+  -- If organization_id provided, verify user is an admin/owner of that org
+  -- (for reconnecting existing orgs)
+  IF p_organization_id IS NOT NULL THEN
+    IF NOT EXISTS (
+      SELECT 1 FROM public.organization_members om
+      WHERE om.organization_id = p_organization_id
+        AND om.user_id = v_user_id
+        AND om.status = 'active'
+        AND om.role IN ('owner', 'admin')
+    ) THEN
+      RAISE EXCEPTION 'Only organization administrators can connect Google Workspace';
+    END IF;
+  END IF;
+  -- If no organization_id, allow any authenticated user to start OAuth
+  -- The callback will verify they are a Workspace admin and create the org
+
+  v_session_token := encode(gen_random_bytes(32), 'base64');
+  v_nonce := encode(gen_random_bytes(16), 'hex');
+  v_expires_at := now() + interval '1 hour';
+
+  INSERT INTO public.google_workspace_oauth_sessions (
+    session_token,
+    organization_id,
+    user_id,
+    nonce,
+    redirect_url,
+    origin_url,
+    expires_at
+  ) VALUES (
+    v_session_token,
+    p_organization_id,  -- Can be NULL for first-time setup
+    v_user_id,
+    v_nonce,
+    p_redirect_url,
+    p_origin_url,
+    v_expires_at
+  );
+
+  RETURN QUERY SELECT v_session_token, v_nonce, v_expires_at;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."create_google_workspace_oauth_session"("p_organization_id" "uuid", "p_redirect_url" "text", "p_origin_url" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."create_google_workspace_oauth_session"("p_organization_id" "uuid", "p_redirect_url" "text", "p_origin_url" "text") IS 'Creates an OAuth session for Google Workspace connection. organization_id is optional for first-time setup.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."create_historical_work_order_with_pm"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_title" "text", "p_description" "text", "p_priority" "public"."work_order_priority", "p_status" "public"."work_order_status", "p_historical_start_date" timestamp with time zone, "p_historical_notes" "text" DEFAULT NULL::"text", "p_assignee_id" "uuid" DEFAULT NULL::"uuid", "p_due_date" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_completed_date" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_has_pm" boolean DEFAULT false, "p_pm_status" "text" DEFAULT 'pending'::"text", "p_pm_completion_date" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_pm_notes" "text" DEFAULT NULL::"text", "p_pm_checklist_data" "jsonb" DEFAULT '[]'::"jsonb", "p_timeline_events" "jsonb" DEFAULT NULL::"jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  work_order_id uuid;
+  pm_id uuid;
+  result jsonb;
+  default_checklist jsonb;
+  v_timeline_events jsonb;
+  v_replace_result jsonb;
+  v_performer text;
+BEGIN
+  IF NOT public.is_org_operational_admin(auth.uid(), p_organization_id) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
+  END IF;
+
+  v_timeline_events := COALESCE(
+    p_timeline_events,
+    public.synthesize_historical_timeline_events(
+      p_historical_start_date,
+      p_completed_date,
+      p_status,
+      p_assignee_id
+    )
+  );
+
+  -- A single service record can name a person without giving them an account.
+  -- Never fabricate the intermediate assignment or credit the recording user.
+  IF v_timeline_events->0 ? 'reported_performer' THEN
+    v_performer := btrim(v_timeline_events->0->>'reported_performer');
+    IF jsonb_typeof(v_timeline_events->0->'reported_performer') IS DISTINCT FROM 'string'
+       OR length(v_performer) NOT BETWEEN 1 AND 100 OR v_performer ~ '[[:cntrl:]]'
+       OR jsonb_array_length(v_timeline_events) <> 1
+       OR v_timeline_events->0->>'new_status' IS DISTINCT FROM 'completed'
+       OR v_timeline_events->0->>'old_status' IS NOT NULL
+       OR v_timeline_events->0->>'assignee_id' IS NOT NULL
+       OR p_status IS DISTINCT FROM 'completed' OR p_assignee_id IS NOT NULL
+       OR p_completed_date IS NULL OR NOT isfinite(p_completed_date)
+       OR p_historical_start_date IS DISTINCT FROM p_completed_date
+       OR (p_has_pm AND (p_pm_status IS DISTINCT FROM 'completed'
+           OR p_pm_completion_date IS DISTINCT FROM p_completed_date
+           OR coalesce(jsonb_array_length(p_pm_checklist_data), 0) = 0)) THEN
+      RETURN jsonb_build_object('success', false, 'error', 'Invalid reported service record');
+    END IF;
+    PERFORM 1 FROM public.equipment e
+     WHERE e.id = p_equipment_id AND e.organization_id = p_organization_id
+       AND service_passport.is_live_equipment(e.id) FOR UPDATE;
+    IF NOT FOUND THEN
+      RETURN jsonb_build_object('success', false, 'error', 'Equipment unavailable');
+    END IF;
+  END IF;
+
+  INSERT INTO public.work_orders (
+    organization_id,
+    equipment_id,
+    title,
+    description,
+    priority,
+    status,
+    assignee_id,
+    due_date,
+    completed_date,
+    has_pm,
+    is_historical,
+    historical_start_date,
+    historical_notes,
+    created_by_admin,
+    created_by,
+    created_date
+  ) VALUES (
+    p_organization_id,
+    p_equipment_id,
+    p_title,
+    p_description,
+    p_priority,
+    p_status,
+    p_assignee_id,
+    p_due_date,
+    p_completed_date,
+    p_has_pm,
+    true,
+    p_historical_start_date,
+    p_historical_notes,
+    auth.uid(),
+    auth.uid(),
+    p_historical_start_date
+  ) RETURNING id INTO work_order_id;
+
+  IF p_has_pm THEN
+    IF p_pm_checklist_data IS NULL OR jsonb_array_length(p_pm_checklist_data) = 0 THEN
+      default_checklist := '[
+        {"id": "visual_001", "title": "Mast and Forks", "description": "Check mast for damage, cracks, or bent components. Inspect forks for cracks, bends, or excessive wear.", "condition": "good", "required": true, "section": "Visual Inspection", "completed": false},
+        {"id": "visual_002", "title": "Hydraulic System", "description": "Check for hydraulic fluid leaks around cylinders, hoses, and fittings.", "condition": "good", "required": true, "section": "Visual Inspection", "completed": false},
+        {"id": "visual_003", "title": "Tires and Wheels", "description": "Inspect tires for wear, cuts, or embedded objects. Check wheel bolts for tightness.", "condition": "good", "required": true, "section": "Visual Inspection", "completed": false},
+        {"id": "visual_004", "title": "Overhead Guard", "description": "Check overhead guard for damage, cracks, or loose bolts.", "condition": "good", "required": true, "section": "Visual Inspection", "completed": false},
+        {"id": "visual_005", "title": "Load Backrest", "description": "Inspect load backrest for damage and proper attachment.", "condition": "good", "required": true, "section": "Visual Inspection", "completed": false},
+        {"id": "engine_001", "title": "Engine Oil Level", "description": "Check engine oil level and top off if necessary. Look for leaks.", "condition": "good", "required": true, "section": "Engine Compartment", "completed": false},
+        {"id": "engine_002", "title": "Coolant Level", "description": "Check radiator coolant level and condition. Look for leaks.", "condition": "good", "required": true, "section": "Engine Compartment", "completed": false},
+        {"id": "engine_003", "title": "Air Filter", "description": "Inspect air filter for dirt and debris. Replace if necessary.", "condition": "good", "required": true, "section": "Engine Compartment", "completed": false},
+        {"id": "engine_004", "title": "Belt Condition", "description": "Check drive belts for proper tension, cracks, or fraying.", "condition": "good", "required": true, "section": "Engine Compartment", "completed": false},
+        {"id": "engine_005", "title": "Battery", "description": "Check battery terminals for corrosion and ensure secure connections.", "condition": "good", "required": true, "section": "Engine Compartment", "completed": false},
+        {"id": "electrical_001", "title": "Warning Lights", "description": "Test all warning lights and indicators on the dashboard.", "condition": "good", "required": true, "section": "Electrical Inspection", "completed": false},
+        {"id": "electrical_002", "title": "Horn", "description": "Test horn operation for proper sound and function.", "condition": "good", "required": true, "section": "Electrical Inspection", "completed": false},
+        {"id": "electrical_003", "title": "Work Lights", "description": "Test all work lights for proper operation.", "condition": "good", "required": true, "section": "Electrical Inspection", "completed": false},
+        {"id": "operational_001", "title": "Steering", "description": "Test steering for smooth operation and proper response.", "condition": "good", "required": true, "section": "Operational Check", "completed": false},
+        {"id": "operational_002", "title": "Brakes", "description": "Test service and parking brake operation.", "condition": "good", "required": true, "section": "Operational Check", "completed": false},
+        {"id": "operational_003", "title": "Hydraulic Functions", "description": "Test lift, lower, tilt, and side shift functions for smooth operation.", "condition": "good", "required": true, "section": "Operational Check", "completed": false},
+        {"id": "operational_004", "title": "Transmission", "description": "Test forward and reverse operation for smooth engagement.", "condition": "good", "required": true, "section": "Operational Check", "completed": false},
+        {"id": "safety_001", "title": "Seat Belt", "description": "Check seat belt for proper operation and condition.", "condition": "good", "required": true, "section": "Safety Features", "completed": false},
+        {"id": "safety_002", "title": "Dead Man Switch", "description": "Test operator presence system and dead man switch.", "condition": "good", "required": true, "section": "Safety Features", "completed": false},
+        {"id": "safety_003", "title": "Load Capacity Plate", "description": "Verify load capacity plate is visible and legible.", "condition": "good", "required": true, "section": "Safety Features", "completed": false}
+      ]'::jsonb;
+    ELSE
+      default_checklist := p_pm_checklist_data;
+    END IF;
+
+    INSERT INTO public.preventative_maintenance (
+      work_order_id,
+      equipment_id,
+      organization_id,
+      status,
+      completed_at,
+      completed_by,
+      notes,
+      checklist_data,
+      is_historical,
+      historical_completion_date,
+      historical_notes,
+      created_by
+    ) VALUES (
+      work_order_id,
+      p_equipment_id,
+      p_organization_id,
+      p_pm_status,
+      CASE WHEN p_pm_status = 'completed' THEN COALESCE(p_pm_completion_date, p_completed_date) ELSE NULL END,
+      CASE WHEN p_pm_status = 'completed' AND v_performer IS NULL THEN auth.uid() ELSE NULL END,
+      p_pm_notes,
+      default_checklist,
+      true,
+      p_pm_completion_date,
+      CONCAT('Historical PM - ', p_pm_notes),
+      auth.uid()
+    ) RETURNING id INTO pm_id;
+  END IF;
+
+  IF v_performer IS NOT NULL THEN
+    INSERT INTO public.work_order_status_history (
+      work_order_id, new_status, changed_by, changed_at, reason, metadata, is_historical_creation
+    ) VALUES (
+      work_order_id, 'completed', auth.uid(), p_completed_date, 'Service recorded',
+      jsonb_build_object('reported_performer', v_performer), true
+    );
+    IF p_has_pm THEN
+      UPDATE public.equipment e
+         SET last_maintenance = p_completed_date::date,
+             last_maintenance_work_order_id = work_order_id
+       WHERE e.id = p_equipment_id AND e.organization_id = p_organization_id
+         AND (e.last_maintenance IS NULL OR p_completed_date::date > e.last_maintenance);
+    END IF;
+  ELSE
+    v_replace_result := public.replace_historical_work_order_timeline(
+      work_order_id,
+      p_organization_id,
+      v_timeline_events,
+      true
+    );
+
+    IF COALESCE((v_replace_result ->> 'success')::boolean, false) IS NOT TRUE THEN
+      RAISE EXCEPTION 'Failed to initialize historical timeline: %', COALESCE(v_replace_result ->> 'error', 'unknown error');
+    END IF;
+  END IF;
+
+  result := jsonb_build_object(
+    'success', true,
+    'work_order_id', work_order_id,
+    'pm_id', pm_id,
+    'has_pm', p_has_pm
+  );
+
+  RETURN result;
+
+EXCEPTION WHEN OTHERS THEN
+  RETURN jsonb_build_object(
+    'success', false,
+    'error', 'Failed to create historical work order: ' || SQLERRM
+  );
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."create_historical_work_order_with_pm"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_title" "text", "p_description" "text", "p_priority" "public"."work_order_priority", "p_status" "public"."work_order_status", "p_historical_start_date" timestamp with time zone, "p_historical_notes" "text", "p_assignee_id" "uuid", "p_due_date" timestamp with time zone, "p_completed_date" timestamp with time zone, "p_has_pm" boolean, "p_pm_status" "text", "p_pm_completion_date" timestamp with time zone, "p_pm_notes" "text", "p_pm_checklist_data" "jsonb", "p_timeline_events" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."create_historical_work_order_with_pm_legacy"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_title" "text", "p_description" "text", "p_priority" "public"."work_order_priority", "p_status" "public"."work_order_status", "p_historical_start_date" timestamp with time zone, "p_historical_notes" "text" DEFAULT NULL::"text", "p_assignee_id" "uuid" DEFAULT NULL::"uuid", "p_due_date" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_completed_date" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_has_pm" boolean DEFAULT false, "p_pm_status" "text" DEFAULT 'pending'::"text", "p_pm_completion_date" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_pm_notes" "text" DEFAULT NULL::"text", "p_pm_checklist_data" "jsonb" DEFAULT '[]'::"jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+    work_order_id UUID;
+    pm_id UUID;
+    result JSONB;
+    default_checklist JSONB;
+BEGIN
+    -- Check if user is admin
+    IF NOT is_org_operational_admin(auth.uid(), p_organization_id) THEN
+        RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
+    END IF;
+
+    -- Create historical work order with has_pm field
+    INSERT INTO work_orders (
+        organization_id,
+        equipment_id,
+        title,
+        description,
+        priority,
+        status,
+        assignee_id,
+        due_date,
+        completed_date,
+        has_pm,  -- ADD THIS FIELD
+        is_historical,
+        historical_start_date,
+        historical_notes,
+        created_by_admin,
+        created_by,
+        created_date
+    ) VALUES (
+        p_organization_id,
+        p_equipment_id,
+        p_title,
+        p_description,
+        p_priority,
+        p_status,
+        p_assignee_id,
+        p_due_date,
+        p_completed_date,
+        p_has_pm,  -- SET THE VALUE
+        true,
+        p_historical_start_date,
+        p_historical_notes,
+        auth.uid(),
+        auth.uid(),
+        p_historical_start_date
+    ) RETURNING id INTO work_order_id;
+
+    -- Create PM if requested
+    IF p_has_pm THEN
+        -- Use default forklift checklist if no checklist data provided or empty
+        IF p_pm_checklist_data IS NULL OR jsonb_array_length(p_pm_checklist_data) = 0 THEN
+            -- Default forklift PM checklist
+            default_checklist := '[
+                {"id": "visual_001", "title": "Mast and Forks", "description": "Check mast for damage, cracks, or bent components. Inspect forks for cracks, bends, or excessive wear.", "condition": "good", "required": true, "section": "Visual Inspection", "completed": false},
+                {"id": "visual_002", "title": "Hydraulic System", "description": "Check for hydraulic fluid leaks around cylinders, hoses, and fittings.", "condition": "good", "required": true, "section": "Visual Inspection", "completed": false},
+                {"id": "visual_003", "title": "Tires and Wheels", "description": "Inspect tires for wear, cuts, or embedded objects. Check wheel bolts for tightness.", "condition": "good", "required": true, "section": "Visual Inspection", "completed": false},
+                {"id": "visual_004", "title": "Overhead Guard", "description": "Check overhead guard for damage, cracks, or loose bolts.", "condition": "good", "required": true, "section": "Visual Inspection", "completed": false},
+                {"id": "visual_005", "title": "Load Backrest", "description": "Inspect load backrest for damage and proper attachment.", "condition": "good", "required": true, "section": "Visual Inspection", "completed": false},
+                {"id": "engine_001", "title": "Engine Oil Level", "description": "Check engine oil level and top off if necessary. Look for leaks.", "condition": "good", "required": true, "section": "Engine Compartment", "completed": false},
+                {"id": "engine_002", "title": "Coolant Level", "description": "Check radiator coolant level and condition. Look for leaks.", "condition": "good", "required": true, "section": "Engine Compartment", "completed": false},
+                {"id": "engine_003", "title": "Air Filter", "description": "Inspect air filter for dirt and debris. Replace if necessary.", "condition": "good", "required": true, "section": "Engine Compartment", "completed": false},
+                {"id": "engine_004", "title": "Belt Condition", "description": "Check drive belts for proper tension, cracks, or fraying.", "condition": "good", "required": true, "section": "Engine Compartment", "completed": false},
+                {"id": "engine_005", "title": "Battery", "description": "Check battery terminals for corrosion and ensure secure connections.", "condition": "good", "required": true, "section": "Engine Compartment", "completed": false},
+                {"id": "electrical_001", "title": "Warning Lights", "description": "Test all warning lights and indicators on the dashboard.", "condition": "good", "required": true, "section": "Electrical Inspection", "completed": false},
+                {"id": "electrical_002", "title": "Horn", "description": "Test horn operation for proper sound and function.", "condition": "good", "required": true, "section": "Electrical Inspection", "completed": false},
+                {"id": "electrical_003", "title": "Work Lights", "description": "Test all work lights for proper operation.", "condition": "good", "required": true, "section": "Electrical Inspection", "completed": false},
+                {"id": "operational_001", "title": "Steering", "description": "Test steering for smooth operation and proper response.", "condition": "good", "required": true, "section": "Operational Check", "completed": false},
+                {"id": "operational_002", "title": "Brakes", "description": "Test service and parking brake operation.", "condition": "good", "required": true, "section": "Operational Check", "completed": false},
+                {"id": "operational_003", "title": "Hydraulic Functions", "description": "Test lift, lower, tilt, and side shift functions for smooth operation.", "condition": "good", "required": true, "section": "Operational Check", "completed": false},
+                {"id": "operational_004", "title": "Transmission", "description": "Test forward and reverse operation for smooth engagement.", "condition": "good", "required": true, "section": "Operational Check", "completed": false},
+                {"id": "safety_001", "title": "Seat Belt", "description": "Check seat belt for proper operation and condition.", "condition": "good", "required": true, "section": "Safety Features", "completed": false},
+                {"id": "safety_002", "title": "Dead Man Switch", "description": "Test operator presence system and dead man switch.", "condition": "good", "required": true, "section": "Safety Features", "completed": false},
+                {"id": "safety_003", "title": "Load Capacity Plate", "description": "Verify load capacity plate is visible and legible.", "condition": "good", "required": true, "section": "Safety Features", "completed": false}
+            ]'::jsonb;
+        ELSE
+            default_checklist := p_pm_checklist_data;
+        END IF;
+
+        INSERT INTO preventative_maintenance (
+            work_order_id,
+            equipment_id,
+            organization_id,
+            status,
+            completed_at,
+            completed_by,
+            notes,
+            checklist_data,
+            is_historical,
+            historical_completion_date,
+            historical_notes,
+            created_by
+        ) VALUES (
+            work_order_id,
+            p_equipment_id,
+            p_organization_id,
+            p_pm_status,
+            CASE WHEN p_pm_status = 'completed' THEN COALESCE(p_pm_completion_date, p_completed_date) ELSE NULL END,
+            CASE WHEN p_pm_status = 'completed' THEN auth.uid() ELSE NULL END,
+            p_pm_notes,
+            default_checklist,  -- Use the checklist (default or provided)
+            true,
+            p_pm_completion_date,
+            CONCAT('Historical PM - ', p_pm_notes),
+            auth.uid()
+        ) RETURNING id INTO pm_id;
+    END IF;
+
+    -- Create status history entry
+    INSERT INTO work_order_status_history (
+        work_order_id,
+        old_status,
+        new_status,
+        changed_by,
+        reason,
+        is_historical_creation,
+        metadata
+    ) VALUES (
+        work_order_id,
+        NULL,
+        p_status,
+        auth.uid(),
+        'Historical work order created',
+        true,
+        jsonb_build_object(
+            'historical_start_date', p_historical_start_date,
+            'has_pm', p_has_pm,
+            'pm_id', pm_id
+        )
+    );
+
+    result := jsonb_build_object(
+        'success', true,
+        'work_order_id', work_order_id,
+        'pm_id', pm_id,
+        'has_pm', p_has_pm
+    );
+
+    RETURN result;
+
+EXCEPTION WHEN OTHERS THEN
+    RETURN jsonb_build_object(
+        'success', false,
+        'error', 'Failed to create historical work order: ' || SQLERRM
+    );
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."create_historical_work_order_with_pm_legacy"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_title" "text", "p_description" "text", "p_priority" "public"."work_order_priority", "p_status" "public"."work_order_status", "p_historical_start_date" timestamp with time zone, "p_historical_notes" "text", "p_assignee_id" "uuid", "p_due_date" timestamp with time zone, "p_completed_date" timestamp with time zone, "p_has_pm" boolean, "p_pm_status" "text", "p_pm_completion_date" timestamp with time zone, "p_pm_notes" "text", "p_pm_checklist_data" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."create_inventory_item_once"("p_organization_id" "uuid", "p_item_id" "uuid", "p_item" "jsonb", "p_equipment_ids" "uuid"[], "p_rules" "jsonb") RETURNS "public"."inventory_items"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  actor uuid := auth.uid();
+  requested public.inventory_items;
+  item public.inventory_items;
+  prior public.mutation_receipts;
+  digest text := md5(jsonb_build_array(p_item,p_equipment_ids,p_rules)::text);
+begin
+  if actor is null or public.can_manage_inventory(p_organization_id,actor) is not true then
+    raise exception 'Inventory access denied' using errcode='42501';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('inventory-create:'||p_item_id,0));
+  select * into prior from public.mutation_receipts where kind='inventory-create'
+    and scope_id=p_organization_id and actor_id=actor and request_key=p_item_id::text;
+  if found then
+    if prior.fingerprint <> digest then raise exception 'Item ID reused' using errcode='PT409'; end if;
+    select * into strict item from public.inventory_items where id=p_item_id and organization_id=p_organization_id;
+    return item;
+  end if;
+  requested := jsonb_populate_record(null::public.inventory_items,p_item);
+  if requested.quantity_on_hand < 0 then raise exception 'Negative opening stock'; end if;
+  -- Older queues may already have inserted the parent without any children.
+  -- Repair only an untouched parent belonging to this exact creator and tenant.
+  select * into item from public.inventory_items where id=p_item_id for update;
+  if found then
+    if item.organization_id is distinct from p_organization_id or item.created_by is distinct from actor
+       or item.updated_at is distinct from item.created_at or item.name is distinct from requested.name
+       or item.quantity_on_hand is distinct from coalesce(requested.quantity_on_hand,0)
+       or exists(select from public.inventory_transactions where inventory_item_id=p_item_id and transaction_type<>'initial') then
+      raise exception 'Existing inventory item changed. Review before replay.' using errcode='PT409';
+    end if;
+  else
+  insert into public.inventory_items(id,organization_id,name,description,sku,external_id,quantity_on_hand,
+    low_stock_threshold,location,location_address,location_city,location_state,location_country,location_lat,
+    location_lng,default_unit_cost,created_by)
+  values(p_item_id,p_organization_id,requested.name,requested.description,requested.sku,requested.external_id,
+    coalesce(requested.quantity_on_hand,0),coalesce(requested.low_stock_threshold,5),requested.location,
+    requested.location_address,requested.location_city,requested.location_state,requested.location_country,
+    requested.location_lat,requested.location_lng,requested.default_unit_cost,actor)
+  returning * into item;
+  end if;
+  if item.quantity_on_hand>0 and not exists(select from public.inventory_transactions
+    where inventory_item_id=p_item_id and transaction_type='initial') then
+    insert into public.inventory_transactions(inventory_item_id,organization_id,user_id,previous_quantity,
+      new_quantity,change_amount,transaction_type,notes)
+    values(p_item_id,p_organization_id,actor,0,item.quantity_on_hand,item.quantity_on_hand,'initial','Initial stock');
+  end if;
+  if exists(select 1 from unnest(p_equipment_ids) eid where not exists
+    (select from public.equipment where id=eid and organization_id=p_organization_id)) then
+    raise exception 'Equipment outside organization' using errcode='42501';
+  end if;
+  insert into public.equipment_part_compatibility(equipment_id,inventory_item_id)
+    select distinct eid,p_item_id from unnest(p_equipment_ids) eid on conflict do nothing;
+  if jsonb_array_length(p_rules)>0 and not exists(select from public.part_compatibility_rules
+    where inventory_item_id=p_item_id) then
+    perform public.bulk_set_compatibility_rules(p_organization_id,p_item_id,p_rules);
+  end if;
+  insert into public.mutation_receipts(kind,scope_id,actor_id,request_key,fingerprint)
+    values('inventory-create',p_organization_id,actor,p_item_id::text,digest);
+  return item;
+end;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."create_inventory_item_once"("p_organization_id" "uuid", "p_item_id" "uuid", "p_item" "jsonb", "p_equipment_ids" "uuid"[], "p_rules" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."create_invitation_atomic"("p_organization_id" "uuid", "p_email" "text", "p_role" "text", "p_message" "text" DEFAULT NULL::"text", "p_invited_by" "uuid" DEFAULT "auth"."uid"()) RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    SET "row_security" TO 'off'
+    AS $$
+DECLARE
+  invitation_id uuid;
+  admin_check_result boolean := false;
+BEGIN
+  -- Direct admin check - completely bypass RLS
+  SELECT EXISTS (
+    SELECT 1
+    FROM organization_members
+    WHERE user_id = p_invited_by
+      AND organization_id = p_organization_id
+      AND role IN ('owner', 'admin')
+      AND status = 'active'
+  ) INTO admin_check_result;
+
+  IF NOT admin_check_result THEN
+    RAISE EXCEPTION 'PERMISSION_DENIED: User does not have admin privileges';
+  END IF;
+
+  -- Check for existing PENDING invitation only (now that we allow multiple expired/declined)
+  IF EXISTS (
+    SELECT 1 FROM organization_invitations
+    WHERE organization_id = p_organization_id
+      AND lower(trim(email)) = lower(trim(p_email))
+      AND status = 'pending'
+  ) THEN
+    RAISE EXCEPTION 'DUPLICATE_INVITATION: An active invitation already exists for this email';
+  END IF;
+
+  -- Direct insert with minimal overhead
+  INSERT INTO organization_invitations (
+    organization_id,
+    email,
+    role,
+    message,
+    invited_by,
+    expires_at,
+    status,
+    invitation_token
+  ) VALUES (
+    p_organization_id,
+    lower(trim(p_email)),
+    p_role,
+    p_message,
+    p_invited_by,
+    now() + interval '7 days',
+    'pending',
+    gen_random_uuid()
+  ) RETURNING id INTO invitation_id;
+
+  RETURN invitation_id;
+
+EXCEPTION
+  WHEN SQLSTATE '23505' THEN
+    -- Handle the new partial unique constraint violation
+    RAISE EXCEPTION 'DUPLICATE_INVITATION: An active invitation already exists for this email';
+  WHEN OTHERS THEN
+    RAISE EXCEPTION 'INVITATION_ERROR: %', SQLERRM;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."create_invitation_atomic"("p_organization_id" "uuid", "p_email" "text", "p_role" "text", "p_message" "text", "p_invited_by" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."create_manual_external_customer_contact"("p_organization_id" "uuid", "p_customer_id" "uuid", "p_name" "text", "p_email" "text" DEFAULT NULL::"text", "p_phone" "text" DEFAULT NULL::"text", "p_role" "text" DEFAULT NULL::"text", "p_notes" "text" DEFAULT NULL::"text") RETURNS "public"."external_customer_contacts"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  v_row public.external_customer_contacts;
+BEGIN
+  IF (SELECT auth.uid()) IS NULL THEN
+    RAISE EXCEPTION 'Not authenticated';
+  END IF;
+
+  IF NOT public.can_manage_manual_external_customer_contact(p_organization_id, p_customer_id) THEN
+    RAISE EXCEPTION 'Permission denied';
+  END IF;
+
+  INSERT INTO public.external_customer_contacts (
+    customer_id,
+    name,
+    email,
+    phone,
+    role,
+    notes,
+    source,
+    source_external_id,
+    source_field,
+    last_synced_at,
+    source_payload
+  )
+  VALUES (
+    p_customer_id,
+    p_name,
+    p_email,
+    p_phone,
+    p_role,
+    p_notes,
+    'manual',
+    NULL,
+    NULL,
+    NULL,
+    NULL
+  )
+  RETURNING * INTO v_row;
+
+  RETURN v_row;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."create_manual_external_customer_contact"("p_organization_id" "uuid", "p_customer_id" "uuid", "p_name" "text", "p_email" "text", "p_phone" "text", "p_role" "text", "p_notes" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."create_operator_checkin_assignment"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_template_id" "uuid", "p_enabled" boolean DEFAULT true) RETURNS TABLE("settings_id" "uuid", "raw_token" "text")
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'extensions', 'pg_temp'
+    AS $$
+DECLARE
+  v_new_token text;
+  v_new_hash text;
+  v_settings_id uuid;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  IF NOT public.is_org_admin(auth.uid(), p_organization_id) THEN
+    RAISE EXCEPTION 'Forbidden';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.equipment e
+    WHERE e.id = p_equipment_id
+      AND e.organization_id = p_organization_id
+  ) THEN
+    RAISE EXCEPTION 'Equipment not found in organization';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.operator_checklist_templates tpl
+    WHERE tpl.id = p_template_id
+      AND tpl.organization_id = p_organization_id
+  ) THEN
+    RAISE EXCEPTION 'Template not found in organization';
+  END IF;
+
+  v_new_token := encode(gen_random_bytes(32), 'hex');
+  v_new_hash := encode(digest(v_new_token, 'sha256'), 'hex');
+
+  INSERT INTO public.equipment_operator_checkin_settings (
+    organization_id,
+    equipment_id,
+    template_id,
+    enabled,
+    public_token_hash,
+    token_rotated_at,
+    token_rotated_by
+  )
+  VALUES (
+    p_organization_id,
+    p_equipment_id,
+    p_template_id,
+    COALESCE(p_enabled, true),
+    v_new_hash,
+    now(),
+    auth.uid()
+  )
+  RETURNING id INTO v_settings_id;
+
+  INSERT INTO public.operator_checkin_token_secrets (settings_id, organization_id, raw_token)
+  VALUES (v_settings_id, p_organization_id, v_new_token);
+
+  settings_id := v_settings_id;
+  raw_token := v_new_token;
+  RETURN NEXT;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."create_operator_checkin_assignment"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_template_id" "uuid", "p_enabled" boolean) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."create_quick_form"("p_organization_id" "uuid", "p_name" "text", "p_description" "text", "p_form_data" "jsonb") RETURNS TABLE("quick_form_id" "uuid", "raw_token" "text")
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'extensions', 'pg_temp'
+    AS $$
+DECLARE
+  v_new_token text;
+  v_new_hash text;
+  v_form_id uuid;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  IF NOT public.is_org_admin(auth.uid(), p_organization_id) THEN
+    RAISE EXCEPTION 'Forbidden';
+  END IF;
+
+  IF p_name IS NULL OR length(trim(p_name)) = 0 THEN
+    RAISE EXCEPTION 'Form name is required';
+  END IF;
+
+  v_new_token := encode(gen_random_bytes(32), 'hex');
+  v_new_hash := encode(digest(v_new_token, 'sha256'), 'hex');
+
+  INSERT INTO public.quick_forms (
+    organization_id,
+    name,
+    description,
+    form_data,
+    is_active,
+    public_token_hash,
+    token_rotated_at,
+    token_rotated_by,
+    created_by
+  )
+  VALUES (
+    p_organization_id,
+    trim(p_name),
+    NULLIF(trim(COALESCE(p_description, '')), ''),
+    COALESCE(p_form_data, '{"fields":[]}'::jsonb),
+    true,
+    v_new_hash,
+    now(),
+    auth.uid(),
+    auth.uid()
+  )
+  RETURNING id INTO v_form_id;
+
+  INSERT INTO public.quick_form_token_secrets (quick_form_id, organization_id, raw_token)
+  VALUES (v_form_id, p_organization_id, v_new_token);
+
+  quick_form_id := v_form_id;
+  raw_token := v_new_token;
+  RETURN NEXT;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."create_quick_form"("p_organization_id" "uuid", "p_name" "text", "p_description" "text", "p_form_data" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."create_quickbooks_oauth_session"("p_organization_id" "uuid", "p_redirect_url" "text" DEFAULT NULL::"text", "p_origin_url" "text" DEFAULT NULL::"text") RETURNS TABLE("session_token" "text", "nonce" "text", "expires_at" timestamp with time zone)
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'extensions', 'pg_temp'
+    AS $$
+DECLARE
+  v_user_id UUID;
+  v_session_token TEXT;
+  v_expires_at TIMESTAMPTZ;
+  v_nonce TEXT;
+BEGIN
+  -- Get current user ID
+  v_user_id := auth.uid();
+
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'User must be authenticated to create OAuth session';
+  END IF;
+
+  -- Validate user is a member of the organization
+  IF NOT EXISTS (
+    SELECT 1 FROM public.organization_members om
+    WHERE om.organization_id = p_organization_id
+    AND om.user_id = v_user_id
+    AND om.status = 'active'
+  ) THEN
+    RAISE EXCEPTION 'User is not a member of the specified organization';
+  END IF;
+
+  -- Validate user has QuickBooks management permission
+  IF NOT public.can_user_manage_quickbooks(v_user_id, p_organization_id) THEN
+    RAISE EXCEPTION 'You do not have permission to connect QuickBooks';
+  END IF;
+
+  -- Generate session token (32 random bytes, base64 encoded = 44 chars)
+  v_session_token := encode(gen_random_bytes(32), 'base64');
+
+  -- Generate nonce for CSRF protection
+  v_nonce := encode(gen_random_bytes(16), 'hex');
+
+  -- Session expires in 1 hour
+  v_expires_at := NOW() + INTERVAL '1 hour';
+
+  -- Insert session
+  INSERT INTO public.quickbooks_oauth_sessions (
+    session_token,
+    organization_id,
+    user_id,
+    nonce,
+    redirect_url,
+    origin_url,
+    expires_at
+  ) VALUES (
+    v_session_token,
+    p_organization_id,
+    v_user_id,
+    v_nonce,
+    p_redirect_url,
+    p_origin_url,
+    v_expires_at
+  );
+
+  RETURN QUERY SELECT v_session_token, v_nonce, v_expires_at;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."create_quickbooks_oauth_session"("p_organization_id" "uuid", "p_redirect_url" "text", "p_origin_url" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."create_quickbooks_oauth_session"("p_organization_id" "uuid", "p_redirect_url" "text", "p_origin_url" "text") IS 'Creates a server-side OAuth session for QuickBooks connection. Returns session token to include in OAuth state. Validates user is admin/owner of organization.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."create_workspace_organization_for_domain"("p_domain" "text", "p_organization_name" "text") RETURNS TABLE("organization_id" "uuid", "domain" "text")
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_user_id uuid;
+  v_domain text;
+  v_org_id uuid;
+BEGIN
+  v_user_id := auth.uid();
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'User must be authenticated';
+  END IF;
+
+  v_domain := public.normalize_domain(p_domain);
+
+  -- Block consumer domains
+  IF v_domain IN ('gmail.com', 'googlemail.com') THEN
+    RAISE EXCEPTION 'Consumer domains are not supported';
+  END IF;
+
+  -- Check if domain already claimed
+  IF EXISTS (
+    SELECT 1 FROM public.workspace_domains d
+    WHERE public.normalize_domain(d.domain) = v_domain
+  ) THEN
+    RAISE EXCEPTION 'Domain already claimed';
+  END IF;
+
+  -- Create the organization
+  INSERT INTO public.organizations (name, plan, member_count, max_members, features)
+  VALUES (
+    p_organization_name,
+    'free',
+    1,
+    5,
+    ARRAY['Equipment Management', 'Work Orders', 'Team Management']
+  )
+  RETURNING id INTO v_org_id;
+
+  -- Add user as owner
+  INSERT INTO public.organization_members (organization_id, user_id, role, status)
+  VALUES (v_org_id, v_user_id, 'owner', 'active')
+  ON CONFLICT DO NOTHING;
+
+  -- Create workspace_domains entry
+  INSERT INTO public.workspace_domains (domain, organization_id)
+  VALUES (v_domain, v_org_id);
+
+  organization_id := v_org_id;
+  domain := v_domain;
+  RETURN NEXT;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."create_workspace_organization_for_domain"("p_domain" "text", "p_organization_name" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."create_workspace_organization_for_domain"("p_domain" "text", "p_organization_name" "text") IS 'Creates a new organization for a Google Workspace domain. Called after Workspace admin verification in OAuth callback.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."delete_equipment_atomic"("p_org" "uuid", "p_equipment" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare job uuid;
+begin
+  if auth.uid() is null or public.is_org_admin(auth.uid(),p_org) is not true then
+    raise exception 'Administrator required' using errcode='42501';
+  end if;
+  perform from public.equipment where id=p_equipment and organization_id=p_org for update;
+  if not found then raise exception 'Equipment unavailable'; end if;
+  -- All callers, including those blocked by a deferred custody FK, roll back as a unit.
+  for job in select id from public.work_orders where equipment_id=p_equipment and organization_id=p_org order by id for update loop
+    if (public.delete_work_order_cascade(job)->>'success') is distinct from 'true' then
+      raise exception 'A work order must be retained';
+    end if;
+  end loop;
+  insert into public.pending_file_removals(bucket,path)
+    select o.bucket_id,o.name from storage.objects o
+    where (o.bucket_id='equipment-manuals' and not exists (select from manual_library.versions v where v.path=o.name) and o.name like p_org::text||'/'||p_equipment::text||'/%')
+       or (o.bucket_id='equipment-note-images' and split_part(o.name,'/',2)=p_equipment::text
+           and exists(select from public.equipment_note_images i join public.equipment_notes n
+             on n.id=i.equipment_note_id where n.equipment_id=p_equipment and i.file_url=o.name))
+    on conflict do nothing;
+  delete from public.equipment_notes where equipment_id=p_equipment and organization_id=p_org;
+  delete from public.scans where equipment_id=p_equipment;
+  delete from public.equipment where id=p_equipment and organization_id=p_org;
+  if not found then raise exception 'Equipment retained'; end if;
+end $$;
+
+
+ALTER FUNCTION "rpc_private"."delete_equipment_atomic"("p_org" "uuid", "p_equipment" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."delete_equipment_note"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_note_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  v_user_id uuid := auth.uid();
+  v_note public.equipment_notes%ROWTYPE;
+BEGIN
+  IF v_user_id IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Authentication required');
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.organization_members om
+    WHERE om.organization_id = p_organization_id
+      AND om.user_id = v_user_id
+      AND om.status = 'active'
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
+  END IF;
+
+  SELECT en.* INTO v_note
+  FROM public.equipment_notes en
+  JOIN public.equipment e ON e.id = en.equipment_id
+  WHERE en.id = p_note_id
+    AND en.equipment_id = p_equipment_id
+    AND e.organization_id = p_organization_id
+  FOR UPDATE OF en;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Note not found');
+  END IF;
+
+  IF NOT (
+    public.is_org_operational_admin(v_user_id, p_organization_id)
+    OR public.is_equipment_team_manager(v_user_id, p_equipment_id)
+    OR v_note.author_id = v_user_id
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
+  END IF;
+
+  DELETE FROM storage.objects o
+  USING public.equipment_note_images ei
+  WHERE ei.equipment_note_id = p_note_id
+    AND o.bucket_id = 'equipment-note-images'
+    AND o.name = ei.file_url
+    AND public.storage_object_path_segment_uuid(o.name, 1) = ei.uploaded_by
+    AND public.storage_object_path_segment_uuid(o.name, 2) = p_equipment_id
+    AND public.storage_object_path_segment_uuid(o.name, 3) = p_note_id;
+
+  DELETE FROM public.equipment_note_images WHERE equipment_note_id = p_note_id;
+  DELETE FROM public.equipment_notes WHERE id = p_note_id;
+
+  PERFORM public.log_audit_entry(
+    p_organization_id,
+    'equipment',
+    p_equipment_id,
+    (SELECT e.name FROM public.equipment e WHERE e.id = p_equipment_id),
+    'DELETE',
+    jsonb_build_object('note_content', v_note.content),
+    jsonb_build_object('note_id', p_note_id, 'source', 'equipment_note_delete')
+  );
+
+  RETURN jsonb_build_object('success', true, 'note_id', p_note_id);
+EXCEPTION WHEN OTHERS THEN
+  RETURN jsonb_build_object('success', false, 'error', 'Failed to delete note: ' || SQLERRM);
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."delete_equipment_note"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_note_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."delete_equipment_note"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_note_id" "uuid") IS 'Delete equipment note with role checks and audit logging. Issue #1185.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."delete_equipment_note_image_audited"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_image_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  v_user_id uuid := auth.uid();
+  v_image public.equipment_note_images%ROWTYPE;
+  v_note public.equipment_notes%ROWTYPE;
+BEGIN
+  IF v_user_id IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Authentication required');
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.organization_members om
+    WHERE om.organization_id = p_organization_id
+      AND om.user_id = v_user_id
+      AND om.status = 'active'
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
+  END IF;
+
+  SELECT ei.* INTO v_image
+  FROM public.equipment_note_images ei
+  JOIN public.equipment_notes en ON en.id = ei.equipment_note_id
+  JOIN public.equipment e ON e.id = en.equipment_id
+  WHERE ei.id = p_image_id
+    AND en.equipment_id = p_equipment_id
+    AND e.organization_id = p_organization_id
+  FOR UPDATE OF ei;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Image not found');
+  END IF;
+
+  SELECT en.* INTO v_note
+  FROM public.equipment_notes en
+  JOIN public.equipment e ON e.id = en.equipment_id
+  WHERE en.id = v_image.equipment_note_id
+    AND en.equipment_id = p_equipment_id
+    AND e.organization_id = p_organization_id;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Note not found');
+  END IF;
+
+  IF NOT (
+    public.is_org_operational_admin(v_user_id, p_organization_id)
+    OR public.is_equipment_team_manager(v_user_id, p_equipment_id)
+    OR public.can_edit_equipment_note(v_user_id, p_organization_id, p_equipment_id, v_note.id)
+    OR v_image.uploaded_by = v_user_id
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
+  END IF;
+
+  DELETE FROM storage.objects
+  WHERE bucket_id = 'equipment-note-images'
+    AND name = v_image.file_url
+    AND public.storage_object_path_segment_uuid(name, 1) = v_image.uploaded_by
+    AND public.storage_object_path_segment_uuid(name, 2) = p_equipment_id
+    AND public.storage_object_path_segment_uuid(name, 3) = v_image.equipment_note_id;
+
+  DELETE FROM public.equipment_note_images WHERE id = p_image_id;
+
+  PERFORM public.log_audit_entry(
+    p_organization_id,
+    'equipment',
+    p_equipment_id,
+    (SELECT e.name FROM public.equipment e WHERE e.id = p_equipment_id),
+    'DELETE',
+    jsonb_build_object('image_file_name', v_image.file_name),
+    jsonb_build_object('note_id', v_note.id, 'image_id', p_image_id, 'source', 'equipment_note_image_delete')
+  );
+
+  RETURN jsonb_build_object('success', true, 'image_id', p_image_id);
+EXCEPTION WHEN OTHERS THEN
+  RETURN jsonb_build_object('success', false, 'error', 'Failed to delete image: ' || SQLERRM);
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."delete_equipment_note_image_audited"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_image_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."delete_manual_external_customer_contact"("p_organization_id" "uuid", "p_contact_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  v_org_id uuid;
+  v_source text;
+  v_source_external_id text;
+  v_source_field text;
+  v_customer_id uuid;
+BEGIN
+  IF (SELECT auth.uid()) IS NULL THEN
+    RAISE EXCEPTION 'Not authenticated';
+  END IF;
+
+  SELECT
+    ecc.customer_id,
+    ecc.source,
+    ecc.source_external_id,
+    ecc.source_field,
+    c.organization_id
+  INTO
+    v_customer_id,
+    v_source,
+    v_source_external_id,
+    v_source_field,
+    v_org_id
+  FROM public.external_customer_contacts ecc
+  JOIN public.customers c ON c.id = ecc.customer_id
+  WHERE ecc.id = p_contact_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Contact not found';
+  END IF;
+
+  IF v_org_id IS DISTINCT FROM p_organization_id THEN
+    RAISE EXCEPTION 'Customer not found';
+  END IF;
+
+  IF public.is_org_operational_admin((SELECT auth.uid()), v_org_id) THEN
+    NULL;
+  ELSIF v_source = 'manual'
+    AND v_source_external_id IS NULL
+    AND v_source_field IS NULL
+    AND public.can_manage_manual_external_customer_contact(p_organization_id, v_customer_id) THEN
+    NULL;
+  ELSE
+    RAISE EXCEPTION 'Permission denied';
+  END IF;
+
+  DELETE FROM public.external_customer_contacts WHERE id = p_contact_id;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."delete_manual_external_customer_contact"("p_organization_id" "uuid", "p_contact_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."delete_operator_checklist_template"("p_template_id" "uuid") RETURNS integer
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_org_id uuid;
+  v_disabled_count integer;
+  v_has_submissions boolean;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  SELECT organization_id INTO v_org_id
+  FROM public.operator_checklist_templates
+  WHERE id = p_template_id
+  FOR UPDATE;
+
+  IF v_org_id IS NULL THEN
+    RAISE EXCEPTION 'Template not found';
+  END IF;
+
+  IF NOT public.is_org_admin(auth.uid(), v_org_id) THEN
+    RAISE EXCEPTION 'Forbidden';
+  END IF;
+
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.operator_checkin_submissions
+    WHERE template_id = p_template_id
+      AND organization_id = v_org_id
+  ) INTO v_has_submissions;
+
+  IF NOT v_has_submissions THEN
+    IF EXISTS (
+      SELECT 1
+      FROM public.operator_checkin_submissions
+      WHERE template_id = p_template_id
+        AND organization_id IS DISTINCT FROM v_org_id
+    ) THEN
+      RAISE EXCEPTION 'Cannot purge template: cross-organization submission references detected';
+    END IF;
+
+    DELETE FROM public.equipment_operator_checkin_settings
+    WHERE template_id = p_template_id
+      AND organization_id = v_org_id;
+
+    DELETE FROM public.operator_checklist_templates
+    WHERE id = p_template_id
+      AND organization_id = v_org_id
+      AND NOT EXISTS (
+        SELECT 1
+        FROM public.operator_checkin_submissions
+        WHERE template_id = p_template_id
+          AND organization_id = v_org_id
+      );
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Template purge blocked: submissions exist';
+    END IF;
+
+    RETURN -1;
+  END IF;
+
+  UPDATE public.equipment_operator_checkin_settings
+  SET enabled = false,
+      updated_at = now()
+  WHERE template_id = p_template_id
+    AND organization_id = v_org_id
+    AND enabled = true;
+
+  GET DIAGNOSTICS v_disabled_count = ROW_COUNT;
+
+  UPDATE public.operator_checklist_templates
+  SET is_active = false,
+      updated_by = auth.uid(),
+      updated_at = now()
+  WHERE id = p_template_id
+    AND organization_id = v_org_id;
+
+  RETURN v_disabled_count;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."delete_operator_checklist_template"("p_template_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."delete_organization"("p_organization_id" "uuid", "p_confirmation_name" "text", "p_force" boolean DEFAULT false) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_current_user_id UUID;
+  v_org_name TEXT;
+  v_member_count INTEGER;
+  v_equipment_count INTEGER;
+  v_work_order_count INTEGER;
+BEGIN
+  v_current_user_id := auth.uid();
+
+  IF v_current_user_id IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Not authenticated');
+  END IF;
+
+  -- Validate caller is the owner
+  IF NOT EXISTS (
+    SELECT 1 FROM organization_members
+    WHERE organization_id = p_organization_id
+      AND user_id = v_current_user_id
+      AND role = 'owner'
+      AND status = 'active'
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Only the owner can delete the organization');
+  END IF;
+
+  -- Get organization name
+  SELECT name INTO v_org_name
+  FROM organizations WHERE id = p_organization_id;
+
+  IF v_org_name IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Organization not found');
+  END IF;
+
+  -- Validate confirmation name matches
+  IF LOWER(TRIM(p_confirmation_name)) != LOWER(TRIM(v_org_name)) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Organization name does not match');
+  END IF;
+
+  -- Count active members (excluding owner)
+  SELECT COUNT(*) INTO v_member_count
+  FROM organization_members
+  WHERE organization_id = p_organization_id
+    AND role != 'owner'
+    AND status = 'active';
+
+  -- If there are other members and not forcing, reject
+  IF v_member_count > 0 AND NOT p_force THEN
+    RETURN jsonb_build_object(
+      'success', false,
+      'error', 'Cannot delete organization with active members. Remove all members first or use force option.',
+      'member_count', v_member_count
+    );
+  END IF;
+
+  -- Get counts for audit
+  SELECT COUNT(*) INTO v_equipment_count
+  FROM equipment WHERE organization_id = p_organization_id;
+
+  SELECT COUNT(*) INTO v_work_order_count
+  FROM work_orders WHERE organization_id = p_organization_id;
+
+  -- Check if owner has another organization
+  -- If not, create a personal org before deletion
+  IF NOT EXISTS (
+    SELECT 1 FROM organization_members om
+    WHERE om.user_id = v_current_user_id
+      AND om.role = 'owner'
+      AND om.status = 'active'
+      AND om.organization_id != p_organization_id
+  ) THEN
+    -- Create new personal organization for owner
+    DECLARE
+      v_user_name TEXT;
+      v_new_org_id UUID;
+    BEGIN
+      SELECT name INTO v_user_name
+      FROM profiles WHERE id = v_current_user_id;
+
+      INSERT INTO organizations (name, plan, member_count, max_members, features)
+      VALUES (
+        COALESCE(v_user_name, 'My') || '''s Organization',
+        'free',
+        1,
+        5,
+        ARRAY['Equipment Management', 'Work Orders', 'Team Management']
+      )
+      RETURNING id INTO v_new_org_id;
+
+      -- Register as personal organization
+      INSERT INTO personal_organizations (user_id, organization_id)
+      VALUES (v_current_user_id, v_new_org_id)
+      ON CONFLICT (user_id) DO UPDATE SET organization_id = v_new_org_id;
+
+      INSERT INTO organization_members (organization_id, user_id, role, status)
+      VALUES (v_new_org_id, v_current_user_id, 'owner', 'active');
+    END;
+  END IF;
+
+  -- Log the deletion before we delete (this audit entry will have NULL org_id after delete)
+  INSERT INTO audit_log (
+    organization_id,
+    entity_type,
+    entity_id,
+    entity_name,
+    action,
+    actor_id,
+    changes,
+    metadata
+  ) VALUES (
+    p_organization_id,
+    'organization',
+    p_organization_id,
+    v_org_name,
+    'DELETE',
+    v_current_user_id,
+    jsonb_build_object(
+      'equipment_deleted', v_equipment_count,
+      'work_orders_deleted', v_work_order_count,
+      'members_removed', v_member_count + 1  -- +1 for owner
+    ),
+    jsonb_build_object(
+      'deleted_by', v_current_user_id,
+      'force', p_force
+    )
+  );
+
+  -- Delete the organization (CASCADE handles related data)
+  -- Audit log entries will have organization_id set to NULL (SET NULL constraint)
+  DELETE FROM organizations WHERE id = p_organization_id;
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'message', 'Organization "' || v_org_name || '" has been deleted',
+    'deleted_stats', jsonb_build_object(
+      'equipment', v_equipment_count,
+      'work_orders', v_work_order_count,
+      'members_removed', v_member_count
+    )
+  );
+
+EXCEPTION WHEN OTHERS THEN
+  RETURN jsonb_build_object('success', false, 'error', SQLERRM);
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."delete_organization"("p_organization_id" "uuid", "p_confirmation_name" "text", "p_force" boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."delete_organization"("p_organization_id" "uuid", "p_confirmation_name" "text", "p_force" boolean) IS 'Deletes an organization and all its data. Audit logs are preserved with NULL organization_id for regulatory compliance.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."delete_work_order_cascade"("p_work_order_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare org uuid;
+begin
+  select organization_id into org from public.work_orders where id=p_work_order_id for update;
+  if not found or auth.uid() is null or public.is_org_admin(auth.uid(),org) is not true then
+    return jsonb_build_object('success',false,'error','Work order unavailable');
+  end if;
+  insert into public.pending_file_removals(bucket,path)
+    select o.bucket_id,o.name from public.work_order_images i join storage.objects o
+      on o.bucket_id='work-order-images' and o.name=i.file_url
+      where i.work_order_id=p_work_order_id and split_part(o.name,'/',2)=p_work_order_id::text
+    on conflict do nothing;
+  update public.work_orders set primary_image_id=null where id=p_work_order_id;
+  delete from public.work_order_images where work_order_id=p_work_order_id;
+  delete from public.preventative_maintenance where work_order_id=p_work_order_id;
+  delete from public.work_order_notes where work_order_id=p_work_order_id;
+  delete from public.work_order_costs where work_order_id=p_work_order_id;
+  delete from public.work_order_status_history where work_order_id=p_work_order_id;
+  delete from public.work_order_equipment where work_order_id=p_work_order_id;
+  delete from public.quickbooks_export_logs where work_order_id=p_work_order_id;
+  delete from public.work_orders where id=p_work_order_id;
+  if not found then raise exception 'Order retained'; end if;
+  return jsonb_build_object('success',true,'work_order_id',p_work_order_id,'organization_id',org);
+exception when others then
+  return jsonb_build_object('success',false,'error','Deletion failed');
+end $$;
+
+
+ALTER FUNCTION "rpc_private"."delete_work_order_cascade"("p_work_order_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."delete_work_order_cascade"("p_work_order_id" "uuid") IS 'Permanently deletes a work order, related rows, and storage objects. Org owners/admins only. Storage cleanup is best-effort and scoped to objects under the work order folder.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."delete_work_order_note"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  v_user_id uuid := auth.uid();
+  v_note public.work_order_notes%ROWTYPE;
+BEGIN
+  IF v_user_id IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Authentication required');
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.organization_members om
+    WHERE om.organization_id = p_organization_id
+      AND om.user_id = v_user_id
+      AND om.status = 'active'
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
+  END IF;
+
+  SELECT won.* INTO v_note
+  FROM public.work_order_notes won
+  JOIN public.work_orders wo ON wo.id = won.work_order_id
+  WHERE won.id = p_note_id
+    AND won.work_order_id = p_work_order_id
+    AND wo.organization_id = p_organization_id
+  FOR UPDATE OF won;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Note not found');
+  END IF;
+
+  IF NOT (
+    public.is_org_operational_admin(v_user_id, p_organization_id)
+    OR public.is_work_order_team_manager(v_user_id, p_work_order_id)
+    OR v_note.author_id = v_user_id
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
+  END IF;
+
+  DELETE FROM storage.objects o
+  USING public.work_order_images wi
+  WHERE wi.note_id = p_note_id
+    AND wi.work_order_id = p_work_order_id
+    AND o.bucket_id = 'work-order-images'
+    AND o.name = wi.file_url
+    AND public.storage_object_path_segment_uuid(o.name, 1) = wi.uploaded_by
+    AND public.storage_object_path_segment_uuid(o.name, 2) = p_work_order_id
+    AND public.storage_object_path_segment_uuid(o.name, 3) = p_note_id;
+
+  DELETE FROM public.work_order_images
+  WHERE note_id = p_note_id AND work_order_id = p_work_order_id;
+
+  DELETE FROM public.work_order_notes WHERE id = p_note_id;
+
+  PERFORM public.log_audit_entry(
+    p_organization_id,
+    'work_order',
+    p_work_order_id,
+    (SELECT wo.title FROM public.work_orders wo WHERE wo.id = p_work_order_id),
+    'DELETE',
+    jsonb_build_object('note_content', v_note.content),
+    jsonb_build_object('note_id', p_note_id, 'source', 'work_order_note_delete')
+  );
+
+  RETURN jsonb_build_object('success', true, 'note_id', p_note_id);
+EXCEPTION WHEN OTHERS THEN
+  RETURN jsonb_build_object('success', false, 'error', 'Failed to delete note: ' || SQLERRM);
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."delete_work_order_note"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."delete_work_order_note"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid") IS 'Delete work order note with role checks and audit logging. Issue #1185.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."delete_work_order_note_image_audited"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_image_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  v_user_id uuid := auth.uid();
+  v_image public.work_order_images%ROWTYPE;
+  v_note_id uuid;
+BEGIN
+  IF v_user_id IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Authentication required');
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.organization_members om
+    WHERE om.organization_id = p_organization_id
+      AND om.user_id = v_user_id
+      AND om.status = 'active'
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
+  END IF;
+
+  SELECT wi.* INTO v_image
+  FROM public.work_order_images wi
+  JOIN public.work_orders wo ON wo.id = wi.work_order_id
+  WHERE wi.id = p_image_id
+    AND wi.work_order_id = p_work_order_id
+    AND wo.organization_id = p_organization_id
+  FOR UPDATE OF wi;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Image not found');
+  END IF;
+
+  v_note_id := v_image.note_id;
+
+  IF NOT (
+    public.is_org_operational_admin(v_user_id, p_organization_id)
+    OR public.is_work_order_team_manager(v_user_id, p_work_order_id)
+    OR (v_note_id IS NOT NULL AND public.can_edit_work_order_note(v_user_id, p_organization_id, p_work_order_id, v_note_id))
+    OR v_image.uploaded_by = v_user_id
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
+  END IF;
+
+  DELETE FROM storage.objects
+  WHERE bucket_id = 'work-order-images'
+    AND name = v_image.file_url
+    AND public.storage_object_path_segment_uuid(name, 1) = v_image.uploaded_by
+    AND public.storage_object_path_segment_uuid(name, 2) = p_work_order_id
+    AND (v_note_id IS NULL OR public.storage_object_path_segment_uuid(name, 3) = v_note_id);
+
+  DELETE FROM public.work_order_images WHERE id = p_image_id;
+
+  PERFORM public.log_audit_entry(
+    p_organization_id,
+    'work_order',
+    p_work_order_id,
+    (SELECT wo.title FROM public.work_orders wo WHERE wo.id = p_work_order_id),
+    'DELETE',
+    jsonb_build_object('image_file_name', v_image.file_name),
+    jsonb_build_object('note_id', v_note_id, 'image_id', p_image_id, 'source', 'work_order_note_image_delete')
+  );
+
+  RETURN jsonb_build_object('success', true, 'image_id', p_image_id);
+EXCEPTION WHEN OTHERS THEN
+  RETURN jsonb_build_object('success', false, 'error', 'Failed to delete image: ' || SQLERRM);
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."delete_work_order_note_image_audited"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_image_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."disconnect_google_workspace"("p_organization_id" "uuid", "p_also_unclaim_domain" boolean DEFAULT false) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_user_id uuid;
+  v_user_role text;
+  v_domain text;
+  v_credentials_deleted int := 0;
+  v_domain_unclaimed int := 0;
+  v_directory_users_deleted int := 0;
+BEGIN
+  v_user_id := auth.uid();
+
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'Not authenticated';
+  END IF;
+
+  SELECT role INTO v_user_role
+  FROM public.organization_members
+  WHERE organization_id = p_organization_id
+    AND user_id = v_user_id
+    AND status = 'active';
+
+  IF v_user_role IS NULL OR v_user_role NOT IN ('owner', 'admin') THEN
+    RAISE EXCEPTION 'Must be organization owner or admin to disconnect Google Workspace';
+  END IF;
+
+  SELECT domain INTO v_domain
+  FROM public.google_workspace_credentials
+  WHERE organization_id = p_organization_id
+  LIMIT 1;
+
+  DELETE FROM public.google_workspace_credentials
+  WHERE organization_id = p_organization_id;
+  GET DIAGNOSTICS v_credentials_deleted = ROW_COUNT;
+
+  DELETE FROM public.google_workspace_directory_users
+  WHERE organization_id = p_organization_id;
+  GET DIAGNOSTICS v_directory_users_deleted = ROW_COUNT;
+
+  DELETE FROM public.workspace_domains
+  WHERE organization_id = p_organization_id;
+  GET DIAGNOSTICS v_domain_unclaimed = ROW_COUNT;
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'credentials_deleted', v_credentials_deleted,
+    'directory_users_deleted', v_directory_users_deleted,
+    'domain_unclaimed', v_domain_unclaimed,
+    'domain', v_domain
+  );
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."disconnect_google_workspace"("p_organization_id" "uuid", "p_also_unclaim_domain" boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."disconnect_google_workspace"("p_organization_id" "uuid", "p_also_unclaim_domain" boolean) IS 'Disconnects Google Workspace OAuth credentials, directory cache, and releases the workspace domain claim. p_also_unclaim_domain is deprecated and ignored (retained for deploy compatibility).';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."disconnect_quickbooks"("p_organization_id" "uuid", "p_realm_id" "text" DEFAULT NULL::"text") RETURNS TABLE("success" boolean, "message" "text")
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  target uuid;
+begin
+  select id into target from public.quickbooks_credentials where organization_id=p_organization_id
+    and (p_realm_id is null or realm_id=p_realm_id);
+  if public.queue_quickbooks_disconnect(p_organization_id,target,auth.uid()) then
+    return query select true,'Exports paused. Intuit revocation pending.'::text;
+  else
+    return query select false,'Could not disconnect QuickBooks. Refresh and try again.'::text;
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."disconnect_quickbooks"("p_organization_id" "uuid", "p_realm_id" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."disconnect_quickbooks"("p_organization_id" "uuid", "p_realm_id" "text") IS 'Disconnects QuickBooks by deleting credentials for an organization. Only admin/owner can disconnect. Optionally specify realm_id to disconnect specific connection.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."enqueue_export_job"("p_organization_id" "uuid", "p_report_type" "text", "p_payload" "jsonb" DEFAULT '{}'::"jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+DECLARE
+  v_user_id uuid := (SELECT auth.uid());
+  v_log_id uuid;
+  v_msg_id bigint;
+  v_allowed boolean;
+  v_is_admin boolean;
+  v_team_ids uuid[];
+  v_client_team_ids uuid[];
+  v_sanitized_payload jsonb;
+  k uuid := (p_payload->>'requestId')::uuid;
+  digest text := md5(jsonb_build_array(p_report_type,p_payload)::text);
+  prior public.mutation_receipts;
+  result jsonb;
+BEGIN
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication required'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT public.is_org_member(v_user_id, p_organization_id) THEN
+    RAISE EXCEPTION 'Access denied: not an active organization member'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF p_report_type NOT IN ('equipment', 'work-orders') THEN
+    RAISE EXCEPTION 'Unsupported async report type: %', p_report_type
+      USING ERRCODE = '22023';
+  END IF;
+
+  v_is_admin := public.is_org_admin(v_user_id, p_organization_id);
+
+  IF p_report_type = 'equipment' AND NOT v_is_admin THEN
+    RAISE EXCEPTION 'Access denied: organization admin required for equipment export'
+      USING ERRCODE = '42501';
+  END IF;
+
+  v_sanitized_payload := COALESCE(p_payload, '{}'::jsonb);
+
+  IF p_report_type = 'work-orders' THEN
+    IF v_is_admin THEN
+      IF jsonb_typeof(v_sanitized_payload -> 'accessibleTeamIds') = 'array' THEN
+        SELECT COALESCE(array_agg(value::uuid), ARRAY[]::uuid[])
+        INTO v_client_team_ids
+        FROM jsonb_array_elements_text(v_sanitized_payload -> 'accessibleTeamIds') AS value
+        WHERE value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+
+        v_sanitized_payload := jsonb_set(
+          v_sanitized_payload,
+          '{accessibleTeamIds}',
+          to_jsonb(v_client_team_ids),
+          true
+        );
+      ELSE
+        v_sanitized_payload := v_sanitized_payload - 'accessibleTeamIds';
+      END IF;
+    ELSE
+      SELECT COALESCE(array_agg(tm.team_id), ARRAY[]::uuid[])
+      INTO v_team_ids
+      FROM public.team_members tm
+      JOIN public.teams t ON t.id = tm.team_id
+      WHERE tm.user_id = v_user_id
+        AND t.organization_id = p_organization_id
+        AND tm.role IN (
+          'requestor'::public.team_member_role,
+          'viewer'::public.team_member_role
+        );
+
+      IF jsonb_typeof(v_sanitized_payload -> 'accessibleTeamIds') = 'array' THEN
+        SELECT COALESCE(array_agg(value::uuid), ARRAY[]::uuid[])
+        INTO v_client_team_ids
+        FROM jsonb_array_elements_text(v_sanitized_payload -> 'accessibleTeamIds') AS value
+        WHERE value ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+
+        v_team_ids := ARRAY(
+          SELECT unnest(v_team_ids)
+          INTERSECT
+          SELECT unnest(v_client_team_ids)
+        );
+      END IF;
+
+      IF cardinality(v_team_ids) = 0 THEN
+        RETURN jsonb_build_object(
+          'success', false,
+          'code', 'forbidden',
+          'error', 'Access denied: no team-scoped work order export permission'
+        );
+      END IF;
+
+      v_sanitized_payload := jsonb_set(
+        v_sanitized_payload,
+        '{accessibleTeamIds}',
+        to_jsonb(v_team_ids),
+        true
+      );
+    END IF;
+  END IF;
+
+  IF k IS NULL THEN RAISE EXCEPTION 'Export request key required' USING ERRCODE='22023'; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('exports:'||p_organization_id||':'||v_user_id,0));
+  SELECT * INTO prior FROM public.mutation_receipts
+  WHERE kind='export' AND scope_id=p_organization_id AND actor_id=v_user_id AND request_key=k::text;
+  IF FOUND THEN
+    IF prior.fingerprint <> digest THEN RAISE EXCEPTION 'Conflicting export request' USING ERRCODE='PT409'; END IF;
+    RETURN prior.result;
+  END IF;
+  SELECT public.check_export_rate_limit(v_user_id, p_organization_id) INTO v_allowed;
+  IF NOT COALESCE(v_allowed, false) THEN
+    RETURN jsonb_build_object(
+      'success', false,
+      'code', 'rate_limited',
+      'error', 'Rate limit exceeded. Please wait before requesting another export.'
+    );
+  END IF;
+
+  INSERT INTO public.export_request_log (
+    user_id,
+    organization_id,
+    report_type,
+    row_count,
+    status,
+    job_mode,
+    delivery,
+    request_payload
+  ) VALUES (
+    v_user_id,
+    p_organization_id,
+    p_report_type,
+    0,
+    'pending',
+    'async',
+    'storage',
+    v_sanitized_payload
+  )
+  RETURNING id INTO v_log_id;
+
+  SELECT send INTO v_msg_id
+  FROM pgmq_public.send(
+    'exports',
+    jsonb_build_object(
+      'export_log_id', v_log_id,
+      'organization_id', p_organization_id,
+      'user_id', v_user_id,
+      'report_type', p_report_type
+    ),
+    0
+  ) AS send
+  LIMIT 1;
+
+  UPDATE public.export_request_log
+  SET pgmq_msg_id = v_msg_id
+  WHERE id = v_log_id;
+
+  result := jsonb_build_object(
+    'success', true,
+    'jobId', v_log_id,
+    'status', 'pending',
+    'pgmqMsgId', v_msg_id
+  );
+  INSERT INTO public.mutation_receipts(kind,scope_id,actor_id,request_key,fingerprint,result)
+    VALUES ('export',p_organization_id,v_user_id,k::text,digest,result);
+  RETURN result;
+END;
+$_$;
+
+
+ALTER FUNCTION "rpc_private"."enqueue_export_job"("p_organization_id" "uuid", "p_report_type" "text", "p_payload" "jsonb") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."enqueue_export_job"("p_organization_id" "uuid", "p_report_type" "text", "p_payload" "jsonb") IS 'Creates an async export_request_log row and enqueues a pgmq exports message; sanitizes work-order team scope from DB memberships (#1193/#1205).';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."export_equipment_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[] DEFAULT ARRAY['name'::"text", 'manufacturer'::"text", 'model'::"text", 'serial_number'::"text", 'status'::"text", 'location'::"text", 'team_name'::"text"], "p_status" "text" DEFAULT NULL::"text", "p_team_id" "uuid" DEFAULT NULL::"uuid", "p_location" "text" DEFAULT NULL::"text", "p_limit" integer DEFAULT 50000) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  v_limit integer := LEAST(GREATEST(COALESCE(p_limit, 50000), 1), 50000);
+  v_rows jsonb;
+BEGIN
+  IF (SELECT auth.uid()) IS NULL THEN
+    RAISE EXCEPTION 'Authentication required'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT public.is_org_member((SELECT auth.uid()), p_organization_id) THEN
+    RAISE EXCEPTION 'Access denied: not an active organization member'
+      USING ERRCODE = '42501';
+  END IF;
+
+  -- Equipment CSV is admin-console only (matches export-report gate).
+  IF NOT public.is_org_admin((SELECT auth.uid()), p_organization_id) THEN
+    RAISE EXCEPTION 'Access denied: organization admin required for equipment export'
+      USING ERRCODE = '42501';
+  END IF;
+
+  SELECT COALESCE(jsonb_agg(row_to_json(shaped)::jsonb ORDER BY shaped.name), '[]'::jsonb)
+  INTO v_rows
+  FROM (
+    SELECT
+      e.id,
+      e.name,
+      e.manufacturer,
+      e.model,
+      e.serial_number,
+      e.status,
+      e.location,
+      t.name AS team_name,
+      e.installation_date,
+      e.last_maintenance,
+      e.working_hours,
+      e.warranty_expiration,
+      e.notes,
+      e.created_at,
+      e.custom_attributes
+    FROM public.equipment e
+    LEFT JOIN public.teams t ON t.id = e.team_id
+    WHERE e.organization_id = p_organization_id
+      AND (p_status IS NULL OR e.status = p_status)
+      AND (p_team_id IS NULL OR e.team_id = p_team_id)
+      AND (p_location IS NULL OR e.location ILIKE '%' || p_location || '%')
+    ORDER BY e.name
+    LIMIT v_limit
+  ) shaped;
+
+  -- Return only requested columns (+ id for URL building) to cut egress.
+  RETURN (
+    SELECT COALESCE(jsonb_agg(
+      (
+        SELECT jsonb_object_agg(key, value)
+        FROM jsonb_each(row_obj)
+        WHERE key = ANY (p_columns || ARRAY['id']::text[])
+      )
+    ), '[]'::jsonb)
+    FROM jsonb_array_elements(v_rows) AS row_obj
+  );
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."export_equipment_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_location" "text", "p_limit" integer) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."export_equipment_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_location" "text", "p_limit" integer) IS 'Returns pre-shaped equipment export rows as JSONB with only requested columns (#1193).';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[] DEFAULT ARRAY['title'::"text", 'status'::"text", 'priority'::"text", 'assignee_name'::"text", 'team_name'::"text", 'equipment_name'::"text", 'created_date'::"text"], "p_status" "text" DEFAULT NULL::"text", "p_team_id" "uuid" DEFAULT NULL::"uuid", "p_priority" "text" DEFAULT NULL::"text", "p_date_from" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_date_to" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_accessible_team_ids" "uuid"[] DEFAULT NULL::"uuid"[], "p_limit" integer DEFAULT 50000, "p_export_job_id" "uuid" DEFAULT NULL::"uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  v_limit integer := LEAST(GREATEST(COALESCE(p_limit, 50000), 1), 50000);
+  v_actor uuid := auth.uid();
+  v_is_admin boolean;
+  v_team_ids uuid[];
+  v_rows jsonb;
+BEGIN
+  -- The queue worker has no user session. Resolve the original requester
+  -- from a running job and recheck their membership at execution time.
+  IF p_export_job_id IS NOT NULL THEN
+    IF auth.role() IS DISTINCT FROM 'service_role' THEN
+      RAISE EXCEPTION 'Worker access required' USING ERRCODE = '42501';
+    END IF;
+    SELECT j.user_id INTO v_actor FROM public.export_request_log j
+    WHERE j.id=p_export_job_id AND j.organization_id=p_organization_id
+      AND j.job_mode='async' AND j.report_type='work-orders' AND j.status='processing';
+  END IF;
+
+  IF v_actor IS NULL THEN
+    RAISE EXCEPTION 'Authentication required'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT public.is_org_member(v_actor, p_organization_id) THEN
+    RAISE EXCEPTION 'Access denied: not an active organization member'
+      USING ERRCODE = '42501';
+  END IF;
+
+  v_is_admin := public.is_org_admin(v_actor, p_organization_id);
+
+  IF NOT v_is_admin THEN
+    -- Scoped exporters (requestor/viewer) — intersect client team list with
+    -- real memberships so callers cannot widen scope.
+    SELECT COALESCE(array_agg(tm.team_id), ARRAY[]::uuid[])
+    INTO v_team_ids
+    FROM public.team_members tm
+    JOIN public.teams t ON t.id = tm.team_id
+    WHERE tm.user_id = v_actor
+      AND t.organization_id = p_organization_id
+      AND tm.role IN ('requestor'::public.team_member_role, 'viewer'::public.team_member_role);
+
+    IF p_accessible_team_ids IS NOT NULL THEN
+      v_team_ids := ARRAY(
+        SELECT unnest(v_team_ids)
+        INTERSECT
+        SELECT unnest(p_accessible_team_ids)
+      );
+    END IF;
+
+    IF cardinality(v_team_ids) = 0 THEN
+      RETURN '[]'::jsonb;
+    END IF;
+  ELSE
+    v_team_ids := p_accessible_team_ids;
+  END IF;
+
+  SELECT COALESCE(jsonb_agg(row_to_json(shaped)::jsonb ORDER BY shaped.created_date DESC), '[]'::jsonb)
+  INTO v_rows
+  FROM (
+    SELECT
+      wo.id,
+      case when v_is_admin then wo.title else repair_desk.service_text(wo.title) end as title,
+      case when v_is_admin then wo.description else repair_desk.service_text(wo.description) end as description,
+      wo.status,
+      wo.priority,
+      wo.assignee_name,
+      t.name AS team_name,
+      eq.name AS equipment_name,
+      wo.created_date,
+      wo.due_date,
+      wo.completed_date,
+      wo.estimated_hours,
+      wo.has_pm
+    FROM public.work_orders wo
+    LEFT JOIN public.equipment eq ON eq.id = wo.equipment_id
+    LEFT JOIN public.teams t ON t.id = eq.team_id
+    WHERE wo.organization_id = p_organization_id
+      AND eq.organization_id = p_organization_id
+      AND (v_is_admin OR service_passport.is_live_equipment(eq.id))
+      AND (v_team_ids IS NULL OR eq.team_id = ANY (v_team_ids))
+      AND (p_status IS NULL OR wo.status::text = p_status)
+      AND (p_team_id IS NULL OR eq.team_id = p_team_id)
+      AND (p_priority IS NULL OR wo.priority::text = p_priority)
+      AND (p_date_from IS NULL OR wo.created_date >= p_date_from)
+      AND (p_date_to IS NULL OR wo.created_date <= p_date_to)
+    ORDER BY wo.created_date DESC
+    LIMIT v_limit
+  ) shaped;
+
+  RETURN (
+    SELECT COALESCE(jsonb_agg(
+      (
+        SELECT jsonb_object_agg(key, value)
+        FROM jsonb_each(row_obj)
+        WHERE key = ANY (p_columns || ARRAY['id']::text[])
+      )
+    ), '[]'::jsonb)
+    FROM jsonb_array_elements(v_rows) AS row_obj
+  );
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer, "p_export_job_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer, "p_export_job_id" "uuid") IS 'Exports authorized work orders. Queued exports recheck the request owner and current custody.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."get_audit_log_timeline"("p_organization_id" "uuid", "p_bucket" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_entity_type" "text" DEFAULT NULL::"text", "p_action" "text" DEFAULT NULL::"text", "p_actor_id" "uuid" DEFAULT NULL::"uuid", "p_search" "text" DEFAULT NULL::"text") RETURNS TABLE("bucket" timestamp with time zone, "action" "text", "count" bigint)
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+  -- Whitelist the bucket unit. Prevents arbitrary date_trunc units from
+  -- being passed in via the RPC parameter, which would otherwise widen
+  -- the attack surface beyond what the histogram needs.
+  IF p_bucket NOT IN ('minute', 'hour', 'day') THEN
+    RAISE EXCEPTION 'invalid bucket: %, must be one of minute, hour, day', p_bucket
+      USING ERRCODE = '22023';
+  END IF;
+
+  -- Owner/admin guard (issue #1122). Mirrors the audit_log SELECT policy.
+  -- SECURITY DEFINER bypasses RLS, so the access check must be
+  -- re-implemented here.
+  -- Active owners/admins only: live support (status 'support') is excluded.
+  IF NOT public.user_is_org_admin(p_organization_id, (SELECT auth.uid())) THEN
+    RAISE EXCEPTION 'access denied' USING ERRCODE = '42501';
+  END IF;
+
+  RETURN QUERY
+  SELECT
+    date_trunc(p_bucket, al.created_at) AS bucket,
+    al.action,
+    count(*)::BIGINT AS count
+  FROM public.audit_log al
+  WHERE al.organization_id = p_organization_id
+    AND al.created_at >= p_date_from
+    AND al.created_at < p_date_to
+    AND (p_entity_type IS NULL OR al.entity_type = p_entity_type)
+    AND (p_action IS NULL OR al.action = p_action)
+    AND (p_actor_id IS NULL OR al.actor_id = p_actor_id)
+    AND (
+      p_search IS NULL
+      OR al.entity_name ILIKE '%' || p_search || '%'
+      OR al.actor_name ILIKE '%' || p_search || '%'
+    )
+  GROUP BY 1, 2
+  ORDER BY 1;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."get_audit_log_timeline"("p_organization_id" "uuid", "p_bucket" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_entity_type" "text", "p_action" "text", "p_actor_id" "uuid", "p_search" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."get_audit_log_timeline"("p_organization_id" "uuid", "p_bucket" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_entity_type" "text", "p_action" "text", "p_actor_id" "uuid", "p_search" "text") IS 'Aggregates audit_log entries into time buckets (minute / hour / day) for the organization audit log timeline histogram. Access is restricted to active org owners/admins via is_org_admin because audit data is sensitive high-privilege information (issue #1122); the check is inline because SECURITY DEFINER bypasses RLS. The bucket parameter is whitelisted to prevent arbitrary date_trunc unit injection. Issues #641 / #1122.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."get_dashboard_trends"("p_org_id" "uuid", "p_days" integer DEFAULT 7, "p_team_id" "uuid" DEFAULT NULL::"uuid", "p_unassigned" boolean DEFAULT false) RETURNS TABLE("total_equipment_series" integer[], "total_equipment_delta" integer, "total_equipment_direction" "text", "overdue_work_series" integer[], "overdue_work_delta" integer, "overdue_work_direction" "text", "total_work_orders_series" integer[], "total_work_orders_delta" integer, "total_work_orders_direction" "text", "needs_attention_series" integer[], "needs_attention_delta" integer, "needs_attention_direction" "text")
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_days integer := GREATEST(LEAST(COALESCE(p_days, 7), 90), 2);
+  v_today date := (now() AT TIME ZONE 'UTC')::date;
+  v_window_start date := v_today - (v_days - 1);
+  v_prior_end date := v_window_start - 1;
+  v_prior_start date := v_prior_end - (v_days - 1);
+BEGIN
+  IF NOT public.is_org_member(auth.uid(), p_org_id) THEN
+    RAISE EXCEPTION 'Not a member of organization %', p_org_id
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF p_unassigned AND p_team_id IS NOT NULL THEN
+    RAISE EXCEPTION 'p_unassigned and p_team_id are mutually exclusive'
+      USING ERRCODE = '22023';
+  END IF;
+
+  IF p_team_id IS NOT NULL THEN
+    IF NOT EXISTS (
+      SELECT 1 FROM public.teams t
+      WHERE t.id = p_team_id AND t.organization_id = p_org_id
+    ) THEN
+      RAISE EXCEPTION 'Team % is not in organization %', p_team_id, p_org_id
+        USING ERRCODE = '22023';
+    END IF;
+  END IF;
+
+  RETURN QUERY
+  WITH
+  request_context AS (
+    SELECT
+      auth.uid() AS user_id,
+      public.is_org_operational_admin(auth.uid(), p_org_id) AS is_org_admin
+  ),
+  accessible_team_ids AS (
+    SELECT tm.team_id
+    FROM public.team_members tm
+    JOIN public.teams t ON t.id = tm.team_id
+    JOIN request_context rc ON true
+    WHERE tm.user_id = rc.user_id
+      AND t.organization_id = p_org_id
+  ),
+  accessible_equipment AS (
+    SELECT e.id, e.status, e.created_at::date AS created_day
+    FROM public.equipment e
+    JOIN request_context rc ON true
+    WHERE e.organization_id = p_org_id
+      AND (
+        rc.is_org_admin
+        OR (
+          e.team_id IS NOT NULL
+          AND e.team_id IN (SELECT team_id FROM accessible_team_ids)
+        )
+      )
+      AND (
+        (NOT COALESCE(p_unassigned, false) AND p_team_id IS NULL)
+        OR (COALESCE(p_unassigned, false) AND e.team_id IS NULL)
+        OR (p_team_id IS NOT NULL AND e.team_id = p_team_id)
+      )
+  ),
+  accessible_wo AS (
+    SELECT
+      w.id,
+      w.status,
+      w.created_date::date AS created_day,
+      w.due_date::date AS due_day,
+      w.completed_date::date AS completed_day
+    FROM public.work_orders w
+    WHERE w.organization_id = p_org_id
+      AND w.equipment_id IN (SELECT id FROM accessible_equipment)
+  ),
+  day_series AS (
+    SELECT generate_series(v_prior_start, v_today, interval '1 day')::date AS day
+  ),
+  baseline_equipment AS (
+    SELECT
+      count(*)::integer AS total,
+      count(*) FILTER (WHERE status IN ('maintenance', 'inactive'))::integer AS needs_attention
+    FROM accessible_equipment
+    WHERE created_day < v_prior_start
+  ),
+  baseline_wo AS (
+    SELECT count(*)::integer AS total
+    FROM accessible_wo
+    WHERE created_day < v_prior_start
+  ),
+  equipment_daily_created AS (
+    SELECT
+      e.created_day AS day,
+      count(*)::integer AS total_new,
+      count(*) FILTER (WHERE e.status IN ('maintenance', 'inactive'))::integer AS needs_attention_new
+    FROM accessible_equipment e
+    GROUP BY e.created_day
+  ),
+  eq_daily AS (
+    SELECT
+      d.day,
+      (b.total + SUM(COALESCE(ed.total_new, 0)) OVER (ORDER BY d.day))::integer AS total_equipment,
+      (b.needs_attention + SUM(COALESCE(ed.needs_attention_new, 0)) OVER (ORDER BY d.day))::integer AS needs_attention
+    FROM day_series d
+    CROSS JOIN baseline_equipment b
+    LEFT JOIN equipment_daily_created ed ON ed.day = d.day
+  ),
+  work_orders_daily_created AS (
+    SELECT
+      w.created_day AS day,
+      count(*)::integer AS total_new
+    FROM accessible_wo w
+    GROUP BY w.created_day
+  ),
+  wo_daily_created AS (
+    SELECT
+      d.day,
+      (b.total + SUM(COALESCE(wd.total_new, 0)) OVER (ORDER BY d.day))::integer AS total_work_orders
+    FROM day_series d
+    CROSS JOIN baseline_wo b
+    LEFT JOIN work_orders_daily_created wd ON wd.day = d.day
+  ),
+  overdue_events AS (
+    SELECT
+      e.event_day,
+      SUM(e.delta)::integer AS net_delta
+    FROM (
+      SELECT
+        GREATEST(w.due_day, v_prior_start) AS event_day,
+        1 AS delta
+      FROM accessible_wo w
+      WHERE w.due_day IS NOT NULL
+        AND w.status NOT IN ('completed', 'cancelled')
+        AND COALESCE(w.completed_day - 1, v_today) >= GREATEST(w.due_day, v_prior_start)
+
+      UNION ALL
+
+      SELECT
+        LEAST(COALESCE(w.completed_day - 1, v_today), v_today) + 1 AS event_day,
+        -1 AS delta
+      FROM accessible_wo w
+      WHERE w.due_day IS NOT NULL
+        AND w.status NOT IN ('completed', 'cancelled')
+        AND COALESCE(w.completed_day - 1, v_today) >= GREATEST(w.due_day, v_prior_start)
+        AND LEAST(COALESCE(w.completed_day - 1, v_today), v_today) + 1 <= v_today
+    ) e
+    GROUP BY e.event_day
+  ),
+  overdue_daily AS (
+    SELECT
+      d.day,
+      SUM(COALESCE(oe.net_delta, 0)) OVER (ORDER BY d.day)::integer AS overdue_work
+    FROM day_series d
+    LEFT JOIN overdue_events oe ON oe.event_day = d.day
+  ),
+  merged AS (
+    SELECT
+      d.day,
+      eq.total_equipment,
+      eq.needs_attention,
+      wc.total_work_orders,
+      od.overdue_work
+    FROM day_series d
+    JOIN eq_daily eq ON eq.day = d.day
+    JOIN wo_daily_created wc ON wc.day = d.day
+    JOIN overdue_daily od ON od.day = d.day
+  ),
+  current_agg AS (
+    SELECT
+      array_agg(total_equipment ORDER BY day) FILTER (WHERE day >= v_window_start) AS te_series,
+      array_agg(needs_attention ORDER BY day) FILTER (WHERE day >= v_window_start) AS na_series,
+      array_agg(total_work_orders ORDER BY day) FILTER (WHERE day >= v_window_start) AS twos_series,
+      array_agg(overdue_work ORDER BY day) FILTER (WHERE day >= v_window_start) AS ow_series,
+      COALESCE(SUM(total_new) FILTER (WHERE day BETWEEN v_window_start AND v_today), 0) AS te_curr_window,
+      COALESCE(SUM(total_new) FILTER (WHERE day BETWEEN v_prior_start AND v_prior_end), 0) AS te_prior_window,
+      COALESCE(SUM(needs_attention_new) FILTER (WHERE day BETWEEN v_window_start AND v_today), 0) AS na_curr_window,
+      COALESCE(SUM(needs_attention_new) FILTER (WHERE day BETWEEN v_prior_start AND v_prior_end), 0) AS na_prior_window,
+      COALESCE(SUM(wo_new) FILTER (WHERE day BETWEEN v_window_start AND v_today), 0) AS twos_curr_window,
+      COALESCE(SUM(wo_new) FILTER (WHERE day BETWEEN v_prior_start AND v_prior_end), 0) AS twos_prior_window,
+      avg(overdue_work) FILTER (WHERE day >= v_window_start) AS ow_curr_avg,
+      avg(overdue_work) FILTER (WHERE day <  v_window_start) AS ow_prior_avg
+    FROM (
+      SELECT
+        m.*,
+        COALESCE(ed.total_new, 0)::integer AS total_new,
+        COALESCE(ed.needs_attention_new, 0)::integer AS needs_attention_new,
+        COALESCE(wd.total_new, 0)::integer AS wo_new
+      FROM merged m
+      LEFT JOIN equipment_daily_created ed ON ed.day = m.day
+      LEFT JOIN work_orders_daily_created wd ON wd.day = m.day
+    ) daily
+  )
+  SELECT
+    te_series::integer[] AS total_equipment_series,
+    CASE
+      WHEN te_prior_window = 0 THEN NULL
+      ELSE round(((te_curr_window - te_prior_window)::numeric / te_prior_window::numeric) * 100)::integer
+    END AS total_equipment_delta,
+    CASE
+      WHEN te_prior_window = 0 THEN 'flat'
+      WHEN te_curr_window > te_prior_window THEN 'up'
+      WHEN te_curr_window < te_prior_window THEN 'down'
+      ELSE 'flat'
+    END AS total_equipment_direction,
+
+    ow_series::integer[] AS overdue_work_series,
+    CASE
+      WHEN ow_prior_avg IS NULL OR ow_prior_avg = 0 THEN NULL
+      ELSE round(((COALESCE(ow_curr_avg, 0) - ow_prior_avg) / ow_prior_avg) * 100)::integer
+    END AS overdue_work_delta,
+    CASE
+      WHEN ow_prior_avg IS NULL OR ow_prior_avg = 0 THEN 'flat'
+      WHEN COALESCE(ow_curr_avg, 0) > ow_prior_avg THEN 'up'
+      WHEN COALESCE(ow_curr_avg, 0) < ow_prior_avg THEN 'down'
+      ELSE 'flat'
+    END AS overdue_work_direction,
+
+    twos_series::integer[] AS total_work_orders_series,
+    CASE
+      WHEN twos_prior_window = 0 THEN NULL
+      ELSE round(((twos_curr_window - twos_prior_window)::numeric / twos_prior_window::numeric) * 100)::integer
+    END AS total_work_orders_delta,
+    CASE
+      WHEN twos_prior_window = 0 THEN 'flat'
+      WHEN twos_curr_window > twos_prior_window THEN 'up'
+      WHEN twos_curr_window < twos_prior_window THEN 'down'
+      ELSE 'flat'
+    END AS total_work_orders_direction,
+
+    na_series::integer[] AS needs_attention_series,
+    CASE
+      WHEN na_prior_window = 0 THEN NULL
+      ELSE round(((na_curr_window - na_prior_window)::numeric / na_prior_window::numeric) * 100)::integer
+    END AS needs_attention_delta,
+    CASE
+      WHEN na_prior_window = 0 THEN 'flat'
+      WHEN na_curr_window > na_prior_window THEN 'up'
+      WHEN na_curr_window < na_prior_window THEN 'down'
+      ELSE 'flat'
+    END AS needs_attention_direction
+  FROM current_agg;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."get_dashboard_trends"("p_org_id" "uuid", "p_days" integer, "p_team_id" "uuid", "p_unassigned" boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."get_dashboard_trends"("p_org_id" "uuid", "p_days" integer, "p_team_id" "uuid", "p_unassigned" boolean) IS 'Dashboard sparkline + trend data for the four StatsGrid KPIs. Optional p_team_id / p_unassigned narrow equipment scope to match TopBar team filter; RBAC is still derived server-side from auth.uid(). See #1075.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."get_equipment_pm_status"("p_equipment_id" "uuid") RETURNS TABLE("equipment_id" "uuid", "last_pm_completed_at" timestamp with time zone, "interval_value" integer, "interval_type" "text", "is_overdue" boolean, "days_overdue" integer, "hours_overdue" numeric, "template_name" "text", "source" "text")
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_last_pm              record;
+  v_interval_value       integer;
+  v_interval_type        text;
+  v_template_name        text;
+  v_source               text;
+  v_is_overdue           boolean := false;
+  v_days_overdue         integer;
+  v_hours_overdue        numeric;
+  v_equipment_hours      numeric;
+  v_equipment_org_id     uuid;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT e.organization_id INTO v_equipment_org_id
+  FROM public.equipment e
+  WHERE e.id = p_equipment_id
+    AND service_passport.service_tag_team_access(e.organization_id,e.team_id,e.id);
+
+  IF v_equipment_org_id IS NULL THEN
+    RETURN;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.organization_members
+    WHERE organization_id = v_equipment_org_id
+      AND user_id = auth.uid()
+      AND status = 'active'
+  ) THEN
+    RAISE EXCEPTION 'Access denied: not an active member of this organization'
+      USING ERRCODE = '42501';
+  END IF;
+
+  SELECT pm.completed_at,
+         pm.equipment_working_hours_at_completion
+  INTO v_last_pm
+  FROM public.preventative_maintenance pm
+  WHERE pm.equipment_id = p_equipment_id
+    AND pm.status = 'completed'
+    AND pm.completed_at IS NOT NULL
+  ORDER BY pm.completed_at DESC
+  LIMIT 1;
+
+  IF v_last_pm IS NULL THEN
+    RETURN;
+  END IF;
+
+  SELECT r.interval_value, r.interval_type, r.template_name, r.source
+  INTO v_interval_value, v_interval_type, v_template_name, v_source
+  FROM public.resolve_effective_pm_interval_policy(p_equipment_id) r
+  LIMIT 1;
+
+  IF v_interval_value IS NULL THEN
+    RETURN;
+  END IF;
+
+  IF v_interval_type = 'days' THEN
+    v_days_overdue := (now()::date - v_last_pm.completed_at::date) - v_interval_value;
+    v_is_overdue := v_days_overdue > 0;
+
+  ELSIF v_interval_type = 'hours' THEN
+    SELECT working_hours INTO v_equipment_hours
+    FROM public.equipment WHERE id = p_equipment_id;
+
+    IF v_equipment_hours IS NOT NULL AND v_last_pm.equipment_working_hours_at_completion IS NOT NULL THEN
+      v_hours_overdue := v_equipment_hours
+                         - v_last_pm.equipment_working_hours_at_completion
+                         - v_interval_value;
+      v_is_overdue := v_hours_overdue > 0;
+    END IF;
+  END IF;
+
+  RETURN QUERY
+  SELECT
+    p_equipment_id,
+    v_last_pm.completed_at,
+    v_interval_value,
+    v_interval_type,
+    v_is_overdue,
+    v_days_overdue,
+    v_hours_overdue,
+    v_template_name,
+    v_source;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."get_equipment_pm_status"("p_equipment_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."get_export_job_status"("p_job_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  actor uuid := auth.uid();
+  job public.export_request_log%ROWTYPE;
+BEGIN
+  IF actor IS NULL THEN RAISE EXCEPTION 'Authentication required' USING ERRCODE='42501'; END IF;
+  SELECT * INTO job FROM public.export_request_log WHERE id=p_job_id AND user_id=actor;
+  IF NOT FOUND OR NOT public.is_org_member(actor,job.organization_id) THEN
+    RETURN jsonb_build_object('success',false,'code','not_found');
+  END IF;
+  RETURN jsonb_build_object(
+    'success',true,'jobId',job.id,'status',job.status,'reportType',job.report_type,
+    'rowCount',job.row_count,'errorMessage',job.error_message,'requestedAt',job.requested_at,
+    'startedAt',job.started_at,'completedAt',job.completed_at,'jobMode',job.job_mode,'delivery',job.delivery
+  );
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."get_export_job_status"("p_job_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."get_export_job_status"("p_job_id" "uuid") IS 'Returns pollable status for an async export job owned by the caller or org admin (#1193).';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."get_google_workspace_connection_status"("p_organization_id" "uuid") RETURNS TABLE("is_connected" boolean, "domain" "text", "connected_at" timestamp with time zone, "access_token_expires_at" timestamp with time zone, "scopes" "text", "connected_email" "text")
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_user_id uuid;
+  v_credentials record;
+BEGIN
+  v_user_id := auth.uid();
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'User must be authenticated';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.organization_members om
+    WHERE om.organization_id = p_organization_id
+      AND om.user_id = v_user_id
+      AND om.status = 'active'
+      AND om.role IN ('owner', 'admin')
+  ) THEN
+    RAISE EXCEPTION 'Only organization administrators can view Google Workspace connection';
+  END IF;
+
+  SELECT
+    gwc.domain,
+    gwc.created_at,
+    gwc.access_token_expires_at,
+    gwc.scopes,
+    gwc.connected_email
+  INTO v_credentials
+  FROM public.google_workspace_credentials gwc
+  WHERE gwc.organization_id = p_organization_id
+  ORDER BY gwc.created_at DESC
+  LIMIT 1;
+
+  IF v_credentials IS NULL THEN
+    RETURN QUERY SELECT
+      false::boolean,
+      NULL::text,
+      NULL::timestamptz,
+      NULL::timestamptz,
+      NULL::text,
+      NULL::text;
+    RETURN;
+  END IF;
+
+  RETURN QUERY SELECT
+    true::boolean,
+    v_credentials.domain,
+    v_credentials.created_at,
+    v_credentials.access_token_expires_at,
+    v_credentials.scopes,
+    v_credentials.connected_email;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."get_google_workspace_connection_status"("p_organization_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."get_google_workspace_connection_status"("p_organization_id" "uuid") IS 'Returns Google Workspace connection metadata for an organization, including connected admin email.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."get_invitation_by_token_secure"("p_token" "uuid") RETURNS TABLE("id" "uuid", "organization_id" "uuid", "organization_name" "text", "email" "text", "role" "text", "status" "text", "expires_at" timestamp with time zone, "message" "text", "invited_by_name" "text")
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  invitation_email text;
+  current_user_email text;
+BEGIN
+  -- Get the current user's email (will be null if not authenticated)
+  current_user_email := auth.email();
+
+  -- First check if the invitation exists and get the email
+  SELECT oi.email INTO invitation_email
+  FROM organization_invitations oi
+  WHERE oi.invitation_token = p_token
+    AND oi.status = 'pending'
+    AND oi.expires_at > now();
+
+  -- If invitation not found or expired, return empty result
+  IF invitation_email IS NULL THEN
+    RETURN;
+  END IF;
+
+  -- If user is authenticated, validate their email matches the invitation
+  IF current_user_email IS NOT NULL THEN
+    IF lower(trim(invitation_email)) != lower(trim(current_user_email)) THEN
+      -- Authenticated user's email doesn't match invitation - deny access
+      RETURN;
+    END IF;
+  END IF;
+
+  -- User is either:
+  -- 1. Unauthenticated (can proceed to sign up)
+  -- 2. Authenticated and email matches (can proceed to accept)
+  -- Return the invitation details
+  RETURN QUERY
+  SELECT
+    oi.id,
+    oi.organization_id,
+    o.name as organization_name,
+    oi.email,
+    oi.role,
+    oi.status,
+    oi.expires_at,
+    oi.message,
+    p.name as invited_by_name
+  FROM organization_invitations oi
+  JOIN organizations o ON o.id = oi.organization_id
+  LEFT JOIN profiles p ON p.id = oi.invited_by
+  WHERE oi.invitation_token = p_token
+    AND oi.status = 'pending'
+    AND oi.expires_at > now();
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."get_invitation_by_token_secure"("p_token" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."get_invitation_by_token_secure"("p_token" "uuid") IS 'Securely retrieves invitation details by token - allows unauthenticated users to view invitations for signup, validates authenticated users email matches';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."get_invitations_atomic"("user_uuid" "uuid", "org_id" "uuid") RETURNS TABLE("id" "uuid", "email" "text", "role" "text", "status" "text", "message" "text", "created_at" timestamp with time zone, "expires_at" timestamp with time zone, "accepted_at" timestamp with time zone, "declined_at" timestamp with time zone, "expired_at" timestamp with time zone, "slot_reserved" boolean, "slot_purchase_id" "uuid", "organization_id" "uuid", "organization_name" "text", "delivery_status" "text", "attempted_at" timestamp with time zone)
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  caller uuid := auth.uid();
+  address text;
+  manager boolean;
+begin
+  if caller is null or user_uuid is distinct from caller then raise exception 'Sign in again'; end if;
+  if org_id is null then
+    select lower(u.email) into address from auth.users u
+      where u.id=caller and u.email_confirmed_at is not null and u.deleted_at is null;
+    if address is null then return; end if;
+  else
+    select m.role in ('owner','admin') into manager from public.organization_members m
+      where m.organization_id=org_id and m.user_id=caller and m.status='active';
+    if not found then return; end if;
+  end if;
+  return query
+  select i.id,i.email,i.role::text,i.status::text,i.message,i.created_at,i.expires_at,i.accepted_at,
+    i.declined_at,i.expired_at,i.slot_reserved,i.slot_purchase_id,i.organization_id,o.name,
+    case when d.sent_at is not null and d.outcome is distinct from 'in_app' then 'accepted'
+         when d.outcome is not null then d.outcome
+         when d.started_at > now()-interval '45 seconds' then 'sending'
+         when d.started_at is not null then 'unconfirmed' end,
+    d.started_at
+  from public.organization_invitations i join public.organizations o on o.id=i.organization_id
+  left join lateral (
+    select a.started_at,a.sent_at,a.outcome from public.invitation_deliveries a
+    where a.organization_id=i.organization_id and a.invitation_id=i.id and manager
+    order by a.started_at desc limit 1
+  ) d on true
+  where (i.organization_id=org_id and (manager or i.invited_by=caller))
+    or (org_id is null and lower(i.email)=address and i.status='pending'
+      and i.accepted_at is null and i.expires_at>now())
+  order by i.created_at desc;
+end;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."get_invitations_atomic"("user_uuid" "uuid", "org_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."get_org_equipment_pm_statuses"("p_organization_id" "uuid") RETURNS TABLE("equipment_id" "uuid", "last_pm_completed_at" timestamp with time zone, "interval_value" integer, "interval_type" "text", "is_overdue" boolean, "days_overdue" integer, "hours_overdue" numeric, "template_name" "text", "source" "text")
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.organization_members
+    WHERE organization_id = p_organization_id
+      AND user_id = auth.uid()
+      AND status = 'active'
+  ) THEN
+    RAISE EXCEPTION 'Access denied: not an active member of this organization'
+      USING ERRCODE = '42501';
+  END IF;
+
+  RETURN QUERY
+  SELECT s.*
+  FROM public.equipment e
+  CROSS JOIN LATERAL public.get_equipment_pm_status(e.id) s
+  WHERE e.organization_id = p_organization_id;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."get_org_equipment_pm_statuses"("p_organization_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."get_organization_deletion_stats"("p_organization_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_current_user_id UUID;
+  v_member_count INTEGER;
+  v_equipment_count INTEGER;
+  v_work_order_count INTEGER;
+  v_team_count INTEGER;
+  v_inventory_count INTEGER;
+BEGIN
+  v_current_user_id := auth.uid();
+
+  IF v_current_user_id IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Not authenticated');
+  END IF;
+
+  -- Validate caller is the owner
+  IF NOT EXISTS (
+    SELECT 1 FROM organization_members
+    WHERE organization_id = p_organization_id
+      AND user_id = v_current_user_id
+      AND role = 'owner'
+      AND status = 'active'
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Only the owner can view deletion stats');
+  END IF;
+
+  -- Count members (excluding owner)
+  SELECT COUNT(*) INTO v_member_count
+  FROM organization_members
+  WHERE organization_id = p_organization_id
+    AND role != 'owner'
+    AND status = 'active';
+
+  -- Count equipment
+  SELECT COUNT(*) INTO v_equipment_count
+  FROM equipment
+  WHERE organization_id = p_organization_id;
+
+  -- Count work orders
+  SELECT COUNT(*) INTO v_work_order_count
+  FROM work_orders
+  WHERE organization_id = p_organization_id;
+
+  -- Count teams
+  SELECT COUNT(*) INTO v_team_count
+  FROM teams
+  WHERE organization_id = p_organization_id;
+
+  -- Count inventory items
+  SELECT COUNT(*) INTO v_inventory_count
+  FROM inventory_items
+  WHERE organization_id = p_organization_id;
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'member_count', v_member_count,
+    'equipment_count', v_equipment_count,
+    'work_order_count', v_work_order_count,
+    'team_count', v_team_count,
+    'inventory_count', v_inventory_count,
+    'can_delete', v_member_count = 0
+  );
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."get_organization_deletion_stats"("p_organization_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."get_organization_deletion_stats"("p_organization_id" "uuid") IS 'Get statistics about what will be deleted when an organization is deleted.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."get_organization_storage_mb"("org_id" "uuid") RETURNS bigint
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  total_bytes bigint;
+begin
+  select coalesce(sum(i.file_size),0) into total_bytes
+    from public.equipment_note_images i join public.equipment_notes n on n.id=i.equipment_note_id
+    join public.equipment e on e.id=n.equipment_id where e.organization_id=org_id;
+  select total_bytes+coalesce(sum(i.file_size),0) into total_bytes
+    from public.work_order_images i join public.work_orders w on w.id=i.work_order_id where w.organization_id=org_id;
+  select total_bytes+coalesce(sum(i.file_size),0) into total_bytes
+    from public.inventory_item_images i where i.organization_id=org_id;
+  select total_bytes+coalesce(sum((o.metadata->>'size')::bigint),0) into total_bytes
+    from storage.objects o where o.bucket_id in ('equipment-manuals','private-evidence') and split_part(o.name,'/',1)=org_id::text;
+  return round(total_bytes / 1048576.0);
+end;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."get_organization_storage_mb"("org_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."get_organization_storage_mb"("org_id" "uuid") IS 'Organization storage in MB including images, manuals and private document versions.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."get_pending_transfer_requests"() RETURNS TABLE("id" "uuid", "organization_id" "uuid", "organization_name" "text", "from_user_id" "uuid", "from_user_name" "text", "to_user_id" "uuid", "to_user_name" "text", "transfer_reason" "text", "created_at" timestamp with time zone, "expires_at" timestamp with time zone, "is_incoming" boolean)
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_current_user_id UUID;
+BEGIN
+  v_current_user_id := auth.uid();
+
+  RETURN QUERY
+  SELECT
+    otr.id,
+    otr.organization_id,
+    o.name AS organization_name,
+    otr.from_user_id,
+    otr.from_user_name,
+    otr.to_user_id,
+    otr.to_user_name,
+    otr.transfer_reason,
+    otr.created_at,
+    otr.expires_at,
+    (otr.to_user_id = v_current_user_id) AS is_incoming
+  FROM ownership_transfer_requests otr
+  JOIN organizations o ON o.id = otr.organization_id
+  WHERE otr.status = 'pending'
+    AND otr.expires_at > NOW()
+    AND (otr.from_user_id = v_current_user_id OR otr.to_user_id = v_current_user_id);
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."get_pending_transfer_requests"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."get_pending_transfer_requests"() IS 'Get all pending transfer requests for the current user (both incoming and outgoing).';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."get_pending_workspace_personal_org_merge_requests"() RETURNS TABLE("id" "uuid", "workspace_org_id" "uuid", "workspace_org_name" "text", "requested_by_user_id" "uuid", "requested_by_name" "text", "requested_for_user_id" "uuid", "requested_for_name" "text", "request_reason" "text", "created_at" timestamp with time zone, "expires_at" timestamp with time zone, "is_incoming" boolean)
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_current_user_id uuid;
+BEGIN
+  v_current_user_id := auth.uid();
+
+  RETURN QUERY
+  SELECT
+    r.id,
+    r.workspace_org_id,
+    o.name AS workspace_org_name,
+    r.requested_by_user_id,
+    r.requested_by_name,
+    r.requested_for_user_id,
+    r.requested_for_name,
+    r.request_reason,
+    r.created_at,
+    r.expires_at,
+    (r.requested_for_user_id = v_current_user_id) AS is_incoming
+  FROM public.workspace_personal_org_merge_requests r
+  JOIN public.organizations o ON o.id = r.workspace_org_id
+  WHERE r.status = 'pending'
+    AND r.expires_at > now()
+    AND (r.requested_for_user_id = v_current_user_id OR r.requested_by_user_id = v_current_user_id);
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."get_pending_workspace_personal_org_merge_requests"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."get_pending_workspace_personal_org_merge_requests"() IS 'Get all pending personal org merge requests for the current user (incoming/outgoing).';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."get_personal_org_merge_preview"("p_workspace_org_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_user_id uuid;
+  v_personal_org_id uuid;
+BEGIN
+  v_user_id := auth.uid();
+
+  IF v_user_id IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Not authenticated');
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.organization_members om
+    WHERE om.organization_id = p_workspace_org_id
+      AND om.user_id = v_user_id
+      AND om.status = 'active'
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'User is not a member of the specified organization');
+  END IF;
+
+  SELECT organization_id INTO v_personal_org_id
+  FROM public.personal_organizations
+  WHERE user_id = v_user_id;
+
+  IF v_personal_org_id IS NULL THEN
+    RETURN jsonb_build_object('success', true, 'has_personal_org', false);
+  END IF;
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'has_personal_org', true,
+    'personal_org_id', v_personal_org_id,
+    'equipment_count', (SELECT COUNT(*) FROM public.equipment WHERE organization_id = v_personal_org_id),
+    'work_orders_count', (SELECT COUNT(*) FROM public.work_orders WHERE organization_id = v_personal_org_id),
+    'pm_templates_count', (SELECT COUNT(*) FROM public.pm_checklist_templates WHERE organization_id = v_personal_org_id),
+    'pm_records_count', (SELECT COUNT(*) FROM public.preventative_maintenance WHERE organization_id = v_personal_org_id),
+    'inventory_items_count', (SELECT COUNT(*) FROM public.inventory_items WHERE organization_id = v_personal_org_id),
+    'customers_count', (SELECT COUNT(*) FROM public.customers WHERE organization_id = v_personal_org_id),
+    'teams_count', (SELECT COUNT(*) FROM public.teams WHERE organization_id = v_personal_org_id)
+  );
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."get_personal_org_merge_preview"("p_workspace_org_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."get_personal_org_merge_preview"("p_workspace_org_id" "uuid") IS 'Returns counts of personal org data for the authenticated user for consent UI.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."get_product_onboarding_status"("p_organization_id" "uuid") RETURNS TABLE("needs_onboarding" boolean, "teams_count" bigint, "equipment_count" bigint, "completed_at" timestamp with time zone, "is_org_admin" boolean)
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_user_id uuid := auth.uid();
+  v_role text;
+  v_status text;
+  v_completed_at timestamptz;
+  v_teams_count bigint := 0;
+  v_equipment_count bigint := 0;
+  v_skip_invite_onboarding boolean := false;
+BEGIN
+  IF v_user_id IS NULL THEN
+    RETURN;
+  END IF;
+
+  SELECT om.role, om.status, om.product_onboarding_completed_at
+  INTO v_role, v_status, v_completed_at
+  FROM public.organization_members om
+  WHERE om.organization_id = p_organization_id
+    AND om.user_id = v_user_id
+  LIMIT 1;
+
+  IF v_role IS NULL OR v_status IS DISTINCT FROM 'active' THEN
+    needs_onboarding := false;
+    teams_count := 0;
+    equipment_count := 0;
+    completed_at := NULL;
+    is_org_admin := false;
+    RETURN NEXT;
+    RETURN;
+  END IF;
+
+  is_org_admin := v_role IN ('owner', 'admin');
+  completed_at := v_completed_at;
+
+  SELECT COUNT(*)::bigint INTO v_teams_count
+  FROM public.teams t
+  WHERE t.organization_id = p_organization_id;
+
+  SELECT COUNT(*)::bigint INTO v_equipment_count
+  FROM public.equipment e
+  WHERE e.organization_id = p_organization_id;
+
+  teams_count := v_teams_count;
+  equipment_count := v_equipment_count;
+
+  IF is_org_admin
+    AND v_completed_at IS NULL
+    AND EXISTS (
+      SELECT 1
+      FROM public.personal_organizations po
+      WHERE po.user_id = v_user_id
+        AND po.organization_id = p_organization_id
+    )
+    AND (
+      EXISTS (
+        SELECT 1
+        FROM auth.users u
+        JOIN public.organization_invitations oi
+          ON public.normalize_email(oi.email) = public.normalize_email(u.email)
+        WHERE u.id = v_user_id
+          AND oi.status = 'pending'
+          AND oi.expires_at > now()
+          AND oi.invited_by IS DISTINCT FROM v_user_id
+          AND oi.organization_id <> p_organization_id
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM public.organization_members om_other
+        WHERE om_other.user_id = v_user_id
+          AND om_other.organization_id <> p_organization_id
+          AND om_other.status = 'active'
+          AND om_other.access_source IN ('invitation', 'provisioned')
+      )
+    ) THEN
+    v_skip_invite_onboarding := true;
+  END IF;
+
+  needs_onboarding := is_org_admin
+    AND v_completed_at IS NULL
+    AND NOT (v_teams_count > 0 AND v_equipment_count > 0)
+    AND NOT v_skip_invite_onboarding;
+
+  RETURN NEXT;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."get_product_onboarding_status"("p_organization_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."get_product_onboarding_status"("p_organization_id" "uuid") IS 'Returns whether the current user must complete product onboarding for the given organization. Established orgs with teams and equipment bypass the wizard; invited signup users skip the checklist on their personal org.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."get_quickbooks_connection_status"("p_organization_id" "uuid") RETURNS TABLE("is_connected" boolean, "realm_id" "text", "connected_at" timestamp with time zone, "access_token_expires_at" timestamp with time zone, "refresh_token_expires_at" timestamp with time zone, "is_access_token_valid" boolean, "is_refresh_token_valid" boolean, "scopes" "text", "company_name" "text", "environment" "text", "connection_id" "uuid", "review_state" "text", "can_confirm" boolean, "review_deadline" timestamp with time zone, "mapping_count" integer, "switching" boolean)
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  c public.quickbooks_credentials;
+  r public.quickbooks_connection_reviews;
+begin
+  if public.can_user_manage_quickbooks(auth.uid(),p_organization_id) is not true then
+    raise exception 'You do not have permission to view QuickBooks connection status';
+  end if;
+  select * into c from public.quickbooks_credentials where organization_id=p_organization_id;
+  select * into r from public.quickbooks_connection_reviews where organization_id=p_organization_id and status<>'disconnected';
+  return query select c.id is not null,coalesce(c.realm_id,r.realm_id),c.created_at,
+    c.access_token_expires_at,c.refresh_token_expires_at,coalesce(c.access_token_expires_at>now(),false),
+    coalesce(c.refresh_token_expires_at>now(),false),c.scopes,coalesce(c.company_name,r.company_name),
+    coalesce(c.environment,r.environment),coalesce(c.id,r.id),
+    case when r.status='review' and r.review_deadline<=now() then 'expired' else r.status end,
+    coalesce(r.status='review' and r.initiated_by=auth.uid() and r.review_deadline>now(),false),
+    r.review_deadline,public.quickbooks_mapping_count(p_organization_id),
+    r.status is not null and (r.last_realm is distinct from r.realm_id or
+      (r.last_environment is not null and r.last_environment<>r.environment));
+end;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."get_quickbooks_connection_status"("p_organization_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."get_support_access_status"("p_organization_id" "uuid") RETURNS TABLE("grant_id" "uuid", "granted_at" timestamp with time zone, "expires_at" timestamp with time zone, "granted_by_name" "text", "source" "text")
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+  SELECT g.id, g.granted_at, g.expires_at, p.name, g.source
+  FROM public.organization_support_grants g
+  LEFT JOIN public.profiles p ON p.id = g.granted_by
+  WHERE g.organization_id = p_organization_id
+    AND g.revoked_at IS NULL
+    AND g.expires_at > now()
+    AND public.is_org_member((SELECT auth.uid()), p_organization_id);
+$$;
+
+
+ALTER FUNCTION "rpc_private"."get_support_access_status"("p_organization_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."get_support_access_status"("p_organization_id" "uuid") IS 'The live EquipQR Support grant for an organization, visible to its members.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."get_user_invitations_safe"("user_uuid" "uuid", "org_id" "uuid") RETURNS TABLE("id" "uuid", "email" "text", "role" "text", "status" "text", "message" "text", "created_at" timestamp with time zone, "expires_at" timestamp with time zone, "accepted_at" timestamp with time zone, "declined_at" timestamp with time zone, "expired_at" timestamp with time zone, "slot_reserved" boolean, "slot_purchase_id" "uuid")
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+  -- Use the fixed bypass function
+  IF public.check_admin_bypass_fixed(user_uuid, org_id) THEN
+    RETURN QUERY
+    SELECT
+      oi.id, oi.email, oi.role, oi.status, oi.message,
+      oi.created_at, oi.expires_at, oi.accepted_at,
+      oi.declined_at, oi.expired_at, oi.slot_reserved,
+      oi.slot_purchase_id
+    FROM organization_invitations oi
+    WHERE oi.organization_id = org_id
+    ORDER BY oi.created_at DESC;
+  ELSE
+    RETURN QUERY
+    SELECT
+      oi.id, oi.email, oi.role, oi.status, oi.message,
+      oi.created_at, oi.expires_at, oi.accepted_at,
+      oi.declined_at, oi.expired_at, oi.slot_reserved,
+      oi.slot_purchase_id
+    FROM organization_invitations oi
+    WHERE oi.organization_id = org_id
+      AND oi.invited_by = user_uuid
+    ORDER BY oi.created_at DESC;
+  END IF;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."get_user_invitations_safe"("user_uuid" "uuid", "org_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."get_user_org_role_direct"("user_uuid" "uuid", "org_id" "uuid") RETURNS "text"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+  SELECT role
+  FROM organization_members
+  WHERE user_id = user_uuid
+    AND organization_id = org_id
+    AND (status = 'active' OR (status = 'support' AND public.support_grant_is_live(support_grant_id)))
+  LIMIT 1;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."get_user_org_role_direct"("user_uuid" "uuid", "org_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."get_user_quickbooks_permission"("p_organization_id" "uuid") RETURNS boolean
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_user_id UUID;
+BEGIN
+  v_user_id := auth.uid();
+
+  IF v_user_id IS NULL THEN
+    RETURN false;
+  END IF;
+
+  RETURN public.can_user_manage_quickbooks(v_user_id, p_organization_id);
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."get_user_quickbooks_permission"("p_organization_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."get_user_quickbooks_permission"("p_organization_id" "uuid") IS 'Returns whether the current user can manage QuickBooks for the specified organization.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."get_user_team_memberships"("user_uuid" "uuid", "org_id" "uuid") RETURNS TABLE("team_id" "uuid", "team_name" "text", "role" "text", "joined_date" timestamp with time zone)
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+  SELECT tm.team_id, t.name as team_name, tm.role::text, tm.joined_date
+  FROM public.team_members tm
+  JOIN public.teams t ON tm.team_id = t.id
+  WHERE tm.user_id = user_uuid
+    AND t.organization_id = org_id;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."get_user_team_memberships"("user_uuid" "uuid", "org_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."get_user_teams_for_notifications"("user_uuid" "uuid") RETURNS TABLE("organization_id" "uuid", "organization_name" "text", "team_id" "uuid", "team_name" "text", "user_role" "text", "has_access" boolean)
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select o.id, o.name, t.id, t.name,
+    case when om.role in ('owner','admin') then om.role else tm.role::text end, true
+  from public.organization_members om
+  join public.organizations o on o.id = om.organization_id
+  join public.teams t on t.organization_id = o.id
+  left join public.team_members tm on tm.team_id = t.id and tm.user_id = om.user_id
+  where om.user_id = user_uuid and user_uuid = auth.uid() and om.status = 'active'
+    and (om.role in ('owner','admin') or tm.role in ('manager','technician','requestor'))
+  order by o.name, t.name;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."get_user_teams_for_notifications"("user_uuid" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."get_user_teams_for_notifications"("user_uuid" "uuid") IS 'Returns teams and access info for user notifications. Fixed search_path for security.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."get_workspace_onboarding_state"("p_user_id" "uuid") RETURNS TABLE("email" "text", "domain" "text", "domain_status" "text", "workspace_org_id" "uuid", "is_workspace_connected" boolean, "has_workspace_membership" boolean, "has_pending_invitation" boolean, "has_pending_claim" boolean, "has_other_organization_membership" boolean)
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_email text;
+  v_domain text;
+  v_workspace_org_id uuid;
+  v_connected boolean := false;
+BEGIN
+  IF auth.uid() IS NOT NULL AND p_user_id IS DISTINCT FROM auth.uid() THEN
+    RETURN;
+  END IF;
+
+  SELECT u.email INTO v_email
+  FROM auth.users u
+  WHERE u.id = p_user_id;
+
+  IF v_email IS NULL THEN
+    RETURN;
+  END IF;
+
+  v_domain := split_part(public.normalize_email(v_email), '@', 2);
+
+  SELECT d.organization_id
+  INTO v_workspace_org_id
+  FROM public.workspace_domains d
+  WHERE public.normalize_domain(d.domain) = public.normalize_domain(v_domain)
+  ORDER BY d.created_at DESC
+  LIMIT 1;
+
+  IF v_workspace_org_id IS NOT NULL THEN
+    SELECT EXISTS (
+      SELECT 1
+      FROM public.google_workspace_credentials gwc
+      WHERE gwc.organization_id = v_workspace_org_id
+        AND public.normalize_domain(gwc.domain) = public.normalize_domain(v_domain)
+    ) INTO v_connected;
+  END IF;
+
+  email := v_email;
+  domain := v_domain;
+  workspace_org_id := v_workspace_org_id;
+  is_workspace_connected := v_connected;
+  domain_status := CASE
+    WHEN v_workspace_org_id IS NOT NULL THEN 'claimed'
+    ELSE 'unclaimed'
+  END;
+
+  has_workspace_membership := false;
+  has_pending_invitation := false;
+  has_pending_claim := false;
+  has_other_organization_membership := false;
+
+  IF v_workspace_org_id IS NOT NULL THEN
+    SELECT EXISTS (
+      SELECT 1
+      FROM public.organization_members om
+      WHERE om.organization_id = v_workspace_org_id
+        AND om.user_id = p_user_id
+        AND om.status = 'active'
+    ) INTO has_workspace_membership;
+
+    SELECT EXISTS (
+      SELECT 1
+      FROM public.organization_invitations oi
+      WHERE oi.organization_id = v_workspace_org_id
+        AND public.normalize_email(oi.email) = public.normalize_email(v_email)
+        AND oi.status = 'pending'
+        AND oi.expires_at > now()
+    ) INTO has_pending_invitation;
+
+    SELECT EXISTS (
+      SELECT 1
+      FROM public.organization_member_claims c
+      WHERE c.organization_id = v_workspace_org_id
+        AND public.normalize_email(c.email) = public.normalize_email(v_email)
+        AND c.status = 'selected'
+    ) INTO has_pending_claim;
+
+    SELECT EXISTS (
+      SELECT 1
+      FROM public.organization_members om
+      WHERE om.user_id = p_user_id
+        AND om.status = 'active'
+        AND om.organization_id IS DISTINCT FROM v_workspace_org_id
+    ) INTO has_other_organization_membership;
+  END IF;
+
+  RETURN NEXT;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."get_workspace_onboarding_state"("p_user_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."get_workspace_onboarding_state"("p_user_id" "uuid") IS 'Returns workspace onboarding and claimed-domain access posture for a user. Self-only when auth.uid() is present.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."initiate_ownership_transfer"("p_organization_id" "uuid", "p_to_user_id" "uuid", "p_transfer_reason" "text" DEFAULT NULL::"text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_from_user_id UUID;
+  v_from_user_name TEXT;
+  v_to_user_name TEXT;
+  v_org_name TEXT;
+  v_transfer_id UUID;
+  v_existing_pending UUID;
+BEGIN
+  -- Get current user
+  v_from_user_id := auth.uid();
+
+  IF v_from_user_id IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Not authenticated');
+  END IF;
+
+  v_transfer_id := (current_setting('request.headers',true)::jsonb->>'idempotency-key')::uuid;
+  IF v_transfer_id IS NULL THEN
+    RAISE EXCEPTION 'Transfer request key required';
+  END IF;
+  PERFORM 1 FROM public.organizations WHERE id = p_organization_id FOR UPDATE;
+  IF EXISTS (SELECT 1 FROM public.ownership_transfer_requests
+    WHERE id = v_transfer_id AND from_user_id = v_from_user_id AND organization_id = p_organization_id
+    AND to_user_id = p_to_user_id AND transfer_reason IS NOT DISTINCT FROM p_transfer_reason) THEN
+    RETURN jsonb_build_object('success',true,'transfer_id',v_transfer_id,'message','Transfer already recorded');
+  END IF;
+
+  -- Validate caller is the current owner
+  IF NOT EXISTS (
+    SELECT 1 FROM organization_members
+    WHERE organization_id = p_organization_id
+      AND user_id = v_from_user_id
+      AND role = 'owner'
+      AND status = 'active'
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Only the current owner can transfer ownership');
+  END IF;
+
+  -- Validate target is an active admin in the org
+  IF NOT EXISTS (
+    SELECT 1 FROM organization_members
+    WHERE organization_id = p_organization_id
+      AND user_id = p_to_user_id
+      AND role = 'admin'
+      AND status = 'active'
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Target user must be an active admin in the organization');
+  END IF;
+
+  -- Check for existing pending transfer
+  UPDATE public.ownership_transfer_requests SET status='expired'
+  WHERE organization_id=p_organization_id AND status='pending' AND expires_at <= now();
+  SELECT id INTO v_existing_pending
+  FROM ownership_transfer_requests
+  WHERE organization_id = p_organization_id
+    AND status = 'pending'
+    AND expires_at > NOW()
+  LIMIT 1;
+
+  IF v_existing_pending IS NOT NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'There is already a pending transfer request for this organization');
+  END IF;
+
+  -- Get user names
+  SELECT name INTO v_from_user_name
+  FROM profiles WHERE id = v_from_user_id;
+
+  SELECT name INTO v_to_user_name
+  FROM profiles WHERE id = p_to_user_id;
+
+  -- Get organization name
+  SELECT name INTO v_org_name
+  FROM organizations WHERE id = p_organization_id;
+
+  -- Create transfer request
+  INSERT INTO ownership_transfer_requests (
+    id,
+    organization_id,
+    from_user_id,
+    to_user_id,
+    from_user_name,
+    to_user_name,
+    transfer_reason,
+    status,
+    expires_at
+  ) VALUES (
+    v_transfer_id,
+    p_organization_id,
+    v_from_user_id,
+    p_to_user_id,
+    COALESCE(v_from_user_name, 'Unknown'),
+    COALESCE(v_to_user_name, 'Unknown'),
+    p_transfer_reason,
+    'pending',
+    NOW() + INTERVAL '7 days'
+  )
+  RETURNING id INTO v_transfer_id;
+
+  -- Create notification for target user (GLOBAL - visible across all orgs)
+  INSERT INTO notifications (
+    organization_id,
+    user_id,
+    type,
+    title,
+    message,
+    data,
+    is_global
+  ) VALUES (
+    p_organization_id,
+    p_to_user_id,
+    'ownership_transfer_request',
+    'Ownership Transfer Request',
+    v_from_user_name || ' wants to transfer ownership of ' || v_org_name || ' to you.',
+    jsonb_build_object(
+      'transfer_id', v_transfer_id,
+      'organization_id', p_organization_id,
+      'organization_name', v_org_name,
+      'from_user_id', v_from_user_id,
+      'from_user_name', v_from_user_name
+    ),
+    true  -- Mark as global notification
+  );
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'transfer_id', v_transfer_id,
+    'message', 'Transfer request sent to ' || v_to_user_name
+  );
+
+EXCEPTION WHEN OTHERS THEN
+  RETURN jsonb_build_object('success', false, 'error', SQLERRM);
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."initiate_ownership_transfer"("p_organization_id" "uuid", "p_to_user_id" "uuid", "p_transfer_reason" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."initiate_ownership_transfer"("p_organization_id" "uuid", "p_to_user_id" "uuid", "p_transfer_reason" "text") IS 'Initiates an ownership transfer request. Only the current owner can call this.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."is_org_admin"("user_uuid" "uuid", "org_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    SET "row_security" TO 'off'
+    AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM organization_members
+    WHERE user_id = user_uuid
+      AND organization_id = org_id
+      AND role IN ('owner', 'admin')
+      AND status = 'active'
+  );
+$$;
+
+
+ALTER FUNCTION "rpc_private"."is_org_admin"("user_uuid" "uuid", "org_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."is_org_admin"("user_uuid" "uuid", "org_id" "uuid") IS 'Consolidated function to check organization admin status - replaces multiple similar functions';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."is_org_member"("user_uuid" "uuid", "org_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    SET "row_security" TO 'off'
+    AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM organization_members
+    WHERE user_id = user_uuid
+      AND organization_id = org_id
+      AND (status = 'active' OR (status = 'support' AND public.support_grant_is_live(support_grant_id)))
+  );
+$$;
+
+
+ALTER FUNCTION "rpc_private"."is_org_member"("user_uuid" "uuid", "org_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."is_org_member"("user_uuid" "uuid", "org_id" "uuid") IS 'Consolidated function to check organization membership - replaces multiple similar functions';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."is_org_operational_admin"("user_uuid" "uuid", "org_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    SET "row_security" TO 'off'
+    AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM organization_members
+    WHERE user_id = user_uuid
+      AND organization_id = org_id
+      AND role IN ('owner', 'admin')
+      AND (status = 'active' OR (status = 'support' AND public.support_grant_is_live(support_grant_id)))
+  );
+$$;
+
+
+ALTER FUNCTION "rpc_private"."is_org_operational_admin"("user_uuid" "uuid", "org_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."is_org_operational_admin"("user_uuid" "uuid", "org_id" "uuid") IS 'True for active org owners/admins and live owner-granted support sessions. Used only by operational policies and RPCs.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."leave_organization"("p_organization_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_current_user_id UUID;
+  v_user_name TEXT;
+  v_user_email TEXT;
+  v_user_role TEXT;
+  v_org_name TEXT;
+  v_queue_id UUID;
+  v_notes_count INTEGER;
+  v_scans_count INTEGER;
+  v_status_history_count INTEGER;
+  v_costs_count INTEGER;
+  v_transactions_count INTEGER;
+  v_pm_count INTEGER;
+BEGIN
+  v_current_user_id := auth.uid();
+
+  IF v_current_user_id IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Not authenticated');
+  END IF;
+
+  -- Get user's role in this organization
+  SELECT role INTO v_user_role
+  FROM organization_members
+  WHERE organization_id = p_organization_id
+    AND user_id = v_current_user_id
+    AND status = 'active';
+
+  IF v_user_role IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'You are not a member of this organization');
+  END IF;
+
+  -- Owners cannot leave - they must transfer ownership first
+  IF v_user_role = 'owner' THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Owners cannot leave the organization. Transfer ownership first.');
+  END IF;
+
+  -- Get user details
+  SELECT name, email INTO v_user_name, v_user_email
+  FROM profiles WHERE id = v_current_user_id;
+
+  -- Get organization name
+  SELECT name INTO v_org_name
+  FROM organizations WHERE id = p_organization_id;
+
+  -- Count records that need denormalization
+  SELECT COUNT(*) INTO v_notes_count
+  FROM notes n
+  JOIN equipment e ON e.id = n.equipment_id
+  WHERE n.author_id = v_current_user_id
+    AND e.organization_id = p_organization_id
+    AND n.author_name IS NULL;
+
+  SELECT COUNT(*) INTO v_scans_count
+  FROM scans s
+  JOIN equipment e ON e.id = s.equipment_id
+  WHERE s.scanned_by = v_current_user_id
+    AND e.organization_id = p_organization_id
+    AND s.scanned_by_name IS NULL;
+
+  SELECT COUNT(*) INTO v_status_history_count
+  FROM work_order_status_history wosh
+  JOIN work_orders wo ON wo.id = wosh.work_order_id
+  WHERE wosh.changed_by = v_current_user_id
+    AND wo.organization_id = p_organization_id
+    AND wosh.changed_by_name IS NULL;
+
+  SELECT COUNT(*) INTO v_costs_count
+  FROM work_order_costs woc
+  JOIN work_orders wo ON wo.id = woc.work_order_id
+  WHERE woc.created_by = v_current_user_id
+    AND wo.organization_id = p_organization_id
+    AND woc.created_by_name IS NULL;
+
+  SELECT COUNT(*) INTO v_transactions_count
+  FROM inventory_transactions it
+  JOIN inventory_items ii ON ii.id = it.inventory_item_id
+  WHERE it.user_id = v_current_user_id
+    AND ii.organization_id = p_organization_id
+    AND it.user_name IS NULL;
+
+  SELECT COUNT(*) INTO v_pm_count
+  FROM preventative_maintenance pm
+  WHERE (pm.created_by = v_current_user_id OR pm.completed_by = v_current_user_id)
+    AND pm.organization_id = p_organization_id
+    AND (pm.created_by_name IS NULL OR pm.completed_by_name IS NULL);
+
+  -- Create departure queue entry if there are records to process
+  IF (v_notes_count + v_scans_count + v_status_history_count + v_costs_count + v_transactions_count + v_pm_count) > 0 THEN
+    INSERT INTO user_departure_queue (
+      organization_id,
+      user_id,
+      user_name,
+      user_email,
+      status,
+      tables_to_process
+    ) VALUES (
+      p_organization_id,
+      v_current_user_id,
+      COALESCE(v_user_name, v_user_email, 'Unknown'),
+      COALESCE(v_user_email, 'unknown@unknown.com'),
+      'pending',
+      jsonb_build_object(
+        'notes', jsonb_build_object('total', v_notes_count, 'processed', 0),
+        'scans', jsonb_build_object('total', v_scans_count, 'processed', 0),
+        'work_order_status_history', jsonb_build_object('total', v_status_history_count, 'processed', 0),
+        'work_order_costs', jsonb_build_object('total', v_costs_count, 'processed', 0),
+        'inventory_transactions', jsonb_build_object('total', v_transactions_count, 'processed', 0),
+        'preventative_maintenance', jsonb_build_object('total', v_pm_count, 'processed', 0)
+      )
+    )
+    RETURNING id INTO v_queue_id;
+  END IF;
+
+  -- Create audit record
+  INSERT INTO member_removal_audit (
+    organization_id,
+    removed_user_id,
+    removed_user_name,
+    removed_user_role,
+    removed_by,
+    removal_reason,
+    metadata
+  ) VALUES (
+    p_organization_id,
+    v_current_user_id,
+    COALESCE(v_user_name, v_user_email, 'Unknown'),
+    v_user_role,
+    v_current_user_id, -- Self-removal
+    'User left organization voluntarily',
+    jsonb_build_object(
+      'departure_queue_id', v_queue_id,
+      'records_to_denormalize', v_notes_count + v_scans_count + v_status_history_count + v_costs_count + v_transactions_count + v_pm_count
+    )
+  );
+
+  -- Remove from team_members first (to avoid FK issues)
+  DELETE FROM team_members
+  WHERE user_id = v_current_user_id
+    AND team_id IN (
+      SELECT id FROM teams WHERE organization_id = p_organization_id
+    );
+
+  -- Remove from parts_managers
+  DELETE FROM parts_managers
+  WHERE user_id = v_current_user_id
+    AND organization_id = p_organization_id;
+
+  -- Remove from notification_settings
+  DELETE FROM notification_settings
+  WHERE user_id = v_current_user_id
+    AND organization_id = p_organization_id;
+
+  -- Finally remove from organization_members
+  DELETE FROM organization_members
+  WHERE user_id = v_current_user_id
+    AND organization_id = p_organization_id;
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'message', 'You have left ' || v_org_name,
+    'departure_queue_id', v_queue_id
+  );
+
+EXCEPTION WHEN OTHERS THEN
+  RETURN jsonb_build_object('success', false, 'error', SQLERRM);
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."leave_organization"("p_organization_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."leave_organization"("p_organization_id" "uuid") IS 'Leave an organization. Queues departure for batch denormalization processing.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."list_operator_checkin_restorable_template_ids"("p_organization_id" "uuid", "p_template_ids" "uuid"[] DEFAULT NULL::"uuid"[]) RETURNS "uuid"[]
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  IF NOT public.is_org_admin(auth.uid(), p_organization_id) THEN
+    RAISE EXCEPTION 'Forbidden';
+  END IF;
+
+  RETURN COALESCE(
+    ARRAY(
+      SELECT DISTINCT submission.template_id
+      FROM public.operator_checkin_submissions AS submission
+      WHERE submission.organization_id = p_organization_id
+        AND submission.template_id IS NOT NULL
+        AND (
+          p_template_ids IS NULL
+          OR cardinality(p_template_ids) = 0
+          OR submission.template_id = ANY(p_template_ids)
+        )
+    ),
+    '{}'::uuid[]
+  );
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."list_operator_checkin_restorable_template_ids"("p_organization_id" "uuid", "p_template_ids" "uuid"[]) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."log_audit_export_notification"("p_organization_id" "uuid", "p_exported_count" integer) RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  actor_name text;
+  caller_role text;
+BEGIN
+  SELECT om.role INTO caller_role
+  FROM public.organization_members om
+  WHERE om.organization_id = p_organization_id
+    AND om.user_id = auth.uid()
+    AND om.status = 'active';
+
+  IF caller_role IS NULL OR caller_role NOT IN ('owner', 'admin') THEN
+    RAISE EXCEPTION 'Unauthorized: caller must be an active owner or admin of the organization';
+  END IF;
+
+  SELECT COALESCE(p.name, 'A user')
+  INTO actor_name
+  FROM public.profiles p
+  WHERE p.id = auth.uid();
+
+  IF actor_name IS NULL THEN
+    actor_name := 'A user';
+  END IF;
+
+  PERFORM public.notify_org_admins(
+    p_organization_id,
+    'audit_export',
+    'Audit log exported',
+    actor_name || ' exported ' || p_exported_count::text || ' audit records.',
+    jsonb_build_object(
+      'exported_count', p_exported_count
+    ),
+    auth.uid()
+  );
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."log_audit_export_notification"("p_organization_id" "uuid", "p_exported_count" integer) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."log_equipment_location_change"("p_equipment_id" "uuid", "p_source" "text", "p_latitude" double precision DEFAULT NULL::double precision, "p_longitude" double precision DEFAULT NULL::double precision, "p_address_street" "text" DEFAULT NULL::"text", "p_address_city" "text" DEFAULT NULL::"text", "p_address_state" "text" DEFAULT NULL::"text", "p_address_country" "text" DEFAULT NULL::"text", "p_formatted_address" "text" DEFAULT NULL::"text", "p_metadata" "jsonb" DEFAULT '{}'::"jsonb") RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  v_history_id uuid;
+BEGIN
+  -- Validate source
+  IF p_source NOT IN ('scan', 'manual', 'team_sync', 'quickbooks') THEN
+    RAISE EXCEPTION 'Invalid source: %', p_source;
+  END IF;
+
+  -- Verify caller has access to this equipment's org
+  IF NOT EXISTS (
+    SELECT 1 FROM public.equipment e
+    JOIN public.organization_members om ON om.organization_id = e.organization_id
+    WHERE e.id = p_equipment_id
+      AND om.user_id = (select auth.uid())
+      AND om.status = 'active'
+  ) THEN
+    RAISE EXCEPTION 'Access denied: user is not an active member of the equipment organization';
+  END IF;
+
+  INSERT INTO public.equipment_location_history (
+    equipment_id, source, latitude, longitude,
+    address_street, address_city, address_state, address_country,
+    formatted_address, changed_by, metadata
+  ) VALUES (
+    p_equipment_id, p_source, p_latitude, p_longitude,
+    p_address_street, p_address_city, p_address_state, p_address_country,
+    p_formatted_address, (select auth.uid()), p_metadata
+  )
+  RETURNING id INTO v_history_id;
+
+  RETURN v_history_id;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."log_equipment_location_change"("p_equipment_id" "uuid", "p_source" "text", "p_latitude" double precision, "p_longitude" double precision, "p_address_street" "text", "p_address_city" "text", "p_address_state" "text", "p_address_country" "text", "p_formatted_address" "text", "p_metadata" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."log_invitation_performance"("function_name" "text", "execution_time_ms" numeric, "success" boolean, "error_message" "text" DEFAULT NULL::"text") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+  -- Log to a simple table for monitoring (create if not exists)
+  CREATE TABLE IF NOT EXISTS invitation_performance_logs (
+    id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
+    function_name text NOT NULL,
+    execution_time_ms numeric NOT NULL,
+    success boolean NOT NULL,
+    error_message text,
+    created_at timestamp with time zone DEFAULT now()
+  );
+
+  INSERT INTO invitation_performance_logs (
+    function_name,
+    execution_time_ms,
+    success,
+    error_message
+  ) VALUES (
+    function_name,
+    execution_time_ms,
+    success,
+    error_message
+  );
+EXCEPTION WHEN OTHERS THEN
+  -- Silently fail to avoid blocking main operations
+  NULL;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."log_invitation_performance"("function_name" "text", "execution_time_ms" numeric, "success" boolean, "error_message" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."log_work_order_service_hours"("p_work_order_id" "uuid", "p_hours" numeric, "p_notes" "text" DEFAULT NULL::"text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  v_org_id uuid;
+  v_equipment_id uuid;
+  v_current_hours numeric;
+  v_user_name text;
+  v_advanced boolean;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Authentication required');
+  END IF;
+
+  IF p_hours IS NULL OR p_hours < 0 THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Hours must be a non-negative number');
+  END IF;
+
+  SELECT wo.organization_id, wo.equipment_id
+  INTO v_org_id, v_equipment_id
+  FROM public.work_orders wo
+  WHERE wo.id = p_work_order_id;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Work order not found');
+  END IF;
+
+  -- Same access rule as update_equipment_working_hours.
+  IF NOT (
+    public.is_org_operational_admin(auth.uid(), v_org_id)
+    OR (
+      public.is_org_member(auth.uid(), v_org_id)
+      AND EXISTS (
+        SELECT 1
+        FROM public.equipment e
+        WHERE e.id = v_equipment_id
+          AND e.team_id IS NOT NULL
+          AND e.team_id IN (
+            SELECT tm.team_id
+            FROM public.team_members tm
+            WHERE tm.user_id = auth.uid()
+          )
+      )
+    )
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
+  END IF;
+
+  -- Lock the equipment row so concurrent entries cannot roll the meter back.
+  SELECT e.working_hours
+  INTO v_current_hours
+  FROM public.equipment e
+  WHERE e.id = v_equipment_id
+    AND e.organization_id = v_org_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Equipment not found');
+  END IF;
+
+  v_advanced := v_current_hours IS NULL OR p_hours > v_current_hours;
+
+  UPDATE public.work_orders
+  SET equipment_working_hours_at_creation = p_hours
+  WHERE id = p_work_order_id;
+
+  -- Hour-based PM intervals are measured from the reading at the service itself.
+  UPDATE public.preventative_maintenance
+  SET equipment_working_hours_at_completion = p_hours
+  WHERE work_order_id = p_work_order_id
+    AND organization_id = v_org_id
+    AND status = 'completed';
+
+  IF v_advanced THEN
+    UPDATE public.equipment
+    SET working_hours = p_hours,
+        updated_at = now()
+    WHERE id = v_equipment_id
+      AND organization_id = v_org_id;
+  END IF;
+
+  SELECT p.name INTO v_user_name FROM public.profiles p WHERE p.id = auth.uid();
+
+  -- A reading at or below the current meter is logged without changing it:
+  -- old_hours = new_hours and the reading itself is kept in the note.
+  INSERT INTO public.equipment_working_hours_history (
+    equipment_id,
+    old_hours,
+    new_hours,
+    hours_added,
+    updated_by,
+    updated_by_name,
+    update_source,
+    work_order_id,
+    notes
+  ) VALUES (
+    v_equipment_id,
+    v_current_hours,
+    CASE WHEN v_advanced THEN p_hours ELSE v_current_hours END,
+    CASE WHEN v_advanced THEN p_hours - COALESCE(v_current_hours, 0) ELSE 0 END,
+    auth.uid(),
+    v_user_name,
+    'work_order',
+    p_work_order_id,
+    CASE
+      WHEN v_advanced THEN COALESCE(p_notes, 'Service reading logged from work order')
+      ELSE concat(
+        'Historical service reading of ', p_hours::text,
+        ' hrs logged; current hours unchanged.',
+        CASE WHEN p_notes IS NOT NULL THEN ' ' || p_notes ELSE '' END
+      )
+    END
+  );
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'logged_hours', p_hours,
+    'previous_hours', v_current_hours,
+    'equipment_hours_updated', v_advanced
+  );
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."log_work_order_service_hours"("p_work_order_id" "uuid", "p_hours" numeric, "p_notes" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."refresh_quickbooks_tokens_manual"() RETURNS TABLE("credentials_count" integer, "message" "text")
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  cred_count INTEGER;
+  v_user_id UUID;
+BEGIN
+  v_user_id := auth.uid();
+
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'User must be authenticated'
+      USING ERRCODE = '28000';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.organization_members om
+    INNER JOIN public.quickbooks_credentials qc
+      ON qc.organization_id = om.organization_id
+    WHERE om.user_id = v_user_id
+      AND om.status = 'active'
+      AND public.can_user_manage_quickbooks(v_user_id, om.organization_id)
+  ) THEN
+    RAISE EXCEPTION 'QuickBooks management permission required'
+      USING ERRCODE = '42501';
+  END IF;
+
+  SELECT COUNT(*) INTO cred_count
+  FROM public.quickbooks_credentials qc
+  WHERE qc.access_token_expires_at < (NOW() + INTERVAL '15 minutes')
+    AND qc.refresh_token_expires_at > NOW()
+    AND EXISTS (
+      SELECT 1
+      FROM public.organization_members om
+      WHERE om.organization_id = qc.organization_id
+        AND om.user_id = v_user_id
+        AND om.status = 'active'
+        AND public.can_user_manage_quickbooks(v_user_id, om.organization_id)
+    );
+
+  PERFORM public._invoke_quickbooks_token_refresh_internal();
+
+  RETURN QUERY
+  SELECT
+    cred_count,
+    (
+      'QuickBooks token refresh job triggered (processes all organizations). '
+      || cred_count
+      || ' credential(s) expiring soon in your organization(s). Check edge function logs for results.'
+    )::TEXT;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."refresh_quickbooks_tokens_manual"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."refresh_quickbooks_tokens_manual"() IS 'Manually triggers QuickBooks token refresh for callers with QuickBooks management permission in an org that has credentials.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."replace_historical_work_order_timeline"("p_work_order_id" "uuid", "p_organization_id" "uuid", "p_events" "jsonb", "p_skip_audit" boolean DEFAULT false) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  v_work_order public.work_orders%ROWTYPE;
+  v_event jsonb;
+  v_event_count integer;
+  v_index integer;
+  v_previous_status public.work_order_status;
+  v_old_status public.work_order_status;
+  v_new_status public.work_order_status;
+  v_changed_at timestamptz;
+  v_reason text;
+  v_assignee_id uuid;
+  v_allowed public.work_order_status[];
+  v_last_changed_at timestamptz;
+  v_acceptance_date timestamptz;
+  v_completed_date timestamptz;
+  v_assignee public.work_orders.assignee_id%TYPE;
+  v_metadata jsonb;
+BEGIN
+  IF p_organization_id IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Organization is required');
+  END IF;
+
+  IF NOT public.is_org_operational_admin(auth.uid(), p_organization_id) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
+  END IF;
+
+  SELECT *
+  INTO v_work_order
+  FROM public.work_orders
+  WHERE id = p_work_order_id
+    AND organization_id = p_organization_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Work order not found');
+  END IF;
+
+  IF NOT v_work_order.is_historical THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Timeline editing is only allowed for historical work orders');
+  END IF;
+
+  IF p_events IS NULL OR jsonb_typeof(p_events) <> 'array' OR jsonb_array_length(p_events) = 0 THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Timeline events are required');
+  END IF;
+
+  v_event_count := jsonb_array_length(p_events);
+
+  -- Paper imports have one completion, no submission or assignment event.
+  -- Correct only the service time, preserving the original actor, performer,
+  -- reason, entry date and history row. Ordinary transition rules stay intact.
+  IF v_event_count = 1 AND p_events->0->>'new_status' = 'completed'
+     AND v_work_order.status = 'completed'
+     AND v_work_order.is_historical IS TRUE
+     AND p_skip_audit IS FALSE
+     AND p_events->0->>'old_status' IS NULL
+     AND p_events->0->>'assignee_id' IS NULL THEN
+    v_changed_at := NULLIF(p_events->0->>'changed_at', '')::timestamptz;
+    IF v_changed_at IS NULL OR NOT isfinite(v_changed_at) THEN
+      RETURN jsonb_build_object('success', false, 'error', 'A valid service date is required');
+    END IF;
+
+    UPDATE public.work_order_status_history AS h
+       SET changed_at = v_changed_at
+     WHERE h.work_order_id = p_work_order_id
+       AND h.old_status IS NULL AND h.new_status = 'completed'
+       AND h.is_historical_creation IS TRUE
+       AND NOT EXISTS (
+         SELECT 1 FROM public.work_order_status_history other
+         WHERE other.work_order_id = h.work_order_id AND other.id <> h.id
+       );
+
+    IF NOT FOUND THEN
+      RETURN jsonb_build_object('success', false, 'error', 'The timeline changed. Reload the work order and try again.');
+    END IF;
+
+    UPDATE public.work_orders
+       SET historical_start_date = v_changed_at, completed_date = v_changed_at
+     WHERE id = p_work_order_id AND organization_id = p_organization_id;
+
+    -- The normal equipment trigger only handles a transition to completed.
+    -- A correction can move this PM behind another qualifying work order.
+    IF v_work_order.has_pm OR v_work_order.pm_required THEN
+      PERFORM 1 FROM public.equipment
+       WHERE id = v_work_order.equipment_id AND organization_id = p_organization_id
+       FOR UPDATE;
+
+      UPDATE public.equipment AS e
+         SET last_maintenance = latest.serviced,
+             last_maintenance_work_order_id = latest.id,
+             updated_at = now()
+        FROM (
+          SELECT w.id, w.completed_date::date AS serviced
+            FROM public.work_orders AS w
+           WHERE w.organization_id = p_organization_id
+             AND w.equipment_id = v_work_order.equipment_id
+             AND w.status = 'completed' AND w.completed_date IS NOT NULL
+             AND (w.has_pm OR w.pm_required)
+           ORDER BY w.completed_date DESC, w.id
+           LIMIT 1
+        ) AS latest
+       WHERE e.id = v_work_order.equipment_id AND e.organization_id = p_organization_id
+         -- Leave a newer, independently entered maintenance date intact.
+         AND (e.last_maintenance_work_order_id = p_work_order_id
+              OR e.last_maintenance IS NULL OR latest.serviced > e.last_maintenance)
+         AND (e.last_maintenance, e.last_maintenance_work_order_id)
+             IS DISTINCT FROM (latest.serviced, latest.id);
+    END IF;
+
+    PERFORM public.log_audit_entry(
+      p_organization_id, 'work_order', p_work_order_id, v_work_order.title, 'UPDATE',
+      jsonb_build_object('completed_date', jsonb_build_object(
+        'old', v_work_order.completed_date, 'new', v_changed_at
+      )),
+      jsonb_build_object('source', 'historical_timeline_editor', 'service_date_corrected', true)
+    );
+
+    RETURN jsonb_build_object(
+      'success', true, 'work_order_id', p_work_order_id, 'event_count', 1, 'status', 'completed'
+    );
+  END IF;
+
+  v_previous_status := NULL;
+  v_last_changed_at := NULL;
+  v_acceptance_date := NULL;
+  v_completed_date := NULL;
+  v_assignee := NULL;
+
+  FOR v_index IN 0..(v_event_count - 1) LOOP
+    v_event := p_events -> v_index;
+    v_old_status := NULLIF(v_event ->> 'old_status', '')::public.work_order_status;
+    v_new_status := NULLIF(v_event ->> 'new_status', '')::public.work_order_status;
+    v_changed_at := NULLIF(v_event ->> 'changed_at', '')::timestamptz;
+    v_reason := NULLIF(v_event ->> 'reason', '');
+    v_assignee_id := NULLIF(v_event ->> 'assignee_id', '')::uuid;
+
+    IF v_new_status IS NULL OR v_changed_at IS NULL THEN
+      RETURN jsonb_build_object('success', false, 'error', 'Each timeline event requires new_status and changed_at');
+    END IF;
+
+    IF v_index = 0 AND v_new_status <> 'submitted' THEN
+      RETURN jsonb_build_object('success', false, 'error', 'Timeline must begin with submitted');
+    END IF;
+
+    IF v_old_status IS DISTINCT FROM v_previous_status THEN
+      RETURN jsonb_build_object('success', false, 'error', 'Timeline event chain is inconsistent');
+    END IF;
+
+    IF v_previous_status IS NULL THEN
+      IF v_old_status IS NOT NULL THEN
+        RETURN jsonb_build_object('success', false, 'error', 'First timeline event must start from created state');
+      END IF;
+    ELSE
+      v_allowed := public.historical_timeline_allowed_next_statuses(v_previous_status);
+      IF NOT (v_new_status = ANY (v_allowed)) THEN
+        RETURN jsonb_build_object(
+          'success', false,
+          'error', format('Invalid transition from %s to %s', v_previous_status, v_new_status)
+        );
+      END IF;
+    END IF;
+
+    IF v_new_status = 'assigned' AND v_assignee_id IS NULL THEN
+      RETURN jsonb_build_object('success', false, 'error', 'Assigned events require an assignee');
+    END IF;
+
+    IF v_assignee_id IS NOT NULL
+       AND NOT public.is_valid_work_order_assignee(
+         v_work_order.equipment_id,
+         v_work_order.organization_id,
+         v_assignee_id
+       ) THEN
+      RETURN jsonb_build_object('success', false, 'error', 'Assignee is not valid for this work order');
+    END IF;
+
+    IF v_last_changed_at IS NOT NULL AND v_changed_at < v_last_changed_at THEN
+      RETURN jsonb_build_object('success', false, 'error', 'Timeline events must be in chronological order');
+    END IF;
+
+    IF v_new_status = 'accepted'
+       OR (v_new_status IN ('assigned', 'in_progress') AND v_assignee_id IS NOT NULL) THEN
+      v_acceptance_date := COALESCE(v_acceptance_date, v_changed_at);
+    END IF;
+
+    IF v_new_status = 'assigned' AND v_assignee_id IS NOT NULL THEN
+      v_assignee := v_assignee_id;
+    END IF;
+
+    IF v_new_status = 'completed' THEN
+      v_completed_date := v_changed_at;
+    ELSIF v_new_status IN ('submitted', 'accepted', 'assigned', 'in_progress', 'on_hold') THEN
+      v_completed_date := NULL;
+    END IF;
+
+    v_previous_status := v_new_status;
+    v_last_changed_at := v_changed_at;
+  END LOOP;
+
+  DELETE FROM public.work_order_status_history
+  WHERE work_order_id = p_work_order_id;
+
+  v_previous_status := NULL;
+
+  FOR v_index IN 0..(v_event_count - 1) LOOP
+    v_event := p_events -> v_index;
+    v_old_status := NULLIF(v_event ->> 'old_status', '')::public.work_order_status;
+    v_new_status := NULLIF(v_event ->> 'new_status', '')::public.work_order_status;
+    v_changed_at := NULLIF(v_event ->> 'changed_at', '')::timestamptz;
+    v_reason := COALESCE(NULLIF(v_event ->> 'reason', ''), 'Historical status recorded');
+    v_assignee_id := NULLIF(v_event ->> 'assignee_id', '')::uuid;
+
+    v_metadata := '{}'::jsonb;
+    IF v_new_status = 'assigned' AND v_assignee_id IS NOT NULL THEN
+      v_metadata := jsonb_build_object('assignee_id', v_assignee_id);
+    END IF;
+
+    INSERT INTO public.work_order_status_history (
+      work_order_id,
+      old_status,
+      new_status,
+      changed_by,
+      changed_at,
+      reason,
+      metadata,
+      is_historical_creation
+    ) VALUES (
+      p_work_order_id,
+      v_old_status,
+      v_new_status,
+      auth.uid(),
+      v_changed_at,
+      v_reason,
+      v_metadata,
+      true
+    );
+
+    v_previous_status := v_new_status;
+  END LOOP;
+
+  PERFORM set_config('equipqr.skip_work_order_status_log', 'true', true);
+
+  UPDATE public.work_orders
+  SET
+    status = v_previous_status,
+    assignee_id = v_assignee,
+    created_date = (p_events -> 0 ->> 'changed_at')::timestamptz,
+    historical_start_date = (p_events -> 0 ->> 'changed_at')::timestamptz,
+    acceptance_date = v_acceptance_date,
+    completed_date = v_completed_date,
+    updated_at = NOW()
+  WHERE id = p_work_order_id;
+
+  PERFORM set_config('equipqr.skip_work_order_status_log', 'false', true);
+
+  IF NOT p_skip_audit THEN
+    PERFORM public.log_audit_entry(
+      v_work_order.organization_id,
+      'work_order',
+      p_work_order_id,
+      v_work_order.title,
+      'UPDATE',
+      jsonb_build_object(
+        'timeline', jsonb_build_object(
+          'old', NULL,
+          'new', jsonb_build_object('event_count', v_event_count)
+        )
+      ),
+      jsonb_build_object(
+        'timeline_replaced', true,
+        'event_count', v_event_count,
+        'source', 'historical_timeline_editor'
+      )
+    );
+  END IF;
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'work_order_id', p_work_order_id,
+    'event_count', v_event_count,
+    'status', v_previous_status
+  );
+
+EXCEPTION WHEN OTHERS THEN
+  PERFORM set_config('equipqr.skip_work_order_status_log', 'false', true);
+  RETURN jsonb_build_object(
+    'success', false,
+    'error', 'Failed to replace historical timeline: ' || SQLERRM
+  );
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."replace_historical_work_order_timeline"("p_work_order_id" "uuid", "p_organization_id" "uuid", "p_events" "jsonb", "p_skip_audit" boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."replace_historical_work_order_timeline"("p_work_order_id" "uuid", "p_organization_id" "uuid", "p_events" "jsonb", "p_skip_audit" boolean) IS 'Owner/admin-only replacement of backdated historical work order timeline events with explicit organization scoping. Issue #1080, #1098.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."request_workspace_personal_org_merge"("p_workspace_org_id" "uuid", "p_target_user_id" "uuid", "p_reason" "text" DEFAULT NULL::"text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_requester_id uuid;
+  v_requester_name text;
+  v_target_name text;
+  v_org_name text;
+  v_existing_pending uuid;
+  v_request_id uuid;
+  v_personal_org_id uuid;
+BEGIN
+  v_requester_id := auth.uid();
+
+  IF v_requester_id IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Not authenticated');
+  END IF;
+
+  -- Validate requester is an active owner/admin of the workspace org
+  IF NOT EXISTS (
+    SELECT 1 FROM public.organization_members om
+    WHERE om.organization_id = p_workspace_org_id
+      AND om.user_id = v_requester_id
+      AND om.role IN ('owner', 'admin')
+      AND om.status = 'active'
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Only organization administrators can request a merge');
+  END IF;
+
+  -- Validate target is an active member of the workspace org
+  IF NOT EXISTS (
+    SELECT 1 FROM public.organization_members om
+    WHERE om.organization_id = p_workspace_org_id
+      AND om.user_id = p_target_user_id
+      AND om.status = 'active'
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Target user must be an active member of the organization');
+  END IF;
+
+  -- Ensure target has a personal organization to merge
+  SELECT organization_id INTO v_personal_org_id
+  FROM public.personal_organizations
+  WHERE user_id = p_target_user_id;
+
+  IF v_personal_org_id IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Target user does not have a personal organization to merge');
+  END IF;
+
+  -- Expire any pending requests that are past their expiration
+  UPDATE public.workspace_personal_org_merge_requests
+  SET status = 'expired',
+      responded_at = now(),
+      completed_at = now()
+  WHERE workspace_org_id = p_workspace_org_id
+    AND requested_for_user_id = p_target_user_id
+    AND status = 'pending'
+    AND expires_at < now();
+
+  -- Prevent duplicate active requests
+  SELECT id INTO v_existing_pending
+  FROM public.workspace_personal_org_merge_requests
+  WHERE workspace_org_id = p_workspace_org_id
+    AND requested_for_user_id = p_target_user_id
+    AND status = 'pending'
+    AND expires_at > now()
+  LIMIT 1;
+
+  IF v_existing_pending IS NOT NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'A pending merge request already exists for this user');
+  END IF;
+
+  SELECT COALESCE(name, 'Unknown') INTO v_requester_name
+  FROM public.profiles WHERE id = v_requester_id;
+
+  SELECT COALESCE(name, 'Unknown') INTO v_target_name
+  FROM public.profiles WHERE id = p_target_user_id;
+
+  SELECT COALESCE(name, 'Organization') INTO v_org_name
+  FROM public.organizations WHERE id = p_workspace_org_id;
+
+  INSERT INTO public.workspace_personal_org_merge_requests (
+    workspace_org_id,
+    requested_by_user_id,
+    requested_for_user_id,
+    requested_by_name,
+    requested_for_name,
+    request_reason
+  ) VALUES (
+    p_workspace_org_id,
+    v_requester_id,
+    p_target_user_id,
+    v_requester_name,
+    v_target_name,
+    p_reason
+  ) RETURNING id INTO v_request_id;
+
+  INSERT INTO public.notifications (
+    organization_id,
+    user_id,
+    type,
+    title,
+    message,
+    data,
+    is_global
+  ) VALUES (
+    p_workspace_org_id,
+    p_target_user_id,
+    'workspace_merge_request',
+    'Data merge requested',
+    v_requester_name || ' requested to merge your personal organization into ' || v_org_name || '.',
+    jsonb_build_object(
+      'organization_id', p_workspace_org_id,
+      'merge_request_id', v_request_id,
+      'workspace_org_id', p_workspace_org_id,
+      'workspace_org_name', v_org_name,
+      'requested_by_user_id', v_requester_id,
+      'requested_by_name', v_requester_name
+    ),
+    true
+  );
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'request_id', v_request_id,
+    'message', 'Merge request sent to ' || v_target_name
+  );
+EXCEPTION WHEN OTHERS THEN
+  RETURN jsonb_build_object('success', false, 'error', SQLERRM);
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."request_workspace_personal_org_merge"("p_workspace_org_id" "uuid", "p_target_user_id" "uuid", "p_reason" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."request_workspace_personal_org_merge"("p_workspace_org_id" "uuid", "p_target_user_id" "uuid", "p_reason" "text") IS 'Request that a user merge their personal organization into a Workspace organization. Only owners/admins may request.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."reserve_slot_for_invitation"("org_id" "uuid", "invitation_id" "uuid") RETURNS boolean
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  slot_available BOOLEAN := FALSE;
+  billing_period RECORD;
+  slot_record RECORD;
+BEGIN
+  -- Get current billing period
+  SELECT * INTO billing_period FROM public.get_current_billing_period();
+
+  -- Check if slots are available and get the first available slot record
+  SELECT * INTO slot_record
+  FROM public.organization_slots
+  WHERE organization_id = org_id
+    AND billing_period_start <= billing_period.period_start
+    AND billing_period_end >= billing_period.period_end
+    AND (purchased_slots - used_slots) > 0
+  ORDER BY created_at
+  FOR UPDATE;
+
+  IF FOUND THEN
+    -- Reserve the slot by incrementing used_slots
+    UPDATE public.organization_slots
+    SET
+      used_slots = used_slots + 1,
+      updated_at = now()
+    WHERE id = slot_record.id;
+
+    -- Mark invitation as having reserved slot
+    UPDATE public.organization_invitations
+    SET
+      slot_reserved = true,
+      updated_at = now()
+    WHERE id = invitation_id;
+
+    RETURN TRUE;
+  END IF;
+
+  RETURN FALSE;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."reserve_slot_for_invitation"("org_id" "uuid", "invitation_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."resolve_operator_checkin_by_token"("p_token_hash" "text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  v_row record;
+BEGIN
+  IF p_token_hash IS NULL OR length(trim(p_token_hash)) = 0 THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT
+    s.id,
+    s.organization_id,
+    s.equipment_id,
+    s.template_id,
+    s.enabled,
+    jsonb_build_object(
+      'id', e.id,
+      'name', e.name,
+      'serial_number', e.serial_number,
+      'manufacturer', e.manufacturer,
+      'model', e.model,
+      'status', e.status,
+      'location', e.location,
+      'working_hours', e.working_hours,
+      'custom_attributes', e.custom_attributes,
+      'organization_id', e.organization_id,
+      'team', CASE WHEN t.id IS NULL THEN NULL ELSE jsonb_build_object('id', t.id, 'name', t.name) END,
+      'organizations', jsonb_build_object(
+        'id', o.id,
+        'name', o.name,
+        'scan_location_collection_enabled', o.scan_location_collection_enabled
+      )
+    ) AS equipment,
+    jsonb_build_object(
+      'id', tpl.id,
+      'name', tpl.name,
+      'template_data', tpl.template_data,
+      'is_active', tpl.is_active
+    ) AS template
+  INTO v_row
+  FROM public.equipment_operator_checkin_settings s
+  JOIN public.equipment e
+    ON e.id = s.equipment_id
+   AND e.organization_id = s.organization_id
+  JOIN public.organizations o ON o.id = s.organization_id
+  LEFT JOIN public.teams t ON t.id = e.team_id
+  JOIN public.operator_checklist_templates tpl
+    ON tpl.id = s.template_id
+   AND tpl.organization_id = s.organization_id
+  WHERE s.public_token_hash = p_token_hash
+    AND s.enabled = true
+    AND tpl.is_active = true
+  LIMIT 1;
+
+  IF v_row IS NULL THEN
+    RETURN NULL;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'id', v_row.id,
+    'organization_id', v_row.organization_id,
+    'equipment_id', v_row.equipment_id,
+    'template_id', v_row.template_id,
+    'enabled', v_row.enabled,
+    'equipment', v_row.equipment,
+    'template', v_row.template
+  );
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."resolve_operator_checkin_by_token"("p_token_hash" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."resolve_quick_form_by_token"("p_token_hash" "text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_row record;
+BEGIN
+  IF p_token_hash IS NULL OR length(trim(p_token_hash)) = 0 THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT
+    f.id,
+    f.organization_id,
+    f.name,
+    f.description,
+    f.form_data,
+    f.is_active,
+    o.name AS organization_name
+  INTO v_row
+  FROM public.quick_forms f
+  JOIN public.organizations o ON o.id = f.organization_id
+  WHERE f.public_token_hash = p_token_hash
+    AND f.is_active = true
+  LIMIT 1;
+
+  IF v_row IS NULL THEN
+    RETURN NULL;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'id', v_row.id,
+    'organization_id', v_row.organization_id,
+    'name', v_row.name,
+    'description', v_row.description,
+    'form_data', v_row.form_data,
+    'is_active', v_row.is_active,
+    'organization_name', v_row.organization_name
+  );
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."resolve_quick_form_by_token"("p_token_hash" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."respond_to_ownership_transfer"("p_transfer_id" "uuid", "p_accept" boolean, "p_departing_owner_role" "text" DEFAULT 'admin'::"text", "p_response_reason" "text" DEFAULT NULL::"text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_transfer RECORD;
+  v_current_user_id UUID;
+  v_org_name TEXT;
+  v_new_org_id UUID;
+  v_from_user_email TEXT;
+BEGIN
+  v_current_user_id := auth.uid();
+
+  IF v_current_user_id IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Not authenticated');
+  END IF;
+
+  -- Get transfer request
+  -- Match the initiation lock order to avoid a race with expiry.
+  PERFORM 1 FROM public.organizations o
+  JOIN public.ownership_transfer_requests t ON t.organization_id=o.id
+  WHERE t.id=p_transfer_id FOR UPDATE OF o;
+  SELECT * INTO v_transfer
+  FROM ownership_transfer_requests
+  WHERE id = p_transfer_id FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Transfer request not found');
+  END IF;
+
+  -- Validate caller is the target user
+  IF v_transfer.to_user_id != v_current_user_id THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Only the target user can respond to this transfer request');
+  END IF;
+
+  -- Validate request is still pending
+  IF v_transfer.status != 'pending' THEN
+    RETURN jsonb_build_object('success', false, 'error', 'This transfer request has already been processed');
+  END IF;
+
+  -- Check if expired
+  IF v_transfer.expires_at < NOW() THEN
+    UPDATE ownership_transfer_requests
+    SET status = 'expired'
+    WHERE id = p_transfer_id;
+
+    RETURN jsonb_build_object('success', false, 'error', 'This transfer request has expired');
+  END IF;
+
+  -- Get organization name
+  SELECT name INTO v_org_name
+  FROM organizations WHERE id = v_transfer.organization_id;
+
+  IF p_accept THEN
+    PERFORM 1 FROM public.organization_members
+    WHERE organization_id=v_transfer.organization_id AND status='active'
+    AND ((user_id=v_transfer.from_user_id AND role='owner') OR
+         (user_id=v_transfer.to_user_id AND role='admin')) ORDER BY user_id FOR UPDATE;
+    IF (SELECT count(*) FROM public.organization_members
+        WHERE organization_id=v_transfer.organization_id AND status='active'
+        AND ((user_id=v_transfer.from_user_id AND role='owner') OR
+             (user_id=v_transfer.to_user_id AND role='admin'))) <> 2 THEN
+      RAISE EXCEPTION 'Ownership or recipient role changed';
+    END IF;
+    -- === ACCEPT TRANSFER ===
+
+    -- Check if departing owner needs a new personal org
+    -- (if they don't own any other organization)
+    IF NOT EXISTS (
+      SELECT 1 FROM organization_members om
+      WHERE om.user_id = v_transfer.from_user_id
+        AND om.role = 'owner'
+        AND om.status = 'active'
+        AND om.organization_id != v_transfer.organization_id
+    ) THEN
+      -- Get departing owner's email for org name
+      SELECT email INTO v_from_user_email
+      FROM profiles WHERE id = v_transfer.from_user_id;
+
+      -- Create new personal organization for departing owner
+      INSERT INTO organizations (name, plan, member_count, max_members, features)
+      VALUES (
+        v_transfer.from_user_name || '''s Organization',
+        'free',
+        1,
+        5,
+        ARRAY['Equipment Management', 'Work Orders', 'Team Management']
+      )
+      RETURNING id INTO v_new_org_id;
+
+      -- Add departing owner as owner of new org
+      INSERT INTO organization_members (organization_id, user_id, role, status)
+      VALUES (v_new_org_id, v_transfer.from_user_id, 'owner', 'active');
+    END IF;
+
+    -- Update departing owner's role (or remove them)
+    IF p_departing_owner_role = 'remove' THEN
+      DELETE FROM organization_members
+      WHERE organization_id = v_transfer.organization_id
+        AND user_id = v_transfer.from_user_id;
+    ELSE
+      UPDATE organization_members
+      SET role = p_departing_owner_role
+      WHERE organization_id = v_transfer.organization_id
+        AND user_id = v_transfer.from_user_id;
+    END IF;
+
+    -- Promote new owner
+    UPDATE organization_members
+    SET role = 'owner'
+    WHERE organization_id = v_transfer.organization_id
+      AND user_id = v_transfer.to_user_id;
+
+    -- Update transfer request
+    UPDATE ownership_transfer_requests
+    SET
+      status = 'accepted',
+      departing_owner_role = p_departing_owner_role,
+      response_reason = p_response_reason,
+      responded_at = NOW(),
+      completed_at = NOW()
+    WHERE id = p_transfer_id;
+
+    -- Notify original owner (GLOBAL - visible across all orgs)
+    INSERT INTO notifications (
+      organization_id,
+      user_id,
+      type,
+      title,
+      message,
+      data,
+      is_global
+    ) VALUES (
+      v_transfer.organization_id,
+      v_transfer.from_user_id,
+      'ownership_transfer_accepted',
+      'Ownership Transfer Accepted',
+      v_transfer.to_user_name || ' has accepted ownership of ' || v_org_name || '.',
+      jsonb_build_object(
+        'transfer_id', p_transfer_id,
+        'organization_id', v_transfer.organization_id,
+        'organization_name', v_org_name,
+        'new_org_id', v_new_org_id
+      ),
+      true  -- Mark as global notification
+    );
+
+    RETURN jsonb_build_object(
+      'success', true,
+      'message', 'You are now the owner of ' || v_org_name,
+      'new_personal_org_id', v_new_org_id
+    );
+
+  ELSE
+    -- === REJECT TRANSFER ===
+
+    UPDATE ownership_transfer_requests
+    SET
+      status = 'rejected',
+      response_reason = p_response_reason,
+      responded_at = NOW()
+    WHERE id = p_transfer_id;
+
+    -- Notify original owner (GLOBAL - visible across all orgs)
+    INSERT INTO notifications (
+      organization_id,
+      user_id,
+      type,
+      title,
+      message,
+      data,
+      is_global
+    ) VALUES (
+      v_transfer.organization_id,
+      v_transfer.from_user_id,
+      'ownership_transfer_rejected',
+      'Ownership Transfer Declined',
+      v_transfer.to_user_name || ' has declined the ownership transfer for ' || v_org_name || '.',
+      jsonb_build_object(
+        'transfer_id', p_transfer_id,
+        'organization_id', v_transfer.organization_id,
+        'organization_name', v_org_name,
+        'reason', p_response_reason
+      ),
+      true  -- Mark as global notification
+    );
+
+    RETURN jsonb_build_object(
+      'success', true,
+      'message', 'Transfer request declined'
+    );
+  END IF;
+
+EXCEPTION WHEN OTHERS THEN
+  RETURN jsonb_build_object('success', false, 'error', SQLERRM);
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."respond_to_ownership_transfer"("p_transfer_id" "uuid", "p_accept" boolean, "p_departing_owner_role" "text", "p_response_reason" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."respond_to_ownership_transfer"("p_transfer_id" "uuid", "p_accept" boolean, "p_departing_owner_role" "text", "p_response_reason" "text") IS 'Accept or reject an ownership transfer request. Only the target user can call this.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."respond_to_workspace_personal_org_merge"("p_request_id" "uuid", "p_accept" boolean, "p_response_reason" "text" DEFAULT NULL::"text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$
+DECLARE
+  v_request RECORD;
+  v_current_user_id uuid;
+  v_org_name text;
+  v_migration_stats jsonb;
+BEGIN
+  v_current_user_id := auth.uid();
+
+  IF v_current_user_id IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Not authenticated');
+  END IF;
+
+  SELECT * INTO v_request
+  FROM public.workspace_personal_org_merge_requests
+  WHERE id = p_request_id;
+
+  IF v_request IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Merge request not found');
+  END IF;
+
+  IF v_request.requested_for_user_id != v_current_user_id THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Only the target user can respond to this merge request');
+  END IF;
+
+  IF v_request.status != 'pending' THEN
+    RETURN jsonb_build_object('success', false, 'error', 'This merge request has already been processed');
+  END IF;
+
+  IF v_request.expires_at < now() THEN
+    UPDATE public.workspace_personal_org_merge_requests
+    SET status = 'expired',
+        responded_at = now(),
+        completed_at = now()
+    WHERE id = p_request_id;
+
+    RETURN jsonb_build_object('success', false, 'error', 'This merge request has expired');
+  END IF;
+
+  SELECT COALESCE(name, 'Organization') INTO v_org_name
+  FROM public.organizations WHERE id = v_request.workspace_org_id;
+
+  IF p_accept THEN
+    -- Accept and execute per-user migration
+    EXECUTE
+      'SELECT public.migrate_personal_org_to_workspace_for_user($1, $2)'
+    INTO v_migration_stats
+    USING v_request.workspace_org_id, v_request.requested_for_user_id;
+
+    UPDATE public.workspace_personal_org_merge_requests
+    SET status = 'accepted',
+        response_reason = p_response_reason,
+        responded_at = now(),
+        completed_at = now()
+    WHERE id = p_request_id;
+
+    INSERT INTO public.notifications (
+      organization_id,
+      user_id,
+      type,
+      title,
+      message,
+      data,
+      is_global
+    ) VALUES (
+      v_request.workspace_org_id,
+      v_request.requested_by_user_id,
+      'workspace_merge_accepted',
+      'Data merge accepted',
+      v_request.requested_for_name || ' accepted the personal org merge into ' || v_org_name || '.',
+      jsonb_build_object(
+        'organization_id', v_request.workspace_org_id,
+        'merge_request_id', v_request.id,
+        'workspace_org_id', v_request.workspace_org_id,
+        'workspace_org_name', v_org_name
+      ),
+      true
+    );
+
+    RETURN jsonb_build_object(
+      'success', true,
+      'message', 'Personal organization merged into ' || v_org_name,
+      'migration_stats', v_migration_stats
+    );
+  ELSE
+    UPDATE public.workspace_personal_org_merge_requests
+    SET status = 'rejected',
+        response_reason = p_response_reason,
+        responded_at = now(),
+        completed_at = now()
+    WHERE id = p_request_id;
+
+    INSERT INTO public.notifications (
+      organization_id,
+      user_id,
+      type,
+      title,
+      message,
+      data,
+      is_global
+    ) VALUES (
+      v_request.workspace_org_id,
+      v_request.requested_by_user_id,
+      'workspace_merge_rejected',
+      'Data merge rejected',
+      v_request.requested_for_name || ' declined the personal org merge into ' || v_org_name || '.',
+      jsonb_build_object(
+        'organization_id', v_request.workspace_org_id,
+        'merge_request_id', v_request.id,
+        'workspace_org_id', v_request.workspace_org_id,
+        'workspace_org_name', v_org_name
+      ),
+      true
+    );
+
+    RETURN jsonb_build_object(
+      'success', true,
+      'message', 'Merge request rejected'
+    );
+  END IF;
+EXCEPTION WHEN OTHERS THEN
+  RETURN jsonb_build_object('success', false, 'error', SQLERRM);
+END;
+$_$;
+
+
+ALTER FUNCTION "rpc_private"."respond_to_workspace_personal_org_merge"("p_request_id" "uuid", "p_accept" boolean, "p_response_reason" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."respond_to_workspace_personal_org_merge"("p_request_id" "uuid", "p_accept" boolean, "p_response_reason" "text") IS 'Accept or reject a personal org merge request. Only the target user can respond.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."restore_operator_checklist_template"("p_template_id" "uuid") RETURNS integer
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_org_id uuid;
+  v_has_submissions boolean;
+  v_reenabled_count integer;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  SELECT organization_id INTO v_org_id
+  FROM public.operator_checklist_templates
+  WHERE id = p_template_id
+  FOR UPDATE;
+
+  IF v_org_id IS NULL THEN
+    RAISE EXCEPTION 'Template not found';
+  END IF;
+
+  IF NOT public.is_org_admin(auth.uid(), v_org_id) THEN
+    RAISE EXCEPTION 'Forbidden';
+  END IF;
+
+  IF (SELECT is_active FROM public.operator_checklist_templates WHERE id = p_template_id) THEN
+    RAISE EXCEPTION 'Template is already active';
+  END IF;
+
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.operator_checkin_submissions
+    WHERE template_id = p_template_id
+      AND organization_id = v_org_id
+  ) INTO v_has_submissions;
+
+  IF NOT v_has_submissions THEN
+    IF EXISTS (
+      SELECT 1
+      FROM public.operator_checkin_submissions
+      WHERE template_id = p_template_id
+        AND organization_id IS DISTINCT FROM v_org_id
+    ) THEN
+      RAISE EXCEPTION 'Cannot restore template: cross-organization submission references detected';
+    END IF;
+
+    RAISE EXCEPTION 'Cannot restore template without ledger submissions';
+  END IF;
+
+  UPDATE public.operator_checklist_templates
+  SET is_active = true,
+      updated_by = auth.uid(),
+      updated_at = now()
+  WHERE id = p_template_id
+    AND organization_id = v_org_id;
+
+  UPDATE public.equipment_operator_checkin_settings
+  SET enabled = true,
+      updated_at = now()
+  WHERE template_id = p_template_id
+    AND organization_id = v_org_id
+    AND enabled = false;
+
+  GET DIAGNOSTICS v_reenabled_count = ROW_COUNT;
+
+  RETURN v_reenabled_count;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."restore_operator_checklist_template"("p_template_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."revert_pm_completion"("p_pm_id" "uuid", "p_reason" "text" DEFAULT 'Reverted by admin'::"text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  current_status text;
+  org_id uuid;
+  result jsonb;
+BEGIN
+  -- Get current status and org
+  SELECT status, organization_id INTO current_status, org_id
+  FROM preventative_maintenance
+  WHERE id = p_pm_id;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'error', 'PM record not found');
+  END IF;
+
+  -- Check if user is admin
+  IF NOT is_org_operational_admin(auth.uid(), org_id) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
+  END IF;
+
+  -- Only allow reverting from completed
+  IF current_status != 'completed' THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Can only revert completed PM records');
+  END IF;
+
+  -- Insert history record
+  INSERT INTO pm_status_history (
+    pm_id, old_status, new_status, changed_by, reason, metadata
+  ) VALUES (
+    p_pm_id, current_status, 'pending', auth.uid(), p_reason,
+    jsonb_build_object('reverted_from', current_status, 'reverted_at', now())
+  );
+
+  -- Update PM status
+  UPDATE preventative_maintenance
+  SET
+    status = 'pending',
+    completed_at = NULL,
+    completed_by = NULL,
+    updated_at = now()
+  WHERE id = p_pm_id;
+
+  RETURN jsonb_build_object('success', true, 'old_status', current_status, 'new_status', 'pending');
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."revert_pm_completion"("p_pm_id" "uuid", "p_reason" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."revert_work_order_status"("p_work_order_id" "uuid", "p_reason" "text" DEFAULT 'Reverted by admin'::"text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  current_status work_order_status;
+  org_id uuid;
+  result jsonb;
+BEGIN
+  -- Get current status and org
+  SELECT status, organization_id INTO current_status, org_id
+  FROM work_orders
+  WHERE id = p_work_order_id;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Work order not found');
+  END IF;
+
+  -- Check if user is admin
+  IF NOT is_org_operational_admin(auth.uid(), org_id) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
+  END IF;
+
+  -- Only allow reverting from completed or cancelled
+  IF current_status NOT IN ('completed', 'cancelled') THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Can only revert completed or cancelled work orders');
+  END IF;
+
+  -- Insert history record
+  INSERT INTO work_order_status_history (
+    work_order_id, old_status, new_status, changed_by, reason, metadata
+  ) VALUES (
+    p_work_order_id, current_status, 'accepted', auth.uid(), p_reason,
+    jsonb_build_object('reverted_from', current_status, 'reverted_at', now())
+  );
+
+  -- Update work order status
+  UPDATE work_orders
+  SET
+    status = 'accepted',
+    completed_date = NULL,
+    updated_at = now()
+  WHERE id = p_work_order_id;
+
+  RETURN jsonb_build_object('success', true, 'old_status', current_status, 'new_status', 'accepted');
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."revert_work_order_status"("p_work_order_id" "uuid", "p_reason" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."revoke_provisioned_member"("p_staged_member_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_user_id uuid := auth.uid();
+  v_org_id uuid;
+BEGIN
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'Not authenticated' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT pm.organization_id INTO v_org_id
+  FROM public.organization_provisioned_members pm
+  WHERE pm.id = p_staged_member_id;
+
+  -- Active owners/admins only: live support (status 'support') is excluded.
+  IF v_org_id IS NULL OR NOT public.user_is_org_admin(v_org_id, v_user_id) THEN
+    RAISE EXCEPTION 'Staged member not found' USING ERRCODE = '42501';
+  END IF;
+
+  UPDATE public.organization_provisioned_members
+  SET status = 'revoked',
+      revoked_at = now(),
+      revoked_by = v_user_id
+  WHERE id = p_staged_member_id
+    AND status = 'pending';
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Only pending staged members can be revoked' USING ERRCODE = '22023';
+  END IF;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."revoke_provisioned_member"("p_staged_member_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."revoke_provisioned_member"("p_staged_member_id" "uuid") IS 'Org owners/admins revoke a Done-For-You staged person who has not signed in yet.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."revoke_support_access"("p_organization_id" "uuid") RETURNS boolean
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_user_id uuid := auth.uid();
+  v_revoked integer;
+BEGIN
+  IF v_user_id IS NULL OR NOT EXISTS (
+    SELECT 1 FROM public.organization_members om
+    WHERE om.organization_id = p_organization_id
+      AND om.user_id = v_user_id
+      AND om.role = 'owner'
+      AND om.status = 'active'
+  ) THEN
+    RAISE EXCEPTION 'Only the organization owner can revoke support access' USING ERRCODE = '42501';
+  END IF;
+
+  PERFORM 1 FROM public.organizations WHERE id=p_organization_id FOR UPDATE;
+  UPDATE public.organization_support_grants
+  SET revoked_at = now(),
+      revoked_by = v_user_id
+  WHERE organization_id = p_organization_id
+    AND revoked_at IS NULL
+    AND granted_at=(current_setting('request.headers',true)::jsonb->>'x-expected-version')::timestamptz;
+  GET DIAGNOSTICS v_revoked = ROW_COUNT;
+
+  IF v_revoked=0 THEN RETURN false; END IF;
+  DELETE FROM public.organization_members
+  WHERE organization_id = p_organization_id
+    AND status = 'support';
+
+  RETURN v_revoked > 0;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."revoke_support_access"("p_organization_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."revoke_support_access"("p_organization_id" "uuid") IS 'The organization owner ends EquipQR Support access immediately.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."rotate_operator_checkin_token"("p_settings_id" "uuid") RETURNS TABLE("raw_token" "text", "token_hash" "text")
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'extensions', 'pg_temp'
+    AS $$
+DECLARE
+  v_org_id uuid;
+  v_new_token text;
+  v_new_hash text;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  SELECT organization_id INTO v_org_id
+  FROM public.equipment_operator_checkin_settings
+  WHERE id = p_settings_id;
+
+  IF v_org_id IS NULL THEN
+    RAISE EXCEPTION 'Settings not found';
+  END IF;
+
+  IF NOT public.is_org_admin(auth.uid(), v_org_id) THEN
+    RAISE EXCEPTION 'Forbidden';
+  END IF;
+
+  v_new_token := encode(gen_random_bytes(32), 'hex');
+  v_new_hash := encode(digest(v_new_token, 'sha256'), 'hex');
+
+  UPDATE public.equipment_operator_checkin_settings
+  SET public_token_hash = v_new_hash,
+      token_rotated_at = now(),
+      token_rotated_by = auth.uid(),
+      updated_at = now()
+  WHERE id = p_settings_id;
+
+  INSERT INTO public.operator_checkin_token_secrets (settings_id, organization_id, raw_token)
+  VALUES (p_settings_id, v_org_id, v_new_token)
+  ON CONFLICT (settings_id) DO UPDATE
+    SET raw_token = EXCLUDED.raw_token,
+        organization_id = EXCLUDED.organization_id,
+        updated_at = now();
+
+  raw_token := v_new_token;
+  token_hash := v_new_hash;
+  RETURN NEXT;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."rotate_operator_checkin_token"("p_settings_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."rotate_quick_form_token"("p_quick_form_id" "uuid") RETURNS TABLE("raw_token" "text", "token_hash" "text")
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'extensions', 'pg_temp'
+    AS $$
+DECLARE
+  v_org_id uuid;
+  v_new_token text;
+  v_new_hash text;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  SELECT organization_id INTO v_org_id
+  FROM public.quick_forms
+  WHERE id = p_quick_form_id;
+
+  IF v_org_id IS NULL THEN
+    RAISE EXCEPTION 'Quick form not found';
+  END IF;
+
+  IF NOT public.is_org_admin(auth.uid(), v_org_id) THEN
+    RAISE EXCEPTION 'Forbidden';
+  END IF;
+
+  v_new_token := encode(gen_random_bytes(32), 'hex');
+  v_new_hash := encode(digest(v_new_token, 'sha256'), 'hex');
+
+  UPDATE public.quick_forms
+  SET public_token_hash = v_new_hash,
+      token_rotated_at = now(),
+      token_rotated_by = auth.uid(),
+      updated_at = now()
+  WHERE id = p_quick_form_id;
+
+  INSERT INTO public.quick_form_token_secrets (quick_form_id, organization_id, raw_token)
+  VALUES (p_quick_form_id, v_org_id, v_new_token)
+  ON CONFLICT (quick_form_id) DO UPDATE
+    SET raw_token = EXCLUDED.raw_token,
+        organization_id = EXCLUDED.organization_id,
+        updated_at = now();
+
+  raw_token := v_new_token;
+  token_hash := v_new_hash;
+  RETURN NEXT;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."rotate_quick_form_token"("p_quick_form_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."select_google_workspace_members"("p_organization_id" "uuid", "p_emails" "text"[], "p_admin_emails" "text"[] DEFAULT '{}'::"text"[]) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_user_id uuid;
+  v_member_count int := 0;
+  v_admin_applied int := 0;
+  v_admin_pending int := 0;
+  v_invalid_emails text[];
+BEGIN
+  v_user_id := auth.uid();
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'User must be authenticated';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.organization_members om
+    WHERE om.organization_id = p_organization_id
+      AND om.user_id = v_user_id
+      AND om.status = 'active'
+      AND om.role IN ('owner', 'admin')
+  ) THEN
+    RAISE EXCEPTION 'Only organization administrators can add members';
+  END IF;
+
+  SELECT array_agg(normalized_email ORDER BY normalized_email)
+  INTO v_invalid_emails
+  FROM (
+    SELECT public.normalize_email(e) AS normalized_email
+    FROM unnest(p_emails) AS e
+  ) requested
+  WHERE NOT EXISTS (
+    SELECT 1
+    FROM public.google_workspace_directory_users gdu
+    WHERE gdu.organization_id = p_organization_id
+      AND public.normalize_email(gdu.primary_email) = requested.normalized_email
+      AND gdu.suspended = false
+  );
+
+  IF v_invalid_emails IS NOT NULL AND array_length(v_invalid_emails, 1) > 0 THEN
+    RAISE EXCEPTION
+      'One or more emails are not active Google Workspace directory users for this organization: %',
+      array_to_string(v_invalid_emails, ', ');
+  END IF;
+
+  INSERT INTO public.organization_member_claims (
+    organization_id, email, source, status, created_by
+  )
+  SELECT
+    p_organization_id,
+    public.normalize_email(e),
+    'google_workspace',
+    'selected',
+    v_user_id
+  FROM unnest(p_emails) AS e
+  ON CONFLICT (organization_id, public.normalize_email(email))
+    WHERE status IN ('selected', 'claimed')
+    DO UPDATE
+      SET status = 'selected',
+          created_by = EXCLUDED.created_by,
+          created_at = now();
+
+  INSERT INTO public.organization_members (organization_id, user_id, role, status, access_source)
+  SELECT p_organization_id, u.id, 'member', 'active', 'google_workspace'
+  FROM auth.users u
+  WHERE public.normalize_email(u.email) = ANY (
+    SELECT public.normalize_email(e) FROM unnest(p_emails) AS e
+  )
+  ON CONFLICT (organization_id, user_id) DO UPDATE
+    SET status = 'active',
+        access_source = 'google_workspace'
+    WHERE public.organization_members.access_source IS NULL
+       OR public.organization_members.access_source = 'google_workspace';
+
+  GET DIAGNOSTICS v_member_count = ROW_COUNT;
+
+  INSERT INTO public.organization_role_grants_pending (
+    organization_id, email, desired_role, status, created_by
+  )
+  SELECT
+    p_organization_id,
+    public.normalize_email(e),
+    'admin',
+    'pending',
+    v_user_id
+  FROM unnest(p_admin_emails) AS e
+  ON CONFLICT (organization_id, public.normalize_email(email))
+    WHERE status = 'pending'
+    DO NOTHING;
+
+  UPDATE public.organization_members om
+  SET role = 'admin'
+  FROM auth.users u
+  WHERE om.organization_id = p_organization_id
+    AND om.user_id = u.id
+    AND public.normalize_email(u.email) = ANY (
+      SELECT public.normalize_email(e) FROM unnest(p_admin_emails) AS e
+    )
+    AND om.role = 'member'
+    AND public.is_user_google_oauth_verified(u.id);
+
+  GET DIAGNOSTICS v_admin_applied = ROW_COUNT;
+
+  UPDATE public.organization_role_grants_pending pg
+  SET status = 'applied',
+      applied_user_id = u.id,
+      applied_at = now()
+  FROM auth.users u
+  WHERE pg.organization_id = p_organization_id
+    AND pg.status = 'pending'
+    AND public.normalize_email(pg.email) = public.normalize_email(u.email)
+    AND public.is_user_google_oauth_verified(u.id);
+
+  SELECT COUNT(*) INTO v_admin_pending
+  FROM public.organization_role_grants_pending pg
+  WHERE pg.organization_id = p_organization_id
+    AND pg.status = 'pending';
+
+  RETURN jsonb_build_object(
+    'members_added', v_member_count,
+    'admin_applied', v_admin_applied,
+    'admin_pending', v_admin_pending
+  );
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."select_google_workspace_members"("p_organization_id" "uuid", "p_emails" "text"[], "p_admin_emails" "text"[]) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."select_google_workspace_members"("p_organization_id" "uuid", "p_emails" "text"[], "p_admin_emails" "text"[]) IS 'Selects Google Workspace directory users as organization members. Every email must exist in google_workspace_directory_users for the org and not be suspended.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."support_grant_is_live"("p_grant_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    SET "row_security" TO 'off'
+    AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.organization_support_grants g
+    WHERE g.id = p_grant_id
+      AND g.revoked_at IS NULL
+      AND g.expires_at > now()
+  );
+$$;
+
+
+ALTER FUNCTION "rpc_private"."support_grant_is_live"("p_grant_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."support_grant_is_live"("p_grant_id" "uuid") IS 'True while a support grant is neither revoked nor expired. RLS predicate helper.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."update_equipment_note"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_note_id" "uuid", "p_content" "text" DEFAULT NULL::"text", "p_is_private" boolean DEFAULT NULL::boolean) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  v_user_id uuid := auth.uid();
+  v_note public.equipment_notes%ROWTYPE;
+  v_changes jsonb := '{}'::jsonb;
+BEGIN
+  IF v_user_id IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Authentication required');
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.organization_members om
+    WHERE om.organization_id = p_organization_id
+      AND om.user_id = v_user_id
+      AND om.status = 'active'
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
+  END IF;
+
+  IF NOT public.can_edit_equipment_note(v_user_id, p_organization_id, p_equipment_id, p_note_id) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
+  END IF;
+
+  SELECT en.* INTO v_note
+  FROM public.equipment_notes en
+  JOIN public.equipment e ON e.id = en.equipment_id
+  WHERE en.id = p_note_id
+    AND en.equipment_id = p_equipment_id
+    AND e.organization_id = p_organization_id
+  FOR UPDATE OF en;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Note not found');
+  END IF;
+
+  IF p_content IS NOT NULL AND p_content IS DISTINCT FROM v_note.content THEN
+    v_changes := v_changes || jsonb_build_object(
+      'content', jsonb_build_object('old', v_note.content, 'new', p_content)
+    );
+  END IF;
+
+  IF p_is_private IS NOT NULL AND p_is_private IS DISTINCT FROM v_note.is_private THEN
+    IF NOT (
+      public.is_org_operational_admin(v_user_id, p_organization_id)
+      OR public.is_equipment_team_manager(v_user_id, p_equipment_id)
+      OR (
+        v_note.author_id = v_user_id
+        AND NOT public.is_team_viewer_or_requestor(
+          v_user_id,
+          (SELECT e.team_id FROM public.equipment e WHERE e.id = p_equipment_id)
+        )
+      )
+    ) THEN
+      RETURN jsonb_build_object('success', false, 'error', 'Permission denied for visibility change');
+    END IF;
+
+    v_changes := v_changes || jsonb_build_object(
+      'is_private', jsonb_build_object('old', v_note.is_private, 'new', p_is_private)
+    );
+  END IF;
+
+  IF v_changes = '{}'::jsonb THEN
+    RETURN jsonb_build_object('success', true, 'note_id', p_note_id, 'unchanged', true);
+  END IF;
+
+  UPDATE public.equipment_notes
+  SET
+    content = COALESCE(p_content, content),
+    is_private = COALESCE(p_is_private, is_private),
+    last_modified_by = v_user_id,
+    last_modified_at = now(),
+    updated_at = now()
+  WHERE id = p_note_id;
+
+  PERFORM public.log_audit_entry(
+    p_organization_id,
+    'equipment',
+    p_equipment_id,
+    (SELECT e.name FROM public.equipment e WHERE e.id = p_equipment_id),
+    'UPDATE',
+    v_changes,
+    jsonb_build_object('note_id', p_note_id, 'source', 'equipment_note_editor')
+  );
+
+  RETURN jsonb_build_object('success', true, 'note_id', p_note_id);
+EXCEPTION WHEN OTHERS THEN
+  RETURN jsonb_build_object('success', false, 'error', 'Failed to update note: ' || SQLERRM);
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."update_equipment_note"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_note_id" "uuid", "p_content" "text", "p_is_private" boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."update_equipment_note"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_note_id" "uuid", "p_content" "text", "p_is_private" boolean) IS 'Update equipment note content/visibility with role checks and audit logging. Issue #1185.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."update_equipment_working_hours"("p_equipment_id" "uuid", "p_new_hours" numeric, "p_update_source" "text" DEFAULT 'manual'::"text", "p_work_order_id" "uuid" DEFAULT NULL::"uuid", "p_notes" "text" DEFAULT NULL::"text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  current_hours numeric;
+  user_name text;
+  org_id uuid;
+  result jsonb;
+BEGIN
+  -- Get current hours and organization
+  SELECT working_hours, organization_id INTO current_hours, org_id
+  FROM equipment
+  WHERE id = p_equipment_id FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Equipment not found');
+  END IF;
+
+  -- Check permissions
+  IF NOT (
+    is_org_operational_admin(auth.uid(), org_id)
+    OR (
+      is_org_member(auth.uid(), org_id)
+      AND EXISTS (
+        SELECT 1 FROM equipment e
+        WHERE e.id = p_equipment_id
+        AND e.team_id IS NOT NULL
+        AND e.team_id IN (
+          SELECT tm.team_id FROM team_members tm
+          WHERE tm.user_id = auth.uid()
+        )
+      )
+    )
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
+  END IF;
+
+  -- Get user name
+  SELECT name INTO user_name FROM profiles WHERE id = auth.uid();
+
+  -- Update equipment working hours
+  UPDATE equipment
+  SET
+    working_hours = p_new_hours,
+    updated_at = now()
+  WHERE id = p_equipment_id;
+
+  -- Create history entry
+  INSERT INTO equipment_working_hours_history (
+    equipment_id,
+    old_hours,
+    new_hours,
+    hours_added,
+    updated_by,
+    updated_by_name,
+    update_source,
+    work_order_id,
+    notes
+  ) VALUES (
+    p_equipment_id,
+    current_hours,
+    p_new_hours,
+    p_new_hours - COALESCE(current_hours, 0),
+    auth.uid(),
+    user_name,
+    p_update_source,
+    p_work_order_id,
+    p_notes
+  );
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'old_hours', current_hours,
+    'new_hours', p_new_hours,
+    'hours_added', p_new_hours - COALESCE(current_hours, 0)
+  );
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."update_equipment_working_hours"("p_equipment_id" "uuid", "p_new_hours" numeric, "p_update_source" "text", "p_work_order_id" "uuid", "p_notes" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."update_historical_work_order_note_timestamp"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid", "p_created_at" timestamp with time zone) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  v_work_order public.work_orders%ROWTYPE;
+  v_note public.work_order_notes%ROWTYPE;
+  v_old_created_at timestamptz;
+BEGIN
+  IF p_organization_id IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Organization is required');
+  END IF;
+
+  IF p_created_at IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Note timestamp is required');
+  END IF;
+
+  IF NOT public.is_org_operational_admin(auth.uid(), p_organization_id) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
+  END IF;
+
+  SELECT *
+  INTO v_work_order
+  FROM public.work_orders
+  WHERE id = p_work_order_id
+    AND organization_id = p_organization_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Work order not found');
+  END IF;
+
+  IF NOT v_work_order.is_historical THEN
+    RETURN jsonb_build_object(
+      'success',
+      false,
+      'error',
+      'Note timestamp editing is only allowed for historical work orders'
+    );
+  END IF;
+
+  SELECT *
+  INTO v_note
+  FROM public.work_order_notes
+  WHERE id = p_note_id
+    AND work_order_id = p_work_order_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Note not found');
+  END IF;
+
+  v_old_created_at := v_note.created_at;
+
+  UPDATE public.work_order_notes
+  SET
+    created_at = p_created_at,
+    updated_at = NOW()
+  WHERE id = p_note_id;
+
+  PERFORM public.log_audit_entry(
+    v_work_order.organization_id,
+    'work_order',
+    p_work_order_id,
+    v_work_order.title,
+    'UPDATE',
+    jsonb_build_object(
+      'note_timestamp', jsonb_build_object(
+        'old', v_old_created_at,
+        'new', p_created_at
+      )
+    ),
+    jsonb_build_object(
+      'note_id', p_note_id,
+      'source', 'historical_note_timestamp_editor'
+    )
+  );
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'work_order_id', p_work_order_id,
+    'note_id', p_note_id,
+    'created_at', p_created_at
+  );
+
+EXCEPTION WHEN OTHERS THEN
+  RETURN jsonb_build_object(
+    'success', false,
+    'error', 'Failed to update note timestamp: ' || SQLERRM
+  );
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."update_historical_work_order_note_timestamp"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid", "p_created_at" timestamp with time zone) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."update_historical_work_order_note_timestamp"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid", "p_created_at" timestamp with time zone) IS 'Owner/admin-only backdated note timestamp edits for historical work orders with audit logging. Issue #1121.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."update_manual_external_customer_contact"("p_organization_id" "uuid", "p_contact_id" "uuid", "p_name" "text", "p_email" "text", "p_phone" "text", "p_role" "text", "p_notes" "text") RETURNS "public"."external_customer_contacts"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  v_row public.external_customer_contacts;
+  v_org_id uuid;
+  v_source text;
+  v_source_external_id text;
+  v_source_field text;
+  v_customer_id uuid;
+BEGIN
+  IF (SELECT auth.uid()) IS NULL THEN
+    RAISE EXCEPTION 'Not authenticated';
+  END IF;
+
+  SELECT
+    ecc.customer_id,
+    ecc.source,
+    ecc.source_external_id,
+    ecc.source_field,
+    c.organization_id
+  INTO
+    v_customer_id,
+    v_source,
+    v_source_external_id,
+    v_source_field,
+    v_org_id
+  FROM public.external_customer_contacts ecc
+  JOIN public.customers c ON c.id = ecc.customer_id
+  WHERE ecc.id = p_contact_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Contact not found';
+  END IF;
+
+  IF v_org_id IS DISTINCT FROM p_organization_id THEN
+    RAISE EXCEPTION 'Customer not found';
+  END IF;
+
+  IF public.is_org_operational_admin((SELECT auth.uid()), v_org_id) THEN
+    NULL;
+  ELSIF v_source = 'manual'
+    AND v_source_external_id IS NULL
+    AND v_source_field IS NULL
+    AND public.can_manage_manual_external_customer_contact(p_organization_id, v_customer_id) THEN
+    NULL;
+  ELSE
+    RAISE EXCEPTION 'Permission denied';
+  END IF;
+
+  UPDATE public.external_customer_contacts
+  SET
+    name = p_name,
+    email = p_email,
+    phone = p_phone,
+    role = p_role,
+    notes = p_notes
+  WHERE id = p_contact_id
+  RETURNING * INTO v_row;
+
+  RETURN v_row;
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."update_manual_external_customer_contact"("p_organization_id" "uuid", "p_contact_id" "uuid", "p_name" "text", "p_email" "text", "p_phone" "text", "p_role" "text", "p_notes" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."update_member_quickbooks_permission"("p_organization_id" "uuid", "p_target_user_id" "uuid", "p_can_manage_quickbooks" boolean) RETURNS TABLE("success" boolean, "message" "text")
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare target_role text;
+begin
+  if auth.uid() is null then raise exception 'User must be authenticated'; end if;
+  perform from public.organization_members
+    where user_id=auth.uid() and organization_id=p_organization_id and status='active' and role='owner'
+    for share;
+  if not found then raise exception 'Only organization owners can change QuickBooks permissions'; end if;
+  select role into target_role from public.organization_members
+    where user_id=p_target_user_id and organization_id=p_organization_id and status='active'
+    for update;
+  if target_role is null then raise exception 'Target user is not a member of this organization'; end if;
+  if target_role='owner' then raise exception 'Cannot change QuickBooks permission for organization owner'; end if;
+  if target_role<>'admin' then raise exception 'QuickBooks management can only be granted to admins'; end if;
+  update public.organization_members set can_manage_quickbooks=p_can_manage_quickbooks
+    where user_id=p_target_user_id and organization_id=p_organization_id;
+  return query select true, case when p_can_manage_quickbooks
+    then 'QuickBooks management permission granted' else 'QuickBooks management permission revoked' end;
+end $$;
+
+
+ALTER FUNCTION "rpc_private"."update_member_quickbooks_permission"("p_organization_id" "uuid", "p_target_user_id" "uuid", "p_can_manage_quickbooks" boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."update_member_quickbooks_permission"("p_organization_id" "uuid", "p_target_user_id" "uuid", "p_can_manage_quickbooks" boolean) IS 'Updates the can_manage_quickbooks flag for an organization member. Only owners can call this, and it only applies to admins.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."update_work_order_note"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid", "p_content" "text" DEFAULT NULL::"text", "p_is_private" boolean DEFAULT NULL::boolean) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  v_user_id uuid := auth.uid();
+  v_note public.work_order_notes%ROWTYPE;
+  v_changes jsonb := '{}'::jsonb;
+  v_team_id uuid;
+BEGIN
+  IF v_user_id IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Authentication required');
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.organization_members om
+    WHERE om.organization_id = p_organization_id
+      AND om.user_id = v_user_id
+      AND om.status = 'active'
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
+  END IF;
+
+  IF NOT public.can_edit_work_order_note(v_user_id, p_organization_id, p_work_order_id, p_note_id) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Permission denied');
+  END IF;
+
+  SELECT won.* INTO v_note
+  FROM public.work_order_notes won
+  JOIN public.work_orders wo ON wo.id = won.work_order_id
+  WHERE won.id = p_note_id
+    AND won.work_order_id = p_work_order_id
+    AND wo.organization_id = p_organization_id
+  FOR UPDATE OF won;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Note not found');
+  END IF;
+
+  IF p_content IS NOT NULL AND p_content IS DISTINCT FROM v_note.content THEN
+    v_changes := v_changes || jsonb_build_object(
+      'content', jsonb_build_object('old', v_note.content, 'new', p_content)
+    );
+  END IF;
+
+  IF p_is_private IS NOT NULL AND p_is_private IS DISTINCT FROM v_note.is_private THEN
+    SELECT e.team_id INTO v_team_id
+    FROM public.work_orders wo
+    LEFT JOIN public.equipment e ON e.id = wo.equipment_id
+    WHERE wo.id = p_work_order_id;
+
+    IF NOT (
+      public.is_org_operational_admin(v_user_id, p_organization_id)
+      OR public.is_work_order_team_manager(v_user_id, p_work_order_id)
+      OR (
+        v_note.author_id = v_user_id
+        AND (v_team_id IS NULL OR NOT public.is_team_viewer_or_requestor(v_user_id, v_team_id))
+      )
+    ) THEN
+      RETURN jsonb_build_object('success', false, 'error', 'Permission denied for visibility change');
+    END IF;
+
+    v_changes := v_changes || jsonb_build_object(
+      'is_private', jsonb_build_object('old', v_note.is_private, 'new', p_is_private)
+    );
+  END IF;
+
+  IF v_changes = '{}'::jsonb THEN
+    RETURN jsonb_build_object('success', true, 'note_id', p_note_id, 'unchanged', true);
+  END IF;
+
+  UPDATE public.work_order_notes
+  SET
+    content = COALESCE(p_content, content),
+    is_private = COALESCE(p_is_private, is_private),
+    last_modified_by = v_user_id,
+    last_modified_at = now(),
+    updated_at = now()
+  WHERE id = p_note_id;
+
+  PERFORM public.log_audit_entry(
+    p_organization_id,
+    'work_order',
+    p_work_order_id,
+    (SELECT wo.title FROM public.work_orders wo WHERE wo.id = p_work_order_id),
+    'UPDATE',
+    v_changes,
+    jsonb_build_object('note_id', p_note_id, 'source', 'work_order_note_editor')
+  );
+
+  RETURN jsonb_build_object('success', true, 'note_id', p_note_id);
+EXCEPTION WHEN OTHERS THEN
+  RETURN jsonb_build_object('success', false, 'error', 'Failed to update note: ' || SQLERRM);
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."update_work_order_note"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid", "p_content" "text", "p_is_private" boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "rpc_private"."update_work_order_note"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid", "p_content" "text", "p_is_private" boolean) IS 'Update work order note content/visibility with role checks and audit logging. Issue #1185.';
+
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."user_is_org_admin"("org_id" "uuid", "check_user_id" "uuid" DEFAULT "auth"."uid"()) RETURNS boolean
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+  -- This function runs with definer rights, bypassing RLS
+  RETURN EXISTS (
+    SELECT 1
+    FROM organization_members
+    WHERE organization_id = org_id
+      AND user_id = check_user_id
+      AND role IN ('owner', 'admin')
+      AND status = 'active'
+  );
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."user_is_org_admin"("org_id" "uuid", "check_user_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "rpc_private"."user_is_org_member"("org_id" "uuid", "check_user_id" "uuid" DEFAULT "auth"."uid"()) RETURNS boolean
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+  RETURN EXISTS (
+    SELECT 1
+    FROM organization_members
+    WHERE organization_id = org_id
+      AND user_id = check_user_id
+      AND (status = 'active' OR (status = 'support' AND public.support_grant_is_live(support_grant_id)))
+  );
+END;
+$$;
+
+
+ALTER FUNCTION "rpc_private"."user_is_org_member"("org_id" "uuid", "check_user_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "service_passport"."check_archive_date"() RETURNS "trigger"
@@ -28329,9 +29912,16 @@ ALTER FUNCTION "warehouse"."post_receipt"("org" "uuid", "op" "text", "p" "jsonb"
 
 
 CREATE OR REPLACE FUNCTION "warehouse"."receipt_matches"("org" "uuid", "terms" "text"[], "part" "uuid", "trace" "text") RETURNS "jsonb"
-    LANGUAGE "sql" STABLE
+    LANGUAGE "plpgsql" STABLE
     SET "search_path" TO ''
     AS $$
+begin
+ -- Empty shops need no catalog work. PL/pgSQL can reuse the search plan
+ -- across repeated lookups on the same connection.
+ if not exists (select from warehouse.lots l where l.organization_id=org) then
+   return '[]'::jsonb;
+ end if;
+ return (
  -- Only trace searches show the context of a matching alternate group.
  -- Group membership is never a direct identity or an opening-stock claim.
  with members as (
@@ -28345,6 +29935,22 @@ CREATE OR REPLACE FUNCTION "warehouse"."receipt_matches"("org" "uuid", "terms" "
  ), related as (
    select array(select distinct unnest(m.marks) from members m
      where m.group_id in (select group_id from members where trace=any(marks))) as numbers
+ ), matching_lots as (
+   -- Match item and trace keys separately from array overlap searches.
+   -- UNION keeps each lot once even when several identifiers match.
+   select l.id from warehouse.lots l
+   where l.organization_id=org and (l.item=part
+       or (coalesce(public.inventory_number(l.tag),upper(trim(l.tag)))=trace
+           and public.inventory_number(l.tag) is not null)
+       or public.inventory_number(l.data->>'serial')=trace)
+   union
+   select l.id from warehouse.lots l
+   where l.organization_id=org and cardinality(terms)>0
+     and warehouse.lot_numbers(l.data) && terms
+   union
+   select l.id from warehouse.lots l cross join related
+   where l.organization_id=org and cardinality(related.numbers)>0
+     and warehouse.lot_numbers(l.data) && related.numbers and warehouse.restricted(l)
  )
  select coalesce(jsonb_agg(to_jsonb(hit) order by hit.tag),'[]') from (
    select l.id, l.job, j.title, l.tag, l.container, l.bin, l.data->>'sku' sku, l.data->>'name' name,
@@ -28374,13 +29980,14 @@ CREATE OR REPLACE FUNCTION "warehouse"."receipt_matches"("org" "uuid", "terms" "
      case when l.sale_status in ('cancelled','returned') then 0 else coalesce((l.decision->>'sell')::int,0) end sale,
      coalesce((l.decision->>'keep')::int,0)+coalesce((l.decision->>'planned')::int,0)
        +coalesce((l.decision->>'spares')::int,0) shop,coalesce((l.decision->>'scrap')::int,0) scrap
-   from warehouse.lots l join warehouse.jobs j on j.id=l.job and j.organization_id=org
+   from matching_lots m
+   join warehouse.lots l on l.id=m.id and l.organization_id=org
+   join warehouse.jobs j on j.id=l.job and j.organization_id=org
    left join warehouse.reservations r on r.lot=l.id
    cross join related
-   where l.organization_id=org and (l.item=part or warehouse.lot_numbers(l.data) && terms
-       or (warehouse.lot_numbers(l.data) && related.numbers and warehouse.restricted(l))
-       or public.inventory_number(l.tag)=trace or public.inventory_number(l.data->>'serial')=trace)
  ) hit
+ );
+end;
 $$;
 
 
@@ -30643,7 +32250,7 @@ CREATE OR REPLACE VIEW "public"."pm_templates_check" WITH ("security_invoker"='t
         END AS "is_valid",
     "jsonb_array_length"(COALESCE("template_data", '[]'::"jsonb")) AS "checklist_item_count"
    FROM "public"."pm_checklist_templates" "t"
-  WHERE ((("organization_id" IS NULL) AND (( SELECT "auth"."uid"() AS "uid") IS NOT NULL)) OR "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+  WHERE ((("organization_id" IS NULL) AND (( SELECT "auth"."uid"() AS "uid") IS NOT NULL)) OR "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 ALTER VIEW "public"."pm_templates_check" OWNER TO "postgres";
@@ -31419,7 +33026,7 @@ CREATE TABLE IF NOT EXISTS "public"."work_order_milestones" (
     "scheduled_for" timestamp with time zone,
     "created_at" timestamp with time zone DEFAULT "clock_timestamp"() NOT NULL,
     CONSTRAINT "work_order_milestones_check" CHECK ((("milestone" = 'scheduled'::"text") = ("scheduled_for" IS NOT NULL))),
-    CONSTRAINT "work_order_milestones_milestone_check" CHECK (("milestone" = ANY (ARRAY['viewed'::"text", 'accepted'::"text", 'scheduled'::"text", 'part_ordered'::"text", 'waiting_for_part'::"text"]))),
+    CONSTRAINT "work_order_milestones_milestone_check" CHECK (("milestone" = ANY (ARRAY['viewed'::"text", 'accepted'::"text", 'scheduled'::"text", 'in_shop'::"text", 'part_ordered'::"text", 'waiting_for_part'::"text", 'parts_received'::"text"]))),
     CONSTRAINT "work_order_milestones_scheduled_for_check" CHECK ("isfinite"("scheduled_for"))
 );
 
@@ -31450,6 +33057,105 @@ COMMENT ON COLUMN "public"."work_order_notes"."machine_hours" IS 'Equipment mete
 
 
 
+CREATE OR REPLACE VIEW "public"."work_order_office_reviews" WITH ("security_invoker"='true') AS
+ SELECT "om"."organization_id",
+    "c"."work_order_id" AS "id",
+    "c"."title",
+    "c"."equipment_name",
+    "c"."has_pm",
+    "c"."completed_at",
+    "c"."completion_estimated",
+    "c"."paperwork_id",
+    "c"."paperwork_state",
+    "c"."quickbooks_invoice_id",
+    "c"."quickbooks_invoice_environment",
+    "c"."invoice_linked",
+    "c"."invoice_status",
+    "c"."invoice_sync_failed",
+    "c"."delivery_confirmed",
+    "c"."reviewed_at",
+    "c"."reviewed_by_name",
+    "c"."decision",
+    "c"."decision_note",
+    "c"."decision_at",
+    "c"."decision_by_name",
+    "c"."review_key",
+    "r"."needs_review",
+    "r"."needs_delivery",
+    ("r"."needs_review" OR "r"."needs_delivery") AS "needs_attention",
+    "count"(*) FILTER (WHERE "r"."needs_review") OVER (PARTITION BY "om"."organization_id") AS "needs_review_count",
+    "count"(*) FILTER (WHERE "r"."needs_delivery") OVER (PARTITION BY "om"."organization_id") AS "needs_delivery_count"
+   FROM (("public"."organization_members" "om"
+     CROSS JOIN LATERAL "repair_desk"."office_review_context"("om"."organization_id", NULL::"uuid") "c"("title", "equipment_name", "has_pm", "completed_at", "completion_estimated", "paperwork_id", "paperwork_state", "quickbooks_invoice_id", "quickbooks_invoice_environment", "invoice_linked", "invoice_status", "invoice_sync_failed", "delivery_confirmed", "reviewed_at", "reviewed_by_name", "decision", "decision_note", "decision_at", "decision_by_name", "review_key", "completion_key", "delivery_key", "work_order_id"))
+     CROSS JOIN LATERAL ( SELECT ("c"."reviewed_at" IS NULL) AS "needs_review",
+            (("c"."decision" IS NULL) AND (NOT "c"."delivery_confirmed")) AS "needs_delivery") "r")
+  WHERE (("om"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("om"."status" = 'active'::"text") AND ("om"."role" = ANY (ARRAY['owner'::"text", 'admin'::"text"])))
+  ORDER BY "c"."completed_at", "c"."work_order_id";
+
+
+ALTER VIEW "public"."work_order_office_reviews" OWNER TO "postgres";
+
+
+CREATE OR REPLACE VIEW "public"."work_order_payment_follow_ups" WITH ("security_invoker"='true') AS
+ SELECT "om"."organization_id",
+    "c"."work_order_id" AS "id",
+    "c"."title",
+    "c"."equipment_name",
+    "c"."has_pm",
+    "c"."paperwork_id",
+    "c"."quickbooks_invoice_id",
+    "c"."quickbooks_invoice_environment",
+    "c"."invoice_status",
+    "c"."invoice_balance_cents",
+    "c"."invoice_due_date",
+    "c"."invoice_last_checked_at",
+    "c"."invoice_sync_failed",
+    "c"."manual_delivery",
+    "c"."delivery_reference",
+    "c"."delivery_at",
+    "c"."delivery_estimated",
+    "c"."verify_first",
+    ("r"."pending" AND COALESCE(("c"."invoice_due_date" < "r"."today"), false)) AS "overdue",
+    ("r"."pending" AND COALESCE(("c"."invoice_due_date" = "r"."today"), false)) AS "due_today",
+    "c"."payment_confirmed",
+    "c"."can_settle",
+    "c"."settlement_reference",
+    "c"."settled_at",
+    "c"."settled_by_name",
+    "c"."next_check_at",
+    "c"."check_note",
+    "c"."check_recorded_at",
+    "c"."check_by_name",
+    "r"."pending" AS "needs_attention",
+    ("r"."pending" AND ("r"."sort_at" <= "now"())) AS "needs_check",
+    "r"."sort_at",
+    "c"."payment_key",
+    "count"(*) FILTER (WHERE ("r"."pending" AND ("r"."sort_at" <= "now"()))) OVER (PARTITION BY "om"."organization_id") AS "check_count",
+    "count"(*) FILTER (WHERE ("r"."pending" AND ("c"."invoice_due_date" < "r"."today"))) OVER (PARTITION BY "om"."organization_id") AS "overdue_count",
+    "count"(*) FILTER (WHERE ("r"."pending" AND "c"."verify_first")) OVER (PARTITION BY "om"."organization_id") AS "verify_count",
+    "c"."delivery_key" AS "follow_up_id",
+    "c"."can_retract",
+    "c"."retraction_reason",
+    "c"."retracted_at",
+    "c"."retracted_by_name",
+    "row_number"() OVER (PARTITION BY "om"."organization_id", "c"."work_order_id" ORDER BY "c"."delivery_at", "c"."delivery_key") AS "delivery_number",
+    "count"(*) OVER (PARTITION BY "om"."organization_id", "c"."work_order_id") AS "delivery_count"
+   FROM (("public"."organization_members" "om"
+     CROSS JOIN LATERAL "repair_desk"."payment_follow_up_context"("om"."organization_id", NULL::"uuid") "c"("work_order_id", "title", "equipment_name", "has_pm", "paperwork_id", "quickbooks_invoice_id", "quickbooks_invoice_environment", "invoice_status", "invoice_balance_cents", "invoice_due_date", "invoice_last_checked_at", "invoice_sync_failed", "manual_delivery", "delivery_reference", "delivery_at", "delivery_estimated", "verify_first", "payment_confirmed", "can_settle", "settlement_reference", "settled_at", "settled_by_name", "next_check_at", "check_note", "check_recorded_at", "check_by_name", "payment_key", "delivery_key", "can_retract", "retraction_reason", "retracted_at", "retracted_by_name"))
+     CROSS JOIN LATERAL ( SELECT ((NOT "c"."payment_confirmed") AND ("c"."settlement_reference" IS NULL) AND ("c"."retraction_reason" IS NULL)) AS "pending",
+            (("now"() AT TIME ZONE 'UTC'::"text"))::"date" AS "today",
+            COALESCE("c"."next_check_at",
+                CASE
+                    WHEN (NOT "c"."verify_first") THEN (("c"."invoice_due_date")::timestamp without time zone AT TIME ZONE 'UTC'::"text")
+                    ELSE NULL::timestamp with time zone
+                END, LEAST("c"."delivery_at", "now"())) AS "sort_at") "r")
+  WHERE (("om"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("om"."status" = 'active'::"text") AND ("om"."role" = ANY (ARRAY['owner'::"text", 'admin'::"text"])))
+  ORDER BY "r"."sort_at", "c"."work_order_id", "c"."delivery_key";
+
+
+ALTER VIEW "public"."work_order_payment_follow_ups" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "public"."work_order_status_history" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "work_order_id" "uuid" NOT NULL,
@@ -31472,27 +33178,180 @@ COMMENT ON COLUMN "public"."work_order_status_history"."changed_by_name" IS 'Den
 
 
 
+CREATE TABLE IF NOT EXISTS "repair_desk"."work_order_follow_up_checks" (
+    "work_order_id" "uuid" NOT NULL,
+    "organization_id" "uuid" NOT NULL,
+    "episode" "text" NOT NULL,
+    "revision" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "next_check_at" timestamp with time zone,
+    CONSTRAINT "work_order_follow_up_checks_next_check_at_check" CHECK ("isfinite"("next_check_at"))
+);
+
+
+ALTER TABLE "repair_desk"."work_order_follow_up_checks" OWNER TO "postgres";
+
+
+CREATE OR REPLACE VIEW "public"."work_orders_needing_follow_up" WITH ("security_invoker"='true') AS
+ WITH "active" AS (
+         SELECT "w"."organization_id",
+            "e"."team_id",
+            "w"."id",
+            "labels"."title",
+            "labels"."equipment_name",
+            "w"."assignee_id",
+            ("w"."has_pm" OR "starts_with"("w"."title", '[PM request] '::"text")) AS "has_pm",
+            ("w"."status" = 'on_hold'::"public"."work_order_status") AS "on_hold",
+                CASE
+                    WHEN (("parts"."milestone" = 'parts_received'::"text") AND (("w"."status" <> 'on_hold'::"public"."work_order_status") OR ("parts"."created_at" < "held"."changed_at"))) THEN NULL::"text"
+                    ELSE "parts"."milestone"
+                END AS "parts_state",
+            LEAST("parts"."opened_at", "progress"."review_since",
+                CASE
+                    WHEN ("w"."status" = 'on_hold'::"public"."work_order_status") THEN COALESCE("held"."changed_at", "w"."created_date")
+                    ELSE NULL::timestamp with time zone
+                END) AS "since_at",
+            ((("w"."status" = 'on_hold'::"public"."work_order_status") AND ("held"."id" IS NULL)) OR (("progress"."review_since" IS NOT NULL) AND ("started"."id" IS NULL))) AS "since_estimated",
+            ("progress"."review_since" IS NOT NULL) AS "progress_review",
+            "concat_ws"(':'::"text", "w"."id", "e"."id", COALESCE(("e"."team_id")::"text", '-'::"text"),
+                CASE
+                    WHEN ("w"."status" = 'on_hold'::"public"."work_order_status") THEN COALESCE(("held"."id")::"text", 'initial'::"text")
+                    ELSE '-'::"text"
+                END, COALESCE("held"."occurrences", (0)::bigint), COALESCE(("parts"."id")::"text", '-'::"text"),
+                CASE
+                    WHEN ("w"."status" = 'in_progress'::"public"."work_order_status") THEN "concat_ws"(':'::"text", 'run', COALESCE(("started"."id")::"text", 'initial'::"text"), COALESCE("started"."occurrences", (0)::bigint))
+                    ELSE NULL::"text"
+                END) AS "episode"
+           FROM (((((("public"."work_orders" "w"
+             JOIN "public"."equipment" "e" ON ((("e"."id" = "w"."equipment_id") AND ("e"."organization_id" = "w"."organization_id"))))
+             CROSS JOIN LATERAL "repair_desk"."planning_labels"("w"."organization_id", "e"."id", "w"."title") "labels"("title", "equipment_name"))
+             LEFT JOIN LATERAL ( SELECT "h"."id",
+                    "h"."changed_at",
+                    "count"(*) OVER () AS "occurrences"
+                   FROM "public"."work_order_status_history" "h"
+                  WHERE (("h"."work_order_id" = "w"."id") AND ("h"."new_status" = 'on_hold'::"public"."work_order_status"))
+                  ORDER BY "h"."changed_at" DESC, "h"."id" DESC
+                 LIMIT 1) "held" ON (true))
+             LEFT JOIN LATERAL ( SELECT "h"."id",
+                    "h"."changed_at",
+                    "count"(*) OVER () AS "occurrences"
+                   FROM "public"."work_order_status_history" "h"
+                  WHERE (("w"."status" = 'in_progress'::"public"."work_order_status") AND ("h"."work_order_id" = "w"."id") AND ("h"."new_status" = 'in_progress'::"public"."work_order_status") AND ("h"."old_status" IS DISTINCT FROM "h"."new_status"))
+                  ORDER BY "h"."changed_at" DESC, "h"."id" DESC
+                 LIMIT 1) "started" ON (true))
+             CROSS JOIN LATERAL ( SELECT
+                        CASE
+                            WHEN (("w"."status" = 'in_progress'::"public"."work_order_status") AND (COALESCE("started"."changed_at", "w"."created_date") <= ("now"() - '24:00:00'::interval))) THEN COALESCE("started"."changed_at", "w"."created_date")
+                            ELSE NULL::timestamp with time zone
+                        END AS "review_since") "progress")
+             LEFT JOIN LATERAL ( SELECT "p"."id",
+                    "p"."milestone",
+                    "p"."created_at",
+                    "min"("p"."created_at") FILTER (WHERE ("p"."receipts" = 0)) OVER () AS "opened_at"
+                   FROM ( SELECT "m"."id",
+                            "m"."milestone",
+                            "m"."created_at",
+                            "count"(*) FILTER (WHERE ("m"."milestone" = 'parts_received'::"text")) OVER (ORDER BY "m"."created_at" DESC, "m"."id" DESC) AS "receipts"
+                           FROM "public"."work_order_milestones" "m"
+                          WHERE (("m"."organization_id" = "w"."organization_id") AND ("m"."work_order_id" = "w"."id") AND ("m"."milestone" = ANY (ARRAY['part_ordered'::"text", 'waiting_for_part'::"text", 'parts_received'::"text"])))) "p"
+                  ORDER BY "p"."created_at" DESC, "p"."id" DESC
+                 LIMIT 1) "parts" ON (true))
+          WHERE ((NOT "w"."is_historical") AND ("w"."status" = ANY (ARRAY['accepted'::"public"."work_order_status", 'assigned'::"public"."work_order_status", 'in_progress'::"public"."work_order_status", 'on_hold'::"public"."work_order_status"])) AND (("w"."status" = 'on_hold'::"public"."work_order_status") OR ("parts"."milestone" = ANY (ARRAY['part_ordered'::"text", 'waiting_for_part'::"text"])) OR ("progress"."review_since" IS NOT NULL)))
+        ), "checks" AS (
+         SELECT "a"."organization_id",
+            "a"."team_id",
+            "a"."id",
+            "a"."title",
+            "a"."equipment_name",
+            "a"."assignee_id",
+            "a"."has_pm",
+            "a"."on_hold",
+            "a"."parts_state",
+            "a"."since_at",
+            "a"."since_estimated",
+            "a"."progress_review",
+            "a"."episode",
+            "c"."next_check_at",
+            (("c"."next_check_at" IS NULL) OR ("c"."next_check_at" <= "now"())) AS "needs_check",
+            COALESCE("c"."next_check_at", "a"."since_at") AS "sort_at",
+            (("a"."episode" || '|'::"text") || COALESCE(("c"."revision")::"text", 'new'::"text")) AS "follow_up_key"
+           FROM ("active" "a"
+             LEFT JOIN "repair_desk"."work_order_follow_up_checks" "c" ON ((("c"."work_order_id" = "a"."id") AND ("c"."organization_id" = "a"."organization_id") AND ("c"."episode" = "a"."episode"))))
+        )
+ SELECT "organization_id",
+    "team_id",
+    "id",
+    "title",
+    "equipment_name",
+    "assignee_id",
+    "has_pm",
+    "on_hold",
+    "parts_state",
+    "since_at",
+    "since_estimated",
+    "next_check_at",
+    "needs_check",
+    "sort_at",
+    "follow_up_key",
+    "count"(*) FILTER (WHERE "needs_check") OVER (PARTITION BY "organization_id") AS "due_count",
+    "progress_review"
+   FROM "checks"
+  ORDER BY "sort_at", "id";
+
+
+ALTER VIEW "public"."work_orders_needing_follow_up" OWNER TO "postgres";
+
+
 CREATE OR REPLACE VIEW "public"."work_orders_needing_planning" WITH ("security_invoker"='true') AS
- SELECT "w"."organization_id",
-    "w"."id",
-    "labels"."title",
-    "labels"."equipment_name",
-    "w"."assignee_id",
-    "visit"."scheduled_for",
-    COALESCE(("visit"."scheduled_for" <= "now"()), false) AS "visit_passed",
-    "w"."created_date",
-    ("w"."has_pm" OR "starts_with"("w"."title", '[PM request] '::"text")) AS "has_pm",
-    "e"."team_id"
-   FROM ((("public"."work_orders" "w"
-     JOIN "public"."equipment" "e" ON ((("e"."id" = "w"."equipment_id") AND ("e"."organization_id" = "w"."organization_id"))))
-     CROSS JOIN LATERAL "repair_desk"."planning_labels"("w"."organization_id", "e"."id", "w"."title") "labels"("title", "equipment_name"))
-     LEFT JOIN LATERAL ( SELECT "m"."scheduled_for"
-           FROM "public"."work_order_milestones" "m"
-          WHERE (("m"."work_order_id" = "w"."id") AND ("m"."organization_id" = "w"."organization_id") AND ("m"."milestone" = 'scheduled'::"text"))
-          ORDER BY "m"."created_at" DESC, "m"."id" DESC
-         LIMIT 1) "visit" ON (true))
-  WHERE (("w"."status" = ANY (ARRAY['accepted'::"public"."work_order_status", 'assigned'::"public"."work_order_status"])) AND (NOT "w"."is_historical") AND (("w"."assignee_id" IS NULL) OR ("visit"."scheduled_for" IS NULL) OR ("visit"."scheduled_for" <= "now"())))
-  ORDER BY "w"."created_date", "w"."id";
+ WITH "plans" AS (
+         SELECT "w"."organization_id",
+            "w"."id",
+            "labels"."title",
+            "labels"."equipment_name",
+            "w"."assignee_id",
+            "visit"."scheduled_for",
+            COALESCE(("visit"."scheduled_for" <= "now"()), false) AS "visit_passed",
+            "w"."created_date",
+            ("w"."has_pm" OR "starts_with"("w"."title", '[PM request] '::"text")) AS "has_pm",
+            "e"."team_id",
+            COALESCE(("visit"."milestone" = 'in_shop'::"text"), false) AS "in_shop",
+                CASE
+                    WHEN ("visit"."scheduled_for" <= "now"()) THEN "visit"."scheduled_for"
+                    WHEN (("visit"."milestone" = 'in_shop'::"text") AND ("visit"."created_at" <= ("now"() - '24:00:00'::interval))) THEN ("visit"."created_at" + '24:00:00'::interval)
+                    ELSE NULL::timestamp with time zone
+                END AS "start_check_at",
+                CASE
+                    WHEN ("visit"."milestone" = 'in_shop'::"text") THEN "visit"."created_at"
+                    ELSE NULL::timestamp with time zone
+                END AS "in_shop_since"
+           FROM ((("public"."work_orders" "w"
+             JOIN "public"."equipment" "e" ON ((("e"."id" = "w"."equipment_id") AND ("e"."organization_id" = "w"."organization_id"))))
+             CROSS JOIN LATERAL "repair_desk"."planning_labels"("w"."organization_id", "e"."id", "w"."title") "labels"("title", "equipment_name"))
+             LEFT JOIN LATERAL ( SELECT "m"."scheduled_for",
+                    "m"."milestone",
+                    "m"."created_at"
+                   FROM "public"."work_order_milestones" "m"
+                  WHERE (("m"."work_order_id" = "w"."id") AND ("m"."organization_id" = "w"."organization_id") AND ("m"."milestone" = ANY (ARRAY['scheduled'::"text", 'in_shop'::"text"])))
+                  ORDER BY "m"."created_at" DESC, "m"."id" DESC
+                 LIMIT 1) "visit" ON (true))
+          WHERE (("w"."status" = ANY (ARRAY['accepted'::"public"."work_order_status", 'assigned'::"public"."work_order_status"])) AND (NOT "w"."is_historical"))
+        )
+ SELECT "organization_id",
+    "id",
+    "title",
+    "equipment_name",
+    "assignee_id",
+    "scheduled_for",
+    "visit_passed",
+    "created_date",
+    "has_pm",
+    "team_id",
+    "in_shop",
+    "start_check_at",
+    "count"("start_check_at") OVER (PARTITION BY "organization_id") AS "start_check_count",
+    "in_shop_since"
+   FROM "plans"
+  WHERE (("assignee_id" IS NULL) OR ((NOT "in_shop") AND ("scheduled_for" IS NULL)) OR ("start_check_at" IS NOT NULL))
+  ORDER BY "start_check_at", "created_date", "id";
 
 
 ALTER VIEW "public"."work_orders_needing_planning" OWNER TO "postgres";
@@ -31586,6 +33445,42 @@ CREATE TABLE IF NOT EXISTS "repair_desk"."invoice_amount_checks" (
 ALTER TABLE "repair_desk"."invoice_amount_checks" OWNER TO "postgres";
 
 
+CREATE TABLE IF NOT EXISTS "repair_desk"."office_review_events" (
+    "id" bigint NOT NULL,
+    "organization_id" "uuid" NOT NULL,
+    "work_order_id" "uuid" NOT NULL,
+    "completion_key" "text" NOT NULL,
+    "delivery_key" "text" NOT NULL,
+    "action" "text" NOT NULL,
+    "note" "text",
+    "actor_id" "uuid" NOT NULL,
+    "actor_name" "text" NOT NULL,
+    "acted_at" timestamp with time zone NOT NULL,
+    "reviewed_at" timestamp with time zone,
+    "reviewed_by_name" "text",
+    "standalone_delivery" boolean,
+    CONSTRAINT "office_review_events_action_check" CHECK (("action" = ANY (ARRAY['reviewed'::"text", 'no_invoice'::"text", 'sent_elsewhere'::"text", 'clear_decision'::"text", 'reopen_review'::"text"]))),
+    CONSTRAINT "office_review_events_check" CHECK ((("action" = ANY (ARRAY['no_invoice'::"text", 'sent_elsewhere'::"text"])) = ("note" IS NOT NULL))),
+    CONSTRAINT "office_review_events_check1" CHECK ((("action" = 'reopen_review'::"text") = ("reviewed_at" IS NULL))),
+    CONSTRAINT "office_review_events_check2" CHECK ((("reviewed_at" IS NULL) = ("reviewed_by_name" IS NULL))),
+    CONSTRAINT "office_review_events_note_check" CHECK ((("length"("note") >= 1) AND ("length"("note") <= 300)))
+);
+
+
+ALTER TABLE "repair_desk"."office_review_events" OWNER TO "postgres";
+
+
+ALTER TABLE "repair_desk"."office_review_events" ALTER COLUMN "id" ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME "repair_desk"."office_review_events_id_seq"
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+
 CREATE TABLE IF NOT EXISTS "repair_desk"."paper_events" (
     "id" bigint NOT NULL,
     "organization_id" "uuid" NOT NULL,
@@ -31620,6 +33515,39 @@ CREATE TABLE IF NOT EXISTS "repair_desk"."paper_settings" (
 
 
 ALTER TABLE "repair_desk"."paper_settings" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "repair_desk"."payment_follow_up_events" (
+    "id" bigint NOT NULL,
+    "organization_id" "uuid" NOT NULL,
+    "work_order_id" "uuid" NOT NULL,
+    "delivery_key" "text" NOT NULL,
+    "action" "text" NOT NULL,
+    "note" "text",
+    "next_check_at" timestamp with time zone,
+    "actor_id" "uuid" NOT NULL,
+    "actor_name" "text" NOT NULL,
+    "recorded_at" timestamp with time zone DEFAULT "clock_timestamp"() NOT NULL,
+    CONSTRAINT "payment_follow_up_events_action_check" CHECK (("action" = ANY (ARRAY['schedule'::"text", 'clear_check'::"text", 'settle'::"text", 'undo_settlement'::"text", 'retract_delivery'::"text", 'restore_delivery'::"text"]))),
+    CONSTRAINT "payment_follow_up_events_check" CHECK ((("action" = ANY (ARRAY['schedule'::"text", 'settle'::"text", 'retract_delivery'::"text"])) = ("note" IS NOT NULL))),
+    CONSTRAINT "payment_follow_up_events_check1" CHECK ((("action" = 'schedule'::"text") = ("next_check_at" IS NOT NULL))),
+    CONSTRAINT "payment_follow_up_events_next_check_at_check" CHECK ("isfinite"("next_check_at")),
+    CONSTRAINT "payment_follow_up_events_note_check" CHECK ((("length"("note") >= 1) AND ("length"("note") <= 300)))
+);
+
+
+ALTER TABLE "repair_desk"."payment_follow_up_events" OWNER TO "postgres";
+
+
+ALTER TABLE "repair_desk"."payment_follow_up_events" ALTER COLUMN "id" ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME "repair_desk"."payment_follow_up_events_id_seq"
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
 
 
 CREATE TABLE IF NOT EXISTS "repair_desk"."pricing" (
@@ -32661,6 +34589,11 @@ ALTER TABLE ONLY "repair_desk"."invoice_amount_checks"
 
 
 
+ALTER TABLE ONLY "repair_desk"."office_review_events"
+    ADD CONSTRAINT "office_review_events_pkey" PRIMARY KEY ("id");
+
+
+
 ALTER TABLE ONLY "repair_desk"."paper_events"
     ADD CONSTRAINT "paper_events_pkey" PRIMARY KEY ("id");
 
@@ -32668,6 +34601,11 @@ ALTER TABLE ONLY "repair_desk"."paper_events"
 
 ALTER TABLE ONLY "repair_desk"."paper_settings"
     ADD CONSTRAINT "paper_settings_pkey" PRIMARY KEY ("organization_id");
+
+
+
+ALTER TABLE ONLY "repair_desk"."payment_follow_up_events"
+    ADD CONSTRAINT "payment_follow_up_events_pkey" PRIMARY KEY ("id");
 
 
 
@@ -32703,6 +34641,11 @@ ALTER TABLE ONLY "repair_desk"."sync_challenges"
 
 ALTER TABLE ONLY "repair_desk"."sync_checks"
     ADD CONSTRAINT "sync_checks_pkey" PRIMARY KEY ("organization_id");
+
+
+
+ALTER TABLE ONLY "repair_desk"."work_order_follow_up_checks"
+    ADD CONSTRAINT "work_order_follow_up_checks_pkey" PRIMARY KEY ("work_order_id", "organization_id");
 
 
 
@@ -32874,11 +34817,23 @@ CREATE INDEX "transport_unit" ON "equipment_transport"."trips" USING "btree" ("u
 
 
 
+CREATE INDEX "assignments_by_manual" ON "manual_library"."assignments" USING "btree" ("organization_id", "manual_id");
+
+
+
+CREATE INDEX "inboxes_by_credential" ON "manual_library"."inboxes" USING "btree" ("credential");
+
+
+
 CREATE INDEX "machine_manuals" ON "manual_library"."assignments" USING "btree" ("equipment_id", "organization_id");
 
 
 
 CREATE INDEX "manual_content" ON "manual_library"."versions" USING "btree" ("organization_id", "sha256");
+
+
+
+CREATE INDEX "versions_by_manual" ON "manual_library"."versions" USING "btree" ("organization_id", "manual_id");
 
 
 
@@ -32914,11 +34869,27 @@ CREATE INDEX "evidence_usage_target" ON "private_evidence"."uses" USING "btree" 
 
 
 
+CREATE INDEX "inboxes_by_credential" ON "private_evidence"."inboxes" USING "btree" ("credential");
+
+
+
+CREATE INDEX "checkin_settings_equipment_org_idx" ON "public"."equipment_operator_checkin_settings" USING "btree" ("equipment_id", "organization_id");
+
+
+
+CREATE INDEX "checkin_settings_template_org_idx" ON "public"."equipment_operator_checkin_settings" USING "btree" ("template_id", "organization_id");
+
+
+
 CREATE INDEX "classification_by_equipment" ON "public"."equipment_classification_history" USING "btree" ("equipment_id");
 
 
 
 CREATE INDEX "classification_by_machine" ON "public"."equipment_classification_history" USING "btree" ("organization_id", "equipment_id", "changed_at" DESC);
+
+
+
+CREATE INDEX "equipment_notes_equipment_org_idx" ON "public"."equipment_notes" USING "btree" ("equipment_id", "organization_id");
 
 
 
@@ -32975,10 +34946,6 @@ CREATE INDEX "idx_audit_log_organization_id" ON "public"."audit_log" USING "btre
 
 
 CREATE INDEX "idx_audit_log_work_orders" ON "public"."audit_log" USING "btree" ("organization_id", "entity_id", "created_at" DESC) WHERE ("entity_type" = 'work_order'::"text");
-
-
-
-CREATE INDEX "idx_customer_contacts_customer_id" ON "public"."customer_contacts" USING "btree" ("customer_id");
 
 
 
@@ -33074,15 +35041,7 @@ CREATE INDEX "idx_equipment_notes_author_id" ON "public"."equipment_notes" USING
 
 
 
-CREATE INDEX "idx_equipment_notes_equipment_author" ON "public"."equipment_notes" USING "btree" ("equipment_id", "author_id");
-
-
-
 CREATE INDEX "idx_equipment_notes_equipment_created" ON "public"."equipment_notes" USING "btree" ("equipment_id", "created_at");
-
-
-
-CREATE INDEX "idx_equipment_notes_equipment_id" ON "public"."equipment_notes" USING "btree" ("equipment_id");
 
 
 
@@ -33146,10 +35105,6 @@ CREATE INDEX "idx_ext_contacts_source" ON "public"."external_customer_contacts" 
 
 
 
-CREATE INDEX "idx_external_customer_contacts_customer" ON "public"."external_customer_contacts" USING "btree" ("customer_id");
-
-
-
 CREATE INDEX "idx_google_export_destinations_document_type" ON "public"."organization_google_export_destinations" USING "btree" ("document_type");
 
 
@@ -33159,10 +35114,6 @@ CREATE INDEX "idx_google_workspace_oauth_sessions_organization_id" ON "public"."
 
 
 CREATE INDEX "idx_google_workspace_oauth_sessions_user_id" ON "public"."google_workspace_oauth_sessions" USING "btree" ("user_id");
-
-
-
-CREATE INDEX "idx_inventory_item_images_inventory_item_id" ON "public"."inventory_item_images" USING "btree" ("inventory_item_id");
 
 
 
@@ -33186,10 +35137,6 @@ CREATE UNIQUE INDEX "idx_inventory_items_sku_org_unique" ON "public"."inventory_
 
 
 
-CREATE INDEX "idx_inventory_transactions_inventory_item_id" ON "public"."inventory_transactions" USING "btree" ("inventory_item_id");
-
-
-
 CREATE INDEX "idx_inventory_transactions_organization_id" ON "public"."inventory_transactions" USING "btree" ("organization_id");
 
 
@@ -33199,10 +35146,6 @@ CREATE INDEX "idx_inventory_transactions_user_id" ON "public"."inventory_transac
 
 
 CREATE INDEX "idx_inventory_transactions_work_order_id" ON "public"."inventory_transactions" USING "btree" ("work_order_id");
-
-
-
-CREATE INDEX "idx_invitations_offers_account_creation" ON "public"."organization_invitations" USING "btree" ("offers_account_creation") WHERE ("offers_account_creation" = true);
 
 
 
@@ -33250,10 +35193,6 @@ CREATE INDEX "idx_operator_checklist_templates_org" ON "public"."operator_checkl
 
 
 
-CREATE INDEX "idx_org_invitations_org_status_optimized" ON "public"."organization_invitations" USING "btree" ("organization_id", "status") WHERE ("status" = 'pending'::"text");
-
-
-
 CREATE UNIQUE INDEX "idx_org_invitations_pending_unique" ON "public"."organization_invitations" USING "btree" ("organization_id", "lower"(TRIM(BOTH FROM "email"))) WHERE ("status" = 'pending'::"text");
 
 
@@ -33267,10 +35206,6 @@ CREATE INDEX "idx_org_members_nonrecursive_admin_check" ON "public"."organizatio
 
 
 CREATE INDEX "idx_org_members_nonrecursive_member_check" ON "public"."organization_members" USING "btree" ("organization_id", "user_id", "status") WHERE ("status" = 'active'::"text");
-
-
-
-CREATE INDEX "idx_org_members_org_admin_status_optimized" ON "public"."organization_members" USING "btree" ("organization_id", "role", "status") WHERE (("role" = ANY (ARRAY['owner'::"text", 'admin'::"text"])) AND ("status" = 'active'::"text"));
 
 
 
@@ -33390,10 +35325,6 @@ CREATE INDEX "idx_organization_members_user_org_status_active" ON "public"."orga
 
 
 
-CREATE INDEX "idx_organization_members_user_status" ON "public"."organization_members" USING "btree" ("user_id", "status") WHERE ("status" = 'active'::"text");
-
-
-
 CREATE INDEX "idx_organization_role_grants_pending_applied_user_id" ON "public"."organization_role_grants_pending" USING "btree" ("applied_user_id");
 
 
@@ -33447,10 +35378,6 @@ CREATE INDEX "idx_part_alternate_groups_status" ON "public"."part_alternate_grou
 
 
 CREATE INDEX "idx_part_alternate_groups_verified_by" ON "public"."part_alternate_groups" USING "btree" ("verified_by");
-
-
-
-CREATE INDEX "idx_part_compat_rules_item" ON "public"."part_compatibility_rules" USING "btree" ("inventory_item_id");
 
 
 
@@ -33526,10 +35453,6 @@ CREATE INDEX "idx_pm_checklist_templates_updated_by" ON "public"."pm_checklist_t
 
 
 
-CREATE INDEX "idx_pm_historical" ON "public"."preventative_maintenance" USING "btree" ("is_historical", "organization_id");
-
-
-
 CREATE INDEX "idx_pm_interval_policies_equipment" ON "public"."pm_interval_policies" USING "btree" ("equipment_id") WHERE ("equipment_id" IS NOT NULL);
 
 
@@ -33574,19 +35497,7 @@ CREATE INDEX "idx_preventative_maintenance_created_by" ON "public"."preventative
 
 
 
-CREATE INDEX "idx_preventative_maintenance_equipment_id" ON "public"."preventative_maintenance" USING "btree" ("equipment_id");
-
-
-
-CREATE INDEX "idx_preventative_maintenance_organization_id" ON "public"."preventative_maintenance" USING "btree" ("organization_id");
-
-
-
 CREATE INDEX "idx_preventative_maintenance_template_id" ON "public"."preventative_maintenance" USING "btree" ("template_id");
-
-
-
-CREATE INDEX "idx_preventative_maintenance_work_order_id" ON "public"."preventative_maintenance" USING "btree" ("work_order_id");
 
 
 
@@ -33691,10 +35602,6 @@ CREATE INDEX "idx_scans_scanned_by" ON "public"."scans" USING "btree" ("scanned_
 
 
 CREATE INDEX "idx_team_members_team_id" ON "public"."team_members" USING "btree" ("team_id");
-
-
-
-CREATE INDEX "idx_team_members_user_id" ON "public"."team_members" USING "btree" ("user_id");
 
 
 
@@ -33858,6 +35765,10 @@ CREATE INDEX "idx_workspace_merge_requested_for" ON "public"."workspace_personal
 
 
 
+CREATE INDEX "inventory_images_item_org_idx" ON "public"."inventory_item_images" USING "btree" ("inventory_item_id", "organization_id");
+
+
+
 CREATE UNIQUE INDEX "inventory_items_id_org_uidx" ON "public"."inventory_items" USING "btree" ("id", "organization_id");
 
 
@@ -33867,6 +35778,10 @@ CREATE INDEX "inventory_items_organization_id_name_id_idx" ON "public"."inventor
 
 
 CREATE INDEX "inventory_items_organization_id_name_id_idx1" ON "public"."inventory_items" USING "btree" ("organization_id", "name", "id") WHERE ("quantity_on_hand" <= "low_stock_threshold");
+
+
+
+CREATE INDEX "inventory_transactions_item_org_idx" ON "public"."inventory_transactions" USING "btree" ("inventory_item_id", "organization_id");
 
 
 
@@ -33883,6 +35798,10 @@ CREATE INDEX "invitation_delivery_org" ON "public"."invitation_deliveries" USING
 
 
 CREATE INDEX "invitation_delivery_recipient" ON "public"."invitation_deliveries" USING "btree" ("recipient", "started_at");
+
+
+
+CREATE INDEX "invoice_details_order_org_idx" ON "public"."work_order_invoice_details" USING "btree" ("work_order_id", "organization_id");
 
 
 
@@ -33942,6 +35861,10 @@ COMMENT ON INDEX "public"."personal_organizations_org_unique" IS 'Ensures each o
 
 
 
+CREATE INDEX "pm_equipment_org_idx" ON "public"."preventative_maintenance" USING "btree" ("equipment_id", "organization_id");
+
+
+
 CREATE INDEX "pm_interval_policies_created_by_idx" ON "public"."pm_interval_policies" USING "btree" ("created_by");
 
 
@@ -33963,6 +35886,14 @@ CREATE UNIQUE INDEX "pm_interval_policies_template_slot_uidx" ON "public"."pm_in
 
 
 CREATE INDEX "pm_interval_policies_updated_by_idx" ON "public"."pm_interval_policies" USING "btree" ("updated_by");
+
+
+
+CREATE INDEX "pm_organization_history_idx" ON "public"."preventative_maintenance" USING "btree" ("organization_id", "is_historical");
+
+
+
+CREATE INDEX "pm_work_order_org_idx" ON "public"."preventative_maintenance" USING "btree" ("work_order_id", "organization_id");
 
 
 
@@ -34062,11 +35993,23 @@ CREATE INDEX "invoice_amount_checks_organization_id_idx" ON "repair_desk"."invoi
 
 
 
+CREATE INDEX "office_review_latest" ON "repair_desk"."office_review_events" USING "btree" ("organization_id", "work_order_id", "completion_key", "id" DESC);
+
+
+
+CREATE INDEX "office_review_order_org_idx" ON "repair_desk"."office_review_events" USING "btree" ("work_order_id", "organization_id");
+
+
+
 CREATE UNIQUE INDEX "one_pending_estimate" ON "repair_desk"."estimates" USING "btree" ("work_order_id") WHERE ("state" = 'pending'::"text");
 
 
 
 CREATE INDEX "paper_events_by_slip" ON "repair_desk"."paper_events" USING "btree" ("organization_id", "slip_id");
+
+
+
+CREATE INDEX "payment_follow_up_order_latest" ON "repair_desk"."payment_follow_up_events" USING "btree" ("work_order_id", "organization_id", "delivery_key", "id" DESC);
 
 
 
@@ -34130,7 +36073,23 @@ CREATE INDEX "pm_settings_by_shop" ON "shop_floor"."pm_settings" USING "btree" (
 
 
 
+CREATE INDEX "allocations_by_issue" ON "warehouse"."charge_allocations" USING "btree" ("issue");
+
+
+
 CREATE INDEX "events_job_occurred_idx" ON "warehouse"."events" USING "btree" ("job", "occurred");
+
+
+
+CREATE INDEX "lots_by_bin" ON "warehouse"."lots" USING "btree" ("organization_id", "bin");
+
+
+
+CREATE INDEX "lots_by_item" ON "warehouse"."lots" USING "btree" ("item");
+
+
+
+CREATE INDEX "lots_by_job" ON "warehouse"."lots" USING "btree" ("organization_id", "job");
 
 
 
@@ -34755,6 +36714,10 @@ CREATE OR REPLACE TRIGGER "work_order_status_change_trigger" AFTER INSERT OR UPD
 
 
 CREATE OR REPLACE TRIGGER "workspace_link_history" AFTER INSERT OR DELETE OR UPDATE ON "public"."google_workspace_credentials" FOR EACH ROW EXECUTE FUNCTION "public"."audit_connection_activity"();
+
+
+
+CREATE OR REPLACE TRIGGER "capture_manual_delivery_source" BEFORE INSERT ON "repair_desk"."office_review_events" FOR EACH ROW WHEN (("new"."action" = 'sent_elsewhere'::"text")) EXECUTE FUNCTION "repair_desk"."capture_manual_delivery_source"();
 
 
 
@@ -35959,6 +37922,11 @@ ALTER TABLE ONLY "repair_desk"."invoice_amount_checks"
 
 
 
+ALTER TABLE ONLY "repair_desk"."office_review_events"
+    ADD CONSTRAINT "office_review_events_work_order_id_organization_id_fkey" FOREIGN KEY ("work_order_id", "organization_id") REFERENCES "public"."work_orders"("id", "organization_id") ON DELETE CASCADE;
+
+
+
 ALTER TABLE ONLY "repair_desk"."paper_events"
     ADD CONSTRAINT "paper_events_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
 
@@ -35966,6 +37934,11 @@ ALTER TABLE ONLY "repair_desk"."paper_events"
 
 ALTER TABLE ONLY "repair_desk"."paper_settings"
     ADD CONSTRAINT "paper_settings_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "repair_desk"."payment_follow_up_events"
+    ADD CONSTRAINT "payment_follow_up_events_work_order_id_organization_id_fkey" FOREIGN KEY ("work_order_id", "organization_id") REFERENCES "public"."work_orders"("id", "organization_id") ON DELETE CASCADE;
 
 
 
@@ -35991,6 +37964,11 @@ ALTER TABLE ONLY "repair_desk"."slips"
 
 ALTER TABLE ONLY "repair_desk"."sync_checks"
     ADD CONSTRAINT "sync_checks_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "repair_desk"."work_order_follow_up_checks"
+    ADD CONSTRAINT "work_order_follow_up_checks_work_order_id_organization_id_fkey" FOREIGN KEY ("work_order_id", "organization_id") REFERENCES "public"."work_orders"("id", "organization_id") ON DELETE CASCADE;
 
 
 
@@ -36105,10 +38083,26 @@ ALTER TABLE "equipment_finance"."events" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "equipment_finance"."files" ENABLE ROW LEVEL SECURITY;
 
 
+CREATE POLICY "internal_only" ON "equipment_finance"."events" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "equipment_finance"."files" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
 ALTER TABLE "equipment_rental"."files" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "equipment_rental"."history" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "internal_only" ON "equipment_rental"."files" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "equipment_rental"."history" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
 
 
 ALTER TABLE "equipment_trade"."files" ENABLE ROW LEVEL SECURITY;
@@ -36117,7 +38111,23 @@ ALTER TABLE "equipment_trade"."files" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "equipment_trade"."history" ENABLE ROW LEVEL SECURITY;
 
 
+CREATE POLICY "internal_only" ON "equipment_trade"."files" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "equipment_trade"."history" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
 ALTER TABLE "equipment_transport"."events" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "internal_only" ON "equipment_transport"."events" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "equipment_transport"."trips" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
 
 
 ALTER TABLE "equipment_transport"."trips" ENABLE ROW LEVEL SECURITY;
@@ -36127,6 +38137,10 @@ ALTER TABLE "maintenance"."completed_operations" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "maintenance"."file_removal_challenges" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "internal_only" ON "maintenance"."file_removal_challenges" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
 
 
 CREATE POLICY "operation_owner" ON "maintenance"."completed_operations" TO "authenticated" USING (("actor" = ( SELECT "auth"."uid"() AS "uid"))) WITH CHECK (("actor" = ( SELECT "auth"."uid"() AS "uid")));
@@ -36142,6 +38156,22 @@ ALTER TABLE "manual_library"."documents" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "manual_library"."inboxes" ENABLE ROW LEVEL SECURITY;
 
 
+CREATE POLICY "internal_only" ON "manual_library"."assignments" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "manual_library"."documents" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "manual_library"."inboxes" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "manual_library"."versions" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
 ALTER TABLE "manual_library"."versions" ENABLE ROW LEVEL SECURITY;
 
 
@@ -36155,6 +38185,34 @@ ALTER TABLE "private_evidence"."events" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "private_evidence"."inboxes" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "internal_only" ON "private_evidence"."documents" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "private_evidence"."draft_splits" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "private_evidence"."events" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "private_evidence"."inboxes" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "private_evidence"."scan_challenges" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "private_evidence"."uses" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "private_evidence"."versions" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
 
 
 ALTER TABLE "private_evidence"."scan_challenges" ENABLE ROW LEVEL SECURITY;
@@ -36174,19 +38232,19 @@ CREATE POLICY "Admins can delete work orders" ON "public"."work_orders" FOR DELE
 
 CREATE POLICY "Admins can delete working hours history" ON "public"."equipment_working_hours_history" FOR DELETE USING ((EXISTS ( SELECT 1
    FROM "public"."equipment" "e"
-  WHERE (("e"."id" = "equipment_working_hours_history"."equipment_id") AND "public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id")))));
+  WHERE (("e"."id" = "equipment_working_hours_history"."equipment_id") AND "rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id")))));
 
 
 
 CREATE POLICY "Admins can insert work order history" ON "public"."work_order_status_history" FOR INSERT WITH CHECK (((EXISTS ( SELECT 1
    FROM "public"."work_orders" "wo"
-  WHERE (("wo"."id" = "work_order_status_history"."work_order_id") AND "public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "wo"."organization_id")))) AND ("changed_by" = ( SELECT "auth"."uid"() AS "uid"))));
+  WHERE (("wo"."id" = "work_order_status_history"."work_order_id") AND "rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "wo"."organization_id")))) AND ("changed_by" = ( SELECT "auth"."uid"() AS "uid"))));
 
 
 
 CREATE POLICY "Admins can update working hours history" ON "public"."equipment_working_hours_history" FOR UPDATE USING ((EXISTS ( SELECT 1
    FROM "public"."equipment" "e"
-  WHERE (("e"."id" = "equipment_working_hours_history"."equipment_id") AND "public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id")))));
+  WHERE (("e"."id" = "equipment_working_hours_history"."equipment_id") AND "rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id")))));
 
 
 
@@ -36196,7 +38254,7 @@ CREATE POLICY "Authorized users can insert removal audit" ON "public"."member_re
 
 
 
-CREATE POLICY "Org admins can view removal audit" ON "public"."member_removal_audit" FOR SELECT USING ("public"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "Org admins can view removal audit" ON "public"."member_removal_audit" FOR SELECT USING ("rpc_private"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
@@ -36224,7 +38282,7 @@ CREATE POLICY "System can insert audit logs" ON "public"."audit_log" FOR INSERT 
 
 CREATE POLICY "Users can create working hours history for accessible equipment" ON "public"."equipment_working_hours_history" FOR INSERT WITH CHECK ((("updated_by" = ( SELECT "auth"."uid"() AS "uid")) AND (EXISTS ( SELECT 1
    FROM "public"."equipment" "e"
-  WHERE (("e"."id" = "equipment_working_hours_history"."equipment_id") AND ("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id") OR ("public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id") AND ("e"."team_id" IS NOT NULL) AND ("e"."team_id" IN ( SELECT "tm"."team_id"
+  WHERE (("e"."id" = "equipment_working_hours_history"."equipment_id") AND ("rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id") OR ("rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id") AND ("e"."team_id" IS NOT NULL) AND ("e"."team_id" IN ( SELECT "tm"."team_id"
            FROM "public"."team_members" "tm"
           WHERE ("tm"."user_id" = ( SELECT "auth"."uid"() AS "uid")))))))))));
 
@@ -36244,7 +38302,7 @@ CREATE POLICY "Users can update their own notifications" ON "public"."notificati
 
 CREATE POLICY "Users can upload work order images" ON "public"."work_order_images" FOR INSERT WITH CHECK ((EXISTS ( SELECT 1
    FROM "public"."work_orders" "wo"
-  WHERE (("wo"."id" = "work_order_images"."work_order_id") AND "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "wo"."organization_id")))));
+  WHERE (("wo"."id" = "work_order_images"."work_order_id") AND "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "wo"."organization_id")))));
 
 
 
@@ -36264,19 +38322,19 @@ CREATE POLICY "Users can view their own tickets" ON "public"."tickets" FOR SELEC
 
 CREATE POLICY "Users can view work order history for their organization" ON "public"."work_order_status_history" FOR SELECT USING ((EXISTS ( SELECT 1
    FROM "public"."work_orders" "wo"
-  WHERE (("wo"."id" = "work_order_status_history"."work_order_id") AND "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "wo"."organization_id")))));
+  WHERE (("wo"."id" = "work_order_status_history"."work_order_id") AND "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "wo"."organization_id")))));
 
 
 
 CREATE POLICY "Users can view work order images" ON "public"."work_order_images" FOR SELECT USING ((EXISTS ( SELECT 1
    FROM "public"."work_orders" "wo"
-  WHERE (("wo"."id" = "work_order_images"."work_order_id") AND "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "wo"."organization_id")))));
+  WHERE (("wo"."id" = "work_order_images"."work_order_id") AND "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "wo"."organization_id")))));
 
 
 
 CREATE POLICY "Users can view working hours history for accessible equipment" ON "public"."equipment_working_hours_history" FOR SELECT USING ((EXISTS ( SELECT 1
    FROM "public"."equipment" "e"
-  WHERE (("e"."id" = "equipment_working_hours_history"."equipment_id") AND ("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id") OR ("public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id") AND ("e"."team_id" IS NOT NULL) AND ("e"."team_id" IN ( SELECT "tm"."team_id"
+  WHERE (("e"."id" = "equipment_working_hours_history"."equipment_id") AND ("rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id") OR ("rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id") AND ("e"."team_id" IS NOT NULL) AND ("e"."team_id" IN ( SELECT "tm"."team_id"
            FROM "public"."team_members" "tm"
           WHERE ("tm"."user_id" = ( SELECT "auth"."uid"() AS "uid"))))))))));
 
@@ -36290,19 +38348,19 @@ ALTER TABLE "public"."customer_contacts" ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "customer_contacts_admins_insert" ON "public"."customer_contacts" FOR INSERT WITH CHECK ((EXISTS ( SELECT 1
    FROM "public"."customers" "c"
-  WHERE (("c"."id" = "customer_contacts"."customer_id") AND "public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "c"."organization_id")))));
+  WHERE (("c"."id" = "customer_contacts"."customer_id") AND "rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "c"."organization_id")))));
 
 
 
 CREATE POLICY "customer_contacts_admins_select" ON "public"."customer_contacts" FOR SELECT USING ((EXISTS ( SELECT 1
    FROM "public"."customers" "c"
-  WHERE (("c"."id" = "customer_contacts"."customer_id") AND "public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "c"."organization_id")))));
+  WHERE (("c"."id" = "customer_contacts"."customer_id") AND "rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "c"."organization_id")))));
 
 
 
 CREATE POLICY "customer_contacts_admins_update" ON "public"."customer_contacts" FOR UPDATE USING ((EXISTS ( SELECT 1
    FROM "public"."customers" "c"
-  WHERE (("c"."id" = "customer_contacts"."customer_id") AND "public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "c"."organization_id")))));
+  WHERE (("c"."id" = "customer_contacts"."customer_id") AND "rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "c"."organization_id")))));
 
 
 
@@ -36311,50 +38369,50 @@ ALTER TABLE "public"."customer_sites" ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "customer_sites_admins_insert" ON "public"."customer_sites" FOR INSERT WITH CHECK ((EXISTS ( SELECT 1
    FROM "public"."customers" "c"
-  WHERE (("c"."id" = "customer_sites"."customer_id") AND "public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "c"."organization_id")))));
+  WHERE (("c"."id" = "customer_sites"."customer_id") AND "rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "c"."organization_id")))));
 
 
 
 CREATE POLICY "customer_sites_admins_select" ON "public"."customer_sites" FOR SELECT USING ((EXISTS ( SELECT 1
    FROM "public"."customers" "c"
-  WHERE (("c"."id" = "customer_sites"."customer_id") AND "public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "c"."organization_id")))));
+  WHERE (("c"."id" = "customer_sites"."customer_id") AND "rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "c"."organization_id")))));
 
 
 
 CREATE POLICY "customer_sites_admins_update" ON "public"."customer_sites" FOR UPDATE USING ((EXISTS ( SELECT 1
    FROM "public"."customers" "c"
-  WHERE (("c"."id" = "customer_sites"."customer_id") AND "public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "c"."organization_id")))));
+  WHERE (("c"."id" = "customer_sites"."customer_id") AND "rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "c"."organization_id")))));
 
 
 
 ALTER TABLE "public"."customers" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "customers_admins_insert" ON "public"."customers" FOR INSERT WITH CHECK ("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "customers_admins_insert" ON "public"."customers" FOR INSERT WITH CHECK ("rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
-CREATE POLICY "customers_admins_update" ON "public"."customers" FOR UPDATE USING ("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "customers_admins_update" ON "public"."customers" FOR UPDATE USING ("rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
-CREATE POLICY "customers_members_select" ON "public"."customers" FOR SELECT TO "authenticated" USING (("public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id") AND "service_passport"."customer_directory_access"("organization_id", NULL::"uuid", "id")));
+CREATE POLICY "customers_members_select" ON "public"."customers" FOR SELECT TO "authenticated" USING (("rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id") AND "service_passport"."customer_directory_access"("organization_id", NULL::"uuid", "id")));
 
 
 
-CREATE POLICY "dashboard_preferences_delete_own_org" ON "public"."user_dashboard_preferences" FOR DELETE TO "authenticated" USING ((("user_id" = ( SELECT "auth"."uid"() AS "uid")) AND "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
+CREATE POLICY "dashboard_preferences_delete_own_org" ON "public"."user_dashboard_preferences" FOR DELETE TO "authenticated" USING ((("user_id" = ( SELECT "auth"."uid"() AS "uid")) AND "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
 
 
 
-CREATE POLICY "dashboard_preferences_insert_own_org" ON "public"."user_dashboard_preferences" FOR INSERT TO "authenticated" WITH CHECK ((("user_id" = ( SELECT "auth"."uid"() AS "uid")) AND "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
+CREATE POLICY "dashboard_preferences_insert_own_org" ON "public"."user_dashboard_preferences" FOR INSERT TO "authenticated" WITH CHECK ((("user_id" = ( SELECT "auth"."uid"() AS "uid")) AND "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
 
 
 
-CREATE POLICY "dashboard_preferences_select_own_org" ON "public"."user_dashboard_preferences" FOR SELECT TO "authenticated" USING ((("user_id" = ( SELECT "auth"."uid"() AS "uid")) AND "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
+CREATE POLICY "dashboard_preferences_select_own_org" ON "public"."user_dashboard_preferences" FOR SELECT TO "authenticated" USING ((("user_id" = ( SELECT "auth"."uid"() AS "uid")) AND "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
 
 
 
-CREATE POLICY "dashboard_preferences_update_own_org" ON "public"."user_dashboard_preferences" FOR UPDATE TO "authenticated" USING ((("user_id" = ( SELECT "auth"."uid"() AS "uid")) AND "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id"))) WITH CHECK ((("user_id" = ( SELECT "auth"."uid"() AS "uid")) AND "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
+CREATE POLICY "dashboard_preferences_update_own_org" ON "public"."user_dashboard_preferences" FOR UPDATE TO "authenticated" USING ((("user_id" = ( SELECT "auth"."uid"() AS "uid")) AND "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id"))) WITH CHECK ((("user_id" = ( SELECT "auth"."uid"() AS "uid")) AND "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
 
 
 
@@ -36385,7 +38443,7 @@ ALTER TABLE "public"."equipment" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."equipment_classification_history" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "equipment_delete" ON "public"."equipment" FOR DELETE USING (("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id") OR (EXISTS ( SELECT 1
+CREATE POLICY "equipment_delete" ON "public"."equipment" FOR DELETE USING (("rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id") OR (EXISTS ( SELECT 1
    FROM "public"."team_members" "tm"
   WHERE (("tm"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("tm"."team_id" = "equipment"."team_id") AND ("tm"."role" = 'manager'::"public"."team_member_role"))))));
 
@@ -36394,7 +38452,7 @@ CREATE POLICY "equipment_delete" ON "public"."equipment" FOR DELETE USING (("pub
 ALTER TABLE "public"."equipment_import_limits" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "equipment_insert" ON "public"."equipment" FOR INSERT WITH CHECK (("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id") OR ("public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id") AND ("team_id" IS NOT NULL) AND (EXISTS ( SELECT 1
+CREATE POLICY "equipment_insert" ON "public"."equipment" FOR INSERT WITH CHECK (("rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id") OR ("rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id") AND ("team_id" IS NOT NULL) AND (EXISTS ( SELECT 1
    FROM "public"."team_members" "tm"
   WHERE (("tm"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("tm"."team_id" = "equipment"."team_id") AND ("tm"."role" = ANY (ARRAY['manager'::"public"."team_member_role", 'technician'::"public"."team_member_role"]))))))));
 
@@ -36420,21 +38478,21 @@ ALTER TABLE "public"."equipment_note_images" ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "equipment_note_images_delete" ON "public"."equipment_note_images" FOR DELETE USING ((("uploaded_by" = ( SELECT "auth"."uid"() AS "uid")) OR (EXISTS ( SELECT 1
    FROM ("public"."equipment_notes" "en"
      JOIN "public"."equipment" "e" ON (("e"."id" = "en"."equipment_id")))
-  WHERE (("en"."id" = "equipment_note_images"."equipment_note_id") AND "public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id"))))));
+  WHERE (("en"."id" = "equipment_note_images"."equipment_note_id") AND "rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id"))))));
 
 
 
 CREATE POLICY "equipment_note_images_insert" ON "public"."equipment_note_images" FOR INSERT WITH CHECK ((EXISTS ( SELECT 1
    FROM ("public"."equipment_notes" "en"
      JOIN "public"."equipment" "e" ON (("e"."id" = "en"."equipment_id")))
-  WHERE (("en"."id" = "equipment_note_images"."equipment_note_id") AND "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id")))));
+  WHERE (("en"."id" = "equipment_note_images"."equipment_note_id") AND "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id")))));
 
 
 
 CREATE POLICY "equipment_note_images_select" ON "public"."equipment_note_images" FOR SELECT USING ((EXISTS ( SELECT 1
    FROM ("public"."equipment_notes" "en"
      JOIN "public"."equipment" "e" ON (("e"."id" = "en"."equipment_id")))
-  WHERE (("en"."id" = "equipment_note_images"."equipment_note_id") AND "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id")))));
+  WHERE (("en"."id" = "equipment_note_images"."equipment_note_id") AND "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id")))));
 
 
 
@@ -36443,19 +38501,19 @@ ALTER TABLE "public"."equipment_notes" ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "equipment_notes_delete" ON "public"."equipment_notes" FOR DELETE USING (((EXISTS ( SELECT 1
    FROM "public"."equipment" "e"
-  WHERE (("e"."id" = "equipment_notes"."equipment_id") AND "public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id")))) OR ("author_id" = ( SELECT "auth"."uid"() AS "uid"))));
+  WHERE (("e"."id" = "equipment_notes"."equipment_id") AND "rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id")))) OR ("author_id" = ( SELECT "auth"."uid"() AS "uid"))));
 
 
 
 CREATE POLICY "equipment_notes_insert" ON "public"."equipment_notes" FOR INSERT WITH CHECK ((EXISTS ( SELECT 1
    FROM "public"."equipment" "e"
-  WHERE (("e"."id" = "equipment_notes"."equipment_id") AND "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id")))));
+  WHERE (("e"."id" = "equipment_notes"."equipment_id") AND "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id")))));
 
 
 
 CREATE POLICY "equipment_notes_select" ON "public"."equipment_notes" FOR SELECT USING (((EXISTS ( SELECT 1
    FROM "public"."equipment" "e"
-  WHERE (("e"."id" = "equipment_notes"."equipment_id") AND "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id")))) OR ("author_id" = ( SELECT "auth"."uid"() AS "uid"))));
+  WHERE (("e"."id" = "equipment_notes"."equipment_id") AND "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id")))) OR ("author_id" = ( SELECT "auth"."uid"() AS "uid"))));
 
 
 
@@ -36466,11 +38524,11 @@ CREATE POLICY "equipment_notes_update" ON "public"."equipment_notes" FOR UPDATE 
 ALTER TABLE "public"."equipment_operator_checkin_settings" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "equipment_operator_checkin_settings_delete_admin" ON "public"."equipment_operator_checkin_settings" FOR DELETE USING ("public"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "equipment_operator_checkin_settings_delete_admin" ON "public"."equipment_operator_checkin_settings" FOR DELETE USING ("rpc_private"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
-CREATE POLICY "equipment_operator_checkin_settings_insert_admin" ON "public"."equipment_operator_checkin_settings" FOR INSERT WITH CHECK (("public"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id") AND (EXISTS ( SELECT 1
+CREATE POLICY "equipment_operator_checkin_settings_insert_admin" ON "public"."equipment_operator_checkin_settings" FOR INSERT WITH CHECK (("rpc_private"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id") AND (EXISTS ( SELECT 1
    FROM "public"."equipment" "e"
   WHERE (("e"."id" = "equipment_operator_checkin_settings"."equipment_id") AND ("e"."organization_id" = "equipment_operator_checkin_settings"."organization_id")))) AND (EXISTS ( SELECT 1
    FROM "public"."operator_checklist_templates" "tpl"
@@ -36484,7 +38542,7 @@ CREATE POLICY "equipment_operator_checkin_settings_select_members" ON "public"."
 
 
 
-CREATE POLICY "equipment_operator_checkin_settings_update_admin" ON "public"."equipment_operator_checkin_settings" FOR UPDATE USING ("public"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id")) WITH CHECK (("public"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id") AND (EXISTS ( SELECT 1
+CREATE POLICY "equipment_operator_checkin_settings_update_admin" ON "public"."equipment_operator_checkin_settings" FOR UPDATE USING ("rpc_private"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id")) WITH CHECK (("rpc_private"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id") AND (EXISTS ( SELECT 1
    FROM "public"."equipment" "e"
   WHERE (("e"."id" = "equipment_operator_checkin_settings"."equipment_id") AND ("e"."organization_id" = "equipment_operator_checkin_settings"."organization_id")))) AND (EXISTS ( SELECT 1
    FROM "public"."operator_checklist_templates" "tpl"
@@ -36526,9 +38584,9 @@ CREATE POLICY "equipment_select" ON "public"."equipment" FOR SELECT USING ("serv
 ALTER TABLE "public"."equipment_status_history" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "equipment_update" ON "public"."equipment" FOR UPDATE USING (("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id") OR ("service_passport"."service_tag_team_access"("organization_id", "team_id", "id") AND (EXISTS ( SELECT 1
+CREATE POLICY "equipment_update" ON "public"."equipment" FOR UPDATE USING (("rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id") OR ("service_passport"."service_tag_team_access"("organization_id", "team_id", "id") AND (EXISTS ( SELECT 1
    FROM "public"."team_members" "tm"
-  WHERE (("tm"."team_id" = "equipment"."team_id") AND ("tm"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("tm"."role" = ANY (ARRAY['owner'::"public"."team_member_role", 'manager'::"public"."team_member_role", 'technician'::"public"."team_member_role"])))))))) WITH CHECK (("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id") OR ("service_passport"."service_tag_team_access"("organization_id", "team_id", "id") AND (EXISTS ( SELECT 1
+  WHERE (("tm"."team_id" = "equipment"."team_id") AND ("tm"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("tm"."role" = ANY (ARRAY['owner'::"public"."team_member_role", 'manager'::"public"."team_member_role", 'technician'::"public"."team_member_role"])))))))) WITH CHECK (("rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id") OR ("service_passport"."service_tag_team_access"("organization_id", "team_id", "id") AND (EXISTS ( SELECT 1
    FROM "public"."team_members" "tm"
   WHERE (("tm"."team_id" = "equipment"."team_id") AND ("tm"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("tm"."role" = ANY (ARRAY['owner'::"public"."team_member_role", 'manager'::"public"."team_member_role", 'technician'::"public"."team_member_role"]))))))));
 
@@ -36539,7 +38597,7 @@ ALTER TABLE "public"."equipment_working_hours_history" ENABLE ROW LEVEL SECURITY
 
 CREATE POLICY "esh_select_org_member" ON "public"."equipment_status_history" FOR SELECT TO "authenticated" USING ((EXISTS ( SELECT 1
    FROM "public"."equipment" "e"
-  WHERE (("e"."id" = "equipment_status_history"."equipment_id") AND "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id")))));
+  WHERE (("e"."id" = "equipment_status_history"."equipment_id") AND "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id")))));
 
 
 
@@ -36557,7 +38615,7 @@ CREATE POLICY "evidence_notices_for_visible_records" ON "public"."evidence_notic
 ALTER TABLE "public"."export_request_log" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "export_request_log_select" ON "public"."export_request_log" FOR SELECT TO "authenticated" USING (((("user_id" = ( SELECT "auth"."uid"() AS "uid")) AND "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id")) OR (EXISTS ( SELECT 1
+CREATE POLICY "export_request_log_select" ON "public"."export_request_log" FOR SELECT TO "authenticated" USING (((("user_id" = ( SELECT "auth"."uid"() AS "uid")) AND "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id")) OR (EXISTS ( SELECT 1
    FROM "public"."organization_members"
   WHERE (("organization_members"."organization_id" = "export_request_log"."organization_id") AND ("organization_members"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("organization_members"."role" = ANY (ARRAY['owner'::"text", 'admin'::"text"])) AND ("organization_members"."status" = 'active'::"text"))))));
 
@@ -36568,7 +38626,7 @@ ALTER TABLE "public"."external_customer_contacts" ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "external_customer_contacts_delete" ON "public"."external_customer_contacts" FOR DELETE USING ((EXISTS ( SELECT 1
    FROM "public"."customers" "c"
-  WHERE (("c"."id" = "external_customer_contacts"."customer_id") AND ("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "c"."organization_id") OR (("external_customer_contacts"."source" = 'manual'::"text") AND ("external_customer_contacts"."source_external_id" IS NULL) AND ("external_customer_contacts"."source_field" IS NULL) AND ("external_customer_contacts"."last_synced_at" IS NULL) AND ("external_customer_contacts"."source_payload" IS NULL) AND (EXISTS ( SELECT 1
+  WHERE (("c"."id" = "external_customer_contacts"."customer_id") AND ("rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "c"."organization_id") OR (("external_customer_contacts"."source" = 'manual'::"text") AND ("external_customer_contacts"."source_external_id" IS NULL) AND ("external_customer_contacts"."source_field" IS NULL) AND ("external_customer_contacts"."last_synced_at" IS NULL) AND ("external_customer_contacts"."source_payload" IS NULL) AND (EXISTS ( SELECT 1
            FROM ("public"."teams" "t"
              JOIN "public"."team_members" "tm" ON (("tm"."team_id" = "t"."id")))
           WHERE (("t"."customer_id" = "c"."id") AND ("t"."organization_id" = "c"."organization_id") AND ("tm"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("tm"."role" = 'manager'::"public"."team_member_role"))))))))));
@@ -36581,7 +38639,7 @@ COMMENT ON POLICY "external_customer_contacts_delete" ON "public"."external_cust
 
 CREATE POLICY "external_customer_contacts_insert" ON "public"."external_customer_contacts" FOR INSERT WITH CHECK ((EXISTS ( SELECT 1
    FROM "public"."customers" "c"
-  WHERE (("c"."id" = "external_customer_contacts"."customer_id") AND ("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "c"."organization_id") OR (("external_customer_contacts"."source" = 'manual'::"text") AND ("external_customer_contacts"."source_external_id" IS NULL) AND ("external_customer_contacts"."source_field" IS NULL) AND ("external_customer_contacts"."last_synced_at" IS NULL) AND ("external_customer_contacts"."source_payload" IS NULL) AND (EXISTS ( SELECT 1
+  WHERE (("c"."id" = "external_customer_contacts"."customer_id") AND ("rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "c"."organization_id") OR (("external_customer_contacts"."source" = 'manual'::"text") AND ("external_customer_contacts"."source_external_id" IS NULL) AND ("external_customer_contacts"."source_field" IS NULL) AND ("external_customer_contacts"."last_synced_at" IS NULL) AND ("external_customer_contacts"."source_payload" IS NULL) AND (EXISTS ( SELECT 1
            FROM ("public"."teams" "t"
              JOIN "public"."team_members" "tm" ON (("tm"."team_id" = "t"."id")))
           WHERE (("t"."customer_id" = "c"."id") AND ("t"."organization_id" = "c"."organization_id") AND ("tm"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("tm"."role" = 'manager'::"public"."team_member_role"))))))))));
@@ -36594,18 +38652,18 @@ COMMENT ON POLICY "external_customer_contacts_insert" ON "public"."external_cust
 
 CREATE POLICY "external_customer_contacts_select" ON "public"."external_customer_contacts" FOR SELECT USING ((EXISTS ( SELECT 1
    FROM "public"."customers" "c"
-  WHERE (("c"."id" = "external_customer_contacts"."customer_id") AND "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "c"."organization_id")))));
+  WHERE (("c"."id" = "external_customer_contacts"."customer_id") AND "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "c"."organization_id")))));
 
 
 
 CREATE POLICY "external_customer_contacts_update" ON "public"."external_customer_contacts" FOR UPDATE USING ((EXISTS ( SELECT 1
    FROM "public"."customers" "c"
-  WHERE (("c"."id" = "external_customer_contacts"."customer_id") AND ("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "c"."organization_id") OR (("external_customer_contacts"."source" = 'manual'::"text") AND ("external_customer_contacts"."source_external_id" IS NULL) AND ("external_customer_contacts"."source_field" IS NULL) AND ("external_customer_contacts"."last_synced_at" IS NULL) AND ("external_customer_contacts"."source_payload" IS NULL) AND (EXISTS ( SELECT 1
+  WHERE (("c"."id" = "external_customer_contacts"."customer_id") AND ("rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "c"."organization_id") OR (("external_customer_contacts"."source" = 'manual'::"text") AND ("external_customer_contacts"."source_external_id" IS NULL) AND ("external_customer_contacts"."source_field" IS NULL) AND ("external_customer_contacts"."last_synced_at" IS NULL) AND ("external_customer_contacts"."source_payload" IS NULL) AND (EXISTS ( SELECT 1
            FROM ("public"."teams" "t"
              JOIN "public"."team_members" "tm" ON (("tm"."team_id" = "t"."id")))
           WHERE (("t"."customer_id" = "c"."id") AND ("t"."organization_id" = "c"."organization_id") AND ("tm"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("tm"."role" = 'manager'::"public"."team_member_role")))))))))) WITH CHECK ((EXISTS ( SELECT 1
    FROM "public"."customers" "c"
-  WHERE (("c"."id" = "external_customer_contacts"."customer_id") AND ("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "c"."organization_id") OR (("external_customer_contacts"."source" = 'manual'::"text") AND ("external_customer_contacts"."source_external_id" IS NULL) AND ("external_customer_contacts"."source_field" IS NULL) AND ("external_customer_contacts"."last_synced_at" IS NULL) AND ("external_customer_contacts"."source_payload" IS NULL) AND (EXISTS ( SELECT 1
+  WHERE (("c"."id" = "external_customer_contacts"."customer_id") AND ("rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "c"."organization_id") OR (("external_customer_contacts"."source" = 'manual'::"text") AND ("external_customer_contacts"."source_external_id" IS NULL) AND ("external_customer_contacts"."source_field" IS NULL) AND ("external_customer_contacts"."last_synced_at" IS NULL) AND ("external_customer_contacts"."source_payload" IS NULL) AND (EXISTS ( SELECT 1
            FROM ("public"."teams" "t"
              JOIN "public"."team_members" "tm" ON (("tm"."team_id" = "t"."id")))
           WHERE (("t"."customer_id" = "c"."id") AND ("t"."organization_id" = "c"."organization_id") AND ("tm"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("tm"."role" = 'manager'::"public"."team_member_role"))))))))));
@@ -36619,7 +38677,7 @@ COMMENT ON POLICY "external_customer_contacts_update" ON "public"."external_cust
 ALTER TABLE "public"."geocoded_locations" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "geocoded_locations_select_org_members" ON "public"."geocoded_locations" FOR SELECT USING ("public"."check_org_access_secure"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "geocoded_locations_select_org_members" ON "public"."geocoded_locations" FOR SELECT USING ("rpc_private"."check_org_access_secure"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
@@ -36706,10 +38764,54 @@ CREATE POLICY "google_workspace_oauth_sessions_update_deny" ON "public"."google_
 
 
 
+CREATE POLICY "internal_only" ON "public"."equipment_import_limits" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "public"."invitation_deliveries" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "public"."mutation_receipts" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "public"."pending_file_removals" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "public"."quickbooks_connection_reviews" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "public"."quickbooks_credentials" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "public"."quickbooks_oauth_sessions" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "public"."retired_costs" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "public"."support_access_events" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "public"."ticket_deliveries" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "public"."workspace_directory_runs" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
 ALTER TABLE "public"."inventory_item_images" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "inventory_item_images_delete" ON "public"."inventory_item_images" FOR DELETE USING (((("uploaded_by" = ( SELECT "auth"."uid"() AS "uid")) AND "public"."can_manage_inventory"("organization_id")) OR "public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
+CREATE POLICY "inventory_item_images_delete" ON "public"."inventory_item_images" FOR DELETE USING (((("uploaded_by" = ( SELECT "auth"."uid"() AS "uid")) AND "public"."can_manage_inventory"("organization_id")) OR "rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
 
 
 
@@ -36726,7 +38828,7 @@ CREATE POLICY "inventory_item_images_select" ON "public"."inventory_item_images"
 ALTER TABLE "public"."inventory_items" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "inventory_items_delete" ON "public"."inventory_items" FOR DELETE USING ("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "inventory_items_delete" ON "public"."inventory_items" FOR DELETE USING ("rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
@@ -36755,15 +38857,15 @@ ALTER TABLE "public"."invitation_deliveries" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."invitation_performance_logs" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "invoice_details_insert" ON "public"."work_order_invoice_details" FOR INSERT TO "authenticated" WITH CHECK ("public"."can_user_manage_quickbooks"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "invoice_details_insert" ON "public"."work_order_invoice_details" FOR INSERT TO "authenticated" WITH CHECK ("rpc_private"."can_user_manage_quickbooks"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
-CREATE POLICY "invoice_details_select" ON "public"."work_order_invoice_details" FOR SELECT TO "authenticated" USING ("public"."can_user_manage_quickbooks"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "invoice_details_select" ON "public"."work_order_invoice_details" FOR SELECT TO "authenticated" USING ("rpc_private"."can_user_manage_quickbooks"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
-CREATE POLICY "invoice_details_update" ON "public"."work_order_invoice_details" FOR UPDATE TO "authenticated" USING ("public"."can_user_manage_quickbooks"(( SELECT "auth"."uid"() AS "uid"), "organization_id")) WITH CHECK ("public"."can_user_manage_quickbooks"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "invoice_details_update" ON "public"."work_order_invoice_details" FOR UPDATE TO "authenticated" USING ("rpc_private"."can_user_manage_quickbooks"(( SELECT "auth"."uid"() AS "uid"), "organization_id")) WITH CHECK ("rpc_private"."can_user_manage_quickbooks"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
@@ -36778,25 +38880,25 @@ ALTER TABLE "public"."notes" ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "notes_delete_own_or_admin" ON "public"."notes" FOR DELETE USING ((("author_id" = ( SELECT "auth"."uid"() AS "uid")) OR (EXISTS ( SELECT 1
    FROM "public"."equipment" "e"
-  WHERE (("e"."id" = "notes"."equipment_id") AND "public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id"))))));
+  WHERE (("e"."id" = "notes"."equipment_id") AND "rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id"))))));
 
 
 
 CREATE POLICY "notes_insert_organization_members" ON "public"."notes" FOR INSERT WITH CHECK ((EXISTS ( SELECT 1
    FROM "public"."equipment" "e"
-  WHERE (("e"."id" = "notes"."equipment_id") AND "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id")))));
+  WHERE (("e"."id" = "notes"."equipment_id") AND "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id")))));
 
 
 
 CREATE POLICY "notes_select_organization_members" ON "public"."notes" FOR SELECT USING ((EXISTS ( SELECT 1
    FROM "public"."equipment" "e"
-  WHERE (("e"."id" = "notes"."equipment_id") AND "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id")))));
+  WHERE (("e"."id" = "notes"."equipment_id") AND "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id")))));
 
 
 
 CREATE POLICY "notes_update_own" ON "public"."notes" FOR UPDATE USING ((("author_id" = ( SELECT "auth"."uid"() AS "uid")) AND (EXISTS ( SELECT 1
    FROM "public"."equipment" "e"
-  WHERE (("e"."id" = "notes"."equipment_id") AND "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id"))))));
+  WHERE (("e"."id" = "notes"."equipment_id") AND "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id"))))));
 
 
 
@@ -36829,18 +38931,18 @@ CREATE POLICY "operator_checkin_submissions_select_members" ON "public"."operato
 ALTER TABLE "public"."operator_checkin_token_secrets" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "operator_checkin_token_secrets_select_admin" ON "public"."operator_checkin_token_secrets" FOR SELECT USING ("public"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "operator_checkin_token_secrets_select_admin" ON "public"."operator_checkin_token_secrets" FOR SELECT USING ("rpc_private"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
 ALTER TABLE "public"."operator_checklist_templates" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "operator_checklist_templates_delete_admin" ON "public"."operator_checklist_templates" FOR DELETE USING ("public"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "operator_checklist_templates_delete_admin" ON "public"."operator_checklist_templates" FOR DELETE USING ("rpc_private"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
-CREATE POLICY "operator_checklist_templates_insert_admin" ON "public"."operator_checklist_templates" FOR INSERT WITH CHECK ((("created_by" = ( SELECT "auth"."uid"() AS "uid")) AND "public"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
+CREATE POLICY "operator_checklist_templates_insert_admin" ON "public"."operator_checklist_templates" FOR INSERT WITH CHECK ((("created_by" = ( SELECT "auth"."uid"() AS "uid")) AND "rpc_private"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
 
 
 
@@ -36850,7 +38952,7 @@ CREATE POLICY "operator_checklist_templates_select_members" ON "public"."operato
 
 
 
-CREATE POLICY "operator_checklist_templates_update_admin" ON "public"."operator_checklist_templates" FOR UPDATE USING ("public"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "operator_checklist_templates_update_admin" ON "public"."operator_checklist_templates" FOR UPDATE USING ("rpc_private"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
@@ -36860,11 +38962,11 @@ ALTER TABLE "public"."organization_google_export_destinations" ENABLE ROW LEVEL 
 ALTER TABLE "public"."organization_invitations" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "organization_invitations_select" ON "public"."organization_invitations" FOR SELECT USING ((("email" = ( SELECT "auth"."email"() AS "email")) OR "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
+CREATE POLICY "organization_invitations_select" ON "public"."organization_invitations" FOR SELECT USING ((("email" = ( SELECT "auth"."email"() AS "email")) OR "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
 
 
 
-CREATE POLICY "organization_invitations_update" ON "public"."organization_invitations" FOR UPDATE USING ((("email" = ( SELECT "auth"."email"() AS "email")) OR ("invited_by" = ( SELECT "auth"."uid"() AS "uid")) OR "public"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"))) WITH CHECK ((("email" = ( SELECT "auth"."email"() AS "email")) OR ("invited_by" = ( SELECT "auth"."uid"() AS "uid")) OR "public"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
+CREATE POLICY "organization_invitations_update" ON "public"."organization_invitations" FOR UPDATE USING ((("email" = ( SELECT "auth"."email"() AS "email")) OR ("invited_by" = ( SELECT "auth"."uid"() AS "uid")) OR "rpc_private"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"))) WITH CHECK ((("email" = ( SELECT "auth"."email"() AS "email")) OR ("invited_by" = ( SELECT "auth"."uid"() AS "uid")) OR "rpc_private"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
 
 
 
@@ -36892,30 +38994,30 @@ CREATE POLICY "organization_member_claims_update_admin" ON "public"."organizatio
 ALTER TABLE "public"."organization_members" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "organization_members_delete_safe" ON "public"."organization_members" FOR DELETE TO "authenticated" USING ("public"."user_is_org_admin"("organization_id"));
+CREATE POLICY "organization_members_delete_safe" ON "public"."organization_members" FOR DELETE TO "authenticated" USING ("rpc_private"."user_is_org_admin"("organization_id"));
 
 
 
-CREATE POLICY "organization_members_hide_dead_support" ON "public"."organization_members" AS RESTRICTIVE FOR SELECT TO "authenticated" USING ((("status" <> 'support'::"text") OR "public"."support_grant_is_live"("support_grant_id")));
+CREATE POLICY "organization_members_hide_dead_support" ON "public"."organization_members" AS RESTRICTIVE FOR SELECT TO "authenticated" USING ((("status" <> 'support'::"text") OR "rpc_private"."support_grant_is_live"("support_grant_id")));
 
 
 
-CREATE POLICY "organization_members_insert_safe" ON "public"."organization_members" FOR INSERT TO "authenticated" WITH CHECK ("public"."user_is_org_admin"("organization_id"));
+CREATE POLICY "organization_members_insert_safe" ON "public"."organization_members" FOR INSERT TO "authenticated" WITH CHECK ("rpc_private"."user_is_org_admin"("organization_id"));
 
 
 
-CREATE POLICY "organization_members_select_safe" ON "public"."organization_members" FOR SELECT TO "authenticated" USING ((("user_id" = ( SELECT "auth"."uid"() AS "uid")) OR "public"."user_is_org_member"("organization_id")));
+CREATE POLICY "organization_members_select_safe" ON "public"."organization_members" FOR SELECT TO "authenticated" USING ((("user_id" = ( SELECT "auth"."uid"() AS "uid")) OR "rpc_private"."user_is_org_member"("organization_id")));
 
 
 
-CREATE POLICY "organization_members_update_safe" ON "public"."organization_members" FOR UPDATE TO "authenticated" USING ("public"."user_is_org_admin"("organization_id"));
+CREATE POLICY "organization_members_update_safe" ON "public"."organization_members" FOR UPDATE TO "authenticated" USING ("rpc_private"."user_is_org_admin"("organization_id"));
 
 
 
 ALTER TABLE "public"."organization_provisioned_members" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "organization_provisioned_members_select" ON "public"."organization_provisioned_members" FOR SELECT TO "authenticated" USING ((("claimed_user_id" = ( SELECT "auth"."uid"() AS "uid")) OR "public"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
+CREATE POLICY "organization_provisioned_members_select" ON "public"."organization_provisioned_members" FOR SELECT TO "authenticated" USING ((("claimed_user_id" = ( SELECT "auth"."uid"() AS "uid")) OR "rpc_private"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
 
 
 
@@ -36943,20 +39045,20 @@ CREATE POLICY "organization_role_grants_pending_update_admin" ON "public"."organ
 ALTER TABLE "public"."organization_support_grants" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "organization_support_grants_select" ON "public"."organization_support_grants" FOR SELECT TO "authenticated" USING ("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "organization_support_grants_select" ON "public"."organization_support_grants" FOR SELECT TO "authenticated" USING ("rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
 ALTER TABLE "public"."organizations" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "organizations_select" ON "public"."organizations" FOR SELECT USING (("public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "id") OR (EXISTS ( SELECT 1
+CREATE POLICY "organizations_select" ON "public"."organizations" FOR SELECT USING (("rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "id") OR (EXISTS ( SELECT 1
    FROM "public"."organization_invitations"
   WHERE (("organization_invitations"."organization_id" = "organizations"."id") AND ("organization_invitations"."email" = ( SELECT "auth"."email"() AS "email")) AND ("organization_invitations"."status" = 'pending'::"text"))))));
 
 
 
-CREATE POLICY "orgs_update_admins" ON "public"."organizations" FOR UPDATE USING ("public"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "id"));
+CREATE POLICY "orgs_update_admins" ON "public"."organizations" FOR UPDATE USING ("rpc_private"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "id"));
 
 
 
@@ -37140,30 +39242,30 @@ CREATE POLICY "personal_organizations_update_deny" ON "public"."personal_organiz
 ALTER TABLE "public"."pm_checklist_templates" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "pm_checklist_templates_admin_insert" ON "public"."pm_checklist_templates" FOR INSERT WITH CHECK ("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "pm_checklist_templates_admin_insert" ON "public"."pm_checklist_templates" FOR INSERT WITH CHECK ("rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
-CREATE POLICY "pm_checklist_templates_admin_update" ON "public"."pm_checklist_templates" FOR UPDATE USING ("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "pm_checklist_templates_admin_update" ON "public"."pm_checklist_templates" FOR UPDATE USING ("rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
-CREATE POLICY "pm_checklist_templates_delete_consolidated" ON "public"."pm_checklist_templates" FOR DELETE USING (("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id") AND ("is_protected" = false)));
+CREATE POLICY "pm_checklist_templates_delete_consolidated" ON "public"."pm_checklist_templates" FOR DELETE USING (("rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id") AND ("is_protected" = false)));
 
 
 
-CREATE POLICY "pm_checklist_templates_select_consolidated" ON "public"."pm_checklist_templates" FOR SELECT USING (((("organization_id" IS NULL) AND (( SELECT "auth"."uid"() AS "uid") IS NOT NULL)) OR "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id") OR "public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
+CREATE POLICY "pm_checklist_templates_select_consolidated" ON "public"."pm_checklist_templates" FOR SELECT USING (((("organization_id" IS NULL) AND (( SELECT "auth"."uid"() AS "uid") IS NOT NULL)) OR "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id") OR "rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
 
 
 
 ALTER TABLE "public"."pm_interval_policies" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "pm_interval_policies_delete" ON "public"."pm_interval_policies" FOR DELETE USING ("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "pm_interval_policies_delete" ON "public"."pm_interval_policies" FOR DELETE USING ("rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
-CREATE POLICY "pm_interval_policies_insert" ON "public"."pm_interval_policies" FOR INSERT WITH CHECK (("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id") AND (("equipment_id" IS NULL) OR ("equipment_id" IN ( SELECT "e"."id"
+CREATE POLICY "pm_interval_policies_insert" ON "public"."pm_interval_policies" FOR INSERT WITH CHECK (("rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id") AND (("equipment_id" IS NULL) OR ("equipment_id" IN ( SELECT "e"."id"
    FROM "public"."equipment" "e"
   WHERE ("e"."organization_id" = "pm_interval_policies"."organization_id")))) AND (("team_id" IS NULL) OR ("team_id" IN ( SELECT "t"."id"
    FROM "public"."teams" "t"
@@ -37179,7 +39281,7 @@ CREATE POLICY "pm_interval_policies_select" ON "public"."pm_interval_policies" F
 
 
 
-CREATE POLICY "pm_interval_policies_update" ON "public"."pm_interval_policies" FOR UPDATE USING ("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id")) WITH CHECK (("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id") AND (("equipment_id" IS NULL) OR ("equipment_id" IN ( SELECT "e"."id"
+CREATE POLICY "pm_interval_policies_update" ON "public"."pm_interval_policies" FOR UPDATE USING ("rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id")) WITH CHECK (("rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id") AND (("equipment_id" IS NULL) OR ("equipment_id" IN ( SELECT "e"."id"
    FROM "public"."equipment" "e"
   WHERE ("e"."organization_id" = "pm_interval_policies"."organization_id")))) AND (("team_id" IS NULL) OR ("team_id" IN ( SELECT "t"."id"
    FROM "public"."teams" "t"
@@ -37194,13 +39296,13 @@ ALTER TABLE "public"."pm_status_history" ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "pm_status_history_admin_insert" ON "public"."pm_status_history" FOR INSERT WITH CHECK (((EXISTS ( SELECT 1
    FROM "public"."preventative_maintenance" "pm"
-  WHERE (("pm"."id" = "pm_status_history"."pm_id") AND "public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "pm"."organization_id")))) AND ("changed_by" = ( SELECT "auth"."uid"() AS "uid"))));
+  WHERE (("pm"."id" = "pm_status_history"."pm_id") AND "rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "pm"."organization_id")))) AND ("changed_by" = ( SELECT "auth"."uid"() AS "uid"))));
 
 
 
 CREATE POLICY "pm_status_history_select_consolidated" ON "public"."pm_status_history" FOR SELECT USING ((EXISTS ( SELECT 1
    FROM "public"."preventative_maintenance" "pm"
-  WHERE (("pm"."id" = "pm_status_history"."pm_id") AND "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "pm"."organization_id")))));
+  WHERE (("pm"."id" = "pm_status_history"."pm_id") AND "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "pm"."organization_id")))));
 
 
 
@@ -37238,7 +39340,7 @@ ALTER TABLE "public"."pm_template_compatibility_rules" ENABLE ROW LEVEL SECURITY
 ALTER TABLE "public"."preventative_maintenance" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "preventative_maintenance_delete_consolidated" ON "public"."preventative_maintenance" FOR DELETE USING ((((("is_historical" = true) AND "public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id")) OR (("is_historical" = false) AND "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id"))) AND (EXISTS ( SELECT 1
+CREATE POLICY "preventative_maintenance_delete_consolidated" ON "public"."preventative_maintenance" FOR DELETE USING ((((("is_historical" = true) AND "rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id")) OR (("is_historical" = false) AND "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id"))) AND (EXISTS ( SELECT 1
    FROM "public"."work_orders" "wo"
   WHERE (("wo"."id" = "preventative_maintenance"."work_order_id") AND ("wo"."status" <> ALL (ARRAY['completed'::"public"."work_order_status", 'cancelled'::"public"."work_order_status"])))))));
 
@@ -37248,7 +39350,7 @@ COMMENT ON POLICY "preventative_maintenance_delete_consolidated" ON "public"."pr
 
 
 
-CREATE POLICY "preventative_maintenance_insert_consolidated" ON "public"."preventative_maintenance" FOR INSERT WITH CHECK (((("is_historical" = true) AND "public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id")) OR "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
+CREATE POLICY "preventative_maintenance_insert_consolidated" ON "public"."preventative_maintenance" FOR INSERT WITH CHECK (((("is_historical" = true) AND "rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id")) OR "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
 
 
 
@@ -37258,7 +39360,7 @@ CREATE POLICY "preventative_maintenance_select_consolidated" ON "public"."preven
 
 
 
-CREATE POLICY "preventative_maintenance_update_consolidated" ON "public"."preventative_maintenance" FOR UPDATE USING (((("is_historical" = true) AND "public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id")) OR "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
+CREATE POLICY "preventative_maintenance_update_consolidated" ON "public"."preventative_maintenance" FOR UPDATE USING (((("is_historical" = true) AND "rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id")) OR "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
 
 
 
@@ -37286,29 +39388,29 @@ ALTER TABLE "public"."push_subscriptions" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."quick_form_submissions" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "quick_form_submissions_select_admin" ON "public"."quick_form_submissions" FOR SELECT USING ("public"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "quick_form_submissions_select_admin" ON "public"."quick_form_submissions" FOR SELECT USING ("rpc_private"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
 ALTER TABLE "public"."quick_form_token_secrets" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "quick_form_token_secrets_select_admin" ON "public"."quick_form_token_secrets" FOR SELECT USING ("public"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "quick_form_token_secrets_select_admin" ON "public"."quick_form_token_secrets" FOR SELECT USING ("rpc_private"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
 ALTER TABLE "public"."quick_forms" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "quick_forms_delete_admin" ON "public"."quick_forms" FOR DELETE USING ("public"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "quick_forms_delete_admin" ON "public"."quick_forms" FOR DELETE USING ("rpc_private"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
-CREATE POLICY "quick_forms_select_admin" ON "public"."quick_forms" FOR SELECT USING ("public"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "quick_forms_select_admin" ON "public"."quick_forms" FOR SELECT USING ("rpc_private"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
-CREATE POLICY "quick_forms_update_admin" ON "public"."quick_forms" FOR UPDATE USING ("public"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id")) WITH CHECK ("public"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "quick_forms_update_admin" ON "public"."quick_forms" FOR UPDATE USING ("rpc_private"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id")) WITH CHECK ("rpc_private"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
@@ -37321,15 +39423,15 @@ ALTER TABLE "public"."quickbooks_credentials" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."quickbooks_export_logs" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "quickbooks_export_logs_insert_policy" ON "public"."quickbooks_export_logs" FOR INSERT WITH CHECK ("public"."can_user_manage_quickbooks"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "quickbooks_export_logs_insert_policy" ON "public"."quickbooks_export_logs" FOR INSERT WITH CHECK ("rpc_private"."can_user_manage_quickbooks"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
-CREATE POLICY "quickbooks_export_logs_select_policy" ON "public"."quickbooks_export_logs" FOR SELECT USING ("public"."can_user_manage_quickbooks"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "quickbooks_export_logs_select_policy" ON "public"."quickbooks_export_logs" FOR SELECT USING ("rpc_private"."can_user_manage_quickbooks"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
-CREATE POLICY "quickbooks_export_logs_update_policy" ON "public"."quickbooks_export_logs" FOR UPDATE USING ("public"."can_user_manage_quickbooks"(( SELECT "auth"."uid"() AS "uid"), "organization_id")) WITH CHECK ("public"."can_user_manage_quickbooks"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "quickbooks_export_logs_update_policy" ON "public"."quickbooks_export_logs" FOR UPDATE USING ("rpc_private"."can_user_manage_quickbooks"(( SELECT "auth"."uid"() AS "uid"), "organization_id")) WITH CHECK ("rpc_private"."can_user_manage_quickbooks"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
@@ -37364,19 +39466,19 @@ ALTER TABLE "public"."quickbooks_oauth_sessions" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."quickbooks_team_customers" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "quickbooks_team_customers_delete_policy" ON "public"."quickbooks_team_customers" FOR DELETE USING ("public"."can_user_manage_quickbooks"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "quickbooks_team_customers_delete_policy" ON "public"."quickbooks_team_customers" FOR DELETE USING ("rpc_private"."can_user_manage_quickbooks"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
-CREATE POLICY "quickbooks_team_customers_insert_policy" ON "public"."quickbooks_team_customers" FOR INSERT WITH CHECK ("public"."can_user_manage_quickbooks"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "quickbooks_team_customers_insert_policy" ON "public"."quickbooks_team_customers" FOR INSERT WITH CHECK ("rpc_private"."can_user_manage_quickbooks"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
-CREATE POLICY "quickbooks_team_customers_select_policy" ON "public"."quickbooks_team_customers" FOR SELECT USING ("public"."can_user_manage_quickbooks"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "quickbooks_team_customers_select_policy" ON "public"."quickbooks_team_customers" FOR SELECT USING ("rpc_private"."can_user_manage_quickbooks"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
-CREATE POLICY "quickbooks_team_customers_update_policy" ON "public"."quickbooks_team_customers" FOR UPDATE USING ("public"."can_user_manage_quickbooks"(( SELECT "auth"."uid"() AS "uid"), "organization_id")) WITH CHECK ("public"."can_user_manage_quickbooks"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "quickbooks_team_customers_update_policy" ON "public"."quickbooks_team_customers" FOR UPDATE USING ("rpc_private"."can_user_manage_quickbooks"(( SELECT "auth"."uid"() AS "uid"), "organization_id")) WITH CHECK ("rpc_private"."can_user_manage_quickbooks"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
@@ -37388,7 +39490,7 @@ CREATE POLICY "read_machine_classification" ON "public"."equipment_classificatio
 
 CREATE POLICY "read_work_order_milestones" ON "public"."work_order_milestones" FOR SELECT TO "authenticated" USING ((EXISTS ( SELECT 1
    FROM "public"."work_orders" "w"
-  WHERE (("w"."id" = "work_order_milestones"."work_order_id") AND ("w"."organization_id" = "work_order_milestones"."organization_id") AND (("w"."created_by" = ( SELECT "auth"."uid"() AS "uid")) OR "public"."can_access_work_order_costs"("w"."id", ( SELECT "auth"."uid"() AS "uid")))))));
+  WHERE (("w"."id" = "work_order_milestones"."work_order_id") AND ("w"."organization_id" = "work_order_milestones"."organization_id") AND (("w"."created_by" = ( SELECT "auth"."uid"() AS "uid")) OR "rpc_private"."can_access_work_order_costs"("w"."id", ( SELECT "auth"."uid"() AS "uid")))))));
 
 
 
@@ -37452,25 +39554,25 @@ ALTER TABLE "public"."scans" ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "scans_delete_admins" ON "public"."scans" FOR DELETE USING ((EXISTS ( SELECT 1
    FROM "public"."equipment" "e"
-  WHERE (("e"."id" = "scans"."equipment_id") AND "public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id")))));
+  WHERE (("e"."id" = "scans"."equipment_id") AND "rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id")))));
 
 
 
 CREATE POLICY "scans_insert_organization_members" ON "public"."scans" FOR INSERT WITH CHECK ((EXISTS ( SELECT 1
    FROM "public"."equipment" "e"
-  WHERE (("e"."id" = "scans"."equipment_id") AND "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id")))));
+  WHERE (("e"."id" = "scans"."equipment_id") AND "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id")))));
 
 
 
 CREATE POLICY "scans_select_organization_members" ON "public"."scans" FOR SELECT USING ((EXISTS ( SELECT 1
    FROM "public"."equipment" "e"
-  WHERE (("e"."id" = "scans"."equipment_id") AND "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id")))));
+  WHERE (("e"."id" = "scans"."equipment_id") AND "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id")))));
 
 
 
 CREATE POLICY "scans_update_own" ON "public"."scans" FOR UPDATE USING ((("scanned_by" = ( SELECT "auth"."uid"() AS "uid")) AND (EXISTS ( SELECT 1
    FROM "public"."equipment" "e"
-  WHERE (("e"."id" = "scans"."equipment_id") AND "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id"))))));
+  WHERE (("e"."id" = "scans"."equipment_id") AND "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "e"."organization_id"))))));
 
 
 
@@ -37542,44 +39644,44 @@ ALTER TABLE "public"."team_members" ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "team_members_admin_delete" ON "public"."team_members" FOR DELETE USING ((EXISTS ( SELECT 1
    FROM "public"."teams" "t"
-  WHERE (("t"."id" = "team_members"."team_id") AND "public"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "t"."organization_id")))));
+  WHERE (("t"."id" = "team_members"."team_id") AND "rpc_private"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "t"."organization_id")))));
 
 
 
 CREATE POLICY "team_members_admin_insert" ON "public"."team_members" FOR INSERT WITH CHECK ((EXISTS ( SELECT 1
    FROM "public"."teams" "t"
-  WHERE (("t"."id" = "team_members"."team_id") AND "public"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "t"."organization_id")))));
+  WHERE (("t"."id" = "team_members"."team_id") AND "rpc_private"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "t"."organization_id")))));
 
 
 
 CREATE POLICY "team_members_admin_update" ON "public"."team_members" FOR UPDATE USING ((EXISTS ( SELECT 1
    FROM "public"."teams" "t"
-  WHERE (("t"."id" = "team_members"."team_id") AND "public"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "t"."organization_id")))));
+  WHERE (("t"."id" = "team_members"."team_id") AND "rpc_private"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "t"."organization_id")))));
 
 
 
 CREATE POLICY "team_members_select" ON "public"."team_members" FOR SELECT USING ((EXISTS ( SELECT 1
    FROM "public"."teams" "t"
-  WHERE (("t"."id" = "team_members"."team_id") AND "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "t"."organization_id")))));
+  WHERE (("t"."id" = "team_members"."team_id") AND "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "t"."organization_id")))));
 
 
 
 ALTER TABLE "public"."teams" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "teams_admin_delete" ON "public"."teams" FOR DELETE USING ("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "teams_admin_delete" ON "public"."teams" FOR DELETE USING ("rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
-CREATE POLICY "teams_admin_insert" ON "public"."teams" FOR INSERT WITH CHECK ("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "teams_admin_insert" ON "public"."teams" FOR INSERT WITH CHECK ("rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
-CREATE POLICY "teams_admin_update" ON "public"."teams" FOR UPDATE USING ("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "teams_admin_update" ON "public"."teams" FOR UPDATE USING ("rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
-CREATE POLICY "teams_select_consolidated" ON "public"."teams" FOR SELECT TO "authenticated" USING ((("public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id") OR "public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id")) AND "service_passport"."customer_directory_access"("organization_id", "id", NULL::"uuid")));
+CREATE POLICY "teams_select_consolidated" ON "public"."teams" FOR SELECT TO "authenticated" USING ((("rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id") OR "rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id")) AND "service_passport"."customer_directory_access"("organization_id", "id", NULL::"uuid")));
 
 
 
@@ -37623,7 +39725,7 @@ CREATE POLICY "user_departure_queue_service_update" ON "public"."user_departure_
 
 
 
-CREATE POLICY "users_create_invitations" ON "public"."organization_invitations" FOR INSERT WITH CHECK ("public"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
+CREATE POLICY "users_create_invitations" ON "public"."organization_invitations" FOR INSERT WITH CHECK ("rpc_private"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id"));
 
 
 
@@ -37641,21 +39743,21 @@ ALTER TABLE "public"."webhook_events" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."work_order_costs" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "work_order_costs_delete_consolidated" ON "public"."work_order_costs" FOR DELETE USING (("public"."can_access_work_order_costs"("work_order_id", ( SELECT "auth"."uid"() AS "uid")) AND (("created_by" = ( SELECT "auth"."uid"() AS "uid")) OR (EXISTS ( SELECT 1
+CREATE POLICY "work_order_costs_delete_consolidated" ON "public"."work_order_costs" FOR DELETE USING (("rpc_private"."can_access_work_order_costs"("work_order_id", ( SELECT "auth"."uid"() AS "uid")) AND (("created_by" = ( SELECT "auth"."uid"() AS "uid")) OR (EXISTS ( SELECT 1
    FROM "public"."work_orders" "wo"
-  WHERE (("wo"."id" = "work_order_costs"."work_order_id") AND "public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "wo"."organization_id")))))));
+  WHERE (("wo"."id" = "work_order_costs"."work_order_id") AND "rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "wo"."organization_id")))))));
 
 
 
 CREATE POLICY "work_order_costs_insert_consolidated" ON "public"."work_order_costs" FOR INSERT WITH CHECK ((("created_by" = ( SELECT "auth"."uid"() AS "uid")) AND (EXISTS ( SELECT
    FROM "public"."work_orders" "w"
-  WHERE (("w"."id" = "work_order_costs"."work_order_id") AND "public"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "w"."organization_id"))))));
+  WHERE (("w"."id" = "work_order_costs"."work_order_id") AND "rpc_private"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "w"."organization_id"))))));
 
 
 
 CREATE POLICY "work_order_costs_select_consolidated" ON "public"."work_order_costs" FOR SELECT USING ((EXISTS ( SELECT
    FROM "public"."work_orders" "w"
-  WHERE (("w"."id" = "work_order_costs"."work_order_id") AND "public"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "w"."organization_id")))));
+  WHERE (("w"."id" = "work_order_costs"."work_order_id") AND "rpc_private"."is_org_admin"(( SELECT "auth"."uid"() AS "uid"), "w"."organization_id")))));
 
 
 
@@ -37663,11 +39765,11 @@ COMMENT ON POLICY "work_order_costs_select_consolidated" ON "public"."work_order
 
 
 
-CREATE POLICY "work_order_costs_update_consolidated" ON "public"."work_order_costs" FOR UPDATE USING (("public"."can_access_work_order_costs"("work_order_id", ( SELECT "auth"."uid"() AS "uid")) AND (("created_by" = ( SELECT "auth"."uid"() AS "uid")) OR (EXISTS ( SELECT 1
+CREATE POLICY "work_order_costs_update_consolidated" ON "public"."work_order_costs" FOR UPDATE USING (("rpc_private"."can_access_work_order_costs"("work_order_id", ( SELECT "auth"."uid"() AS "uid")) AND (("created_by" = ( SELECT "auth"."uid"() AS "uid")) OR (EXISTS ( SELECT 1
    FROM "public"."work_orders" "wo"
-  WHERE (("wo"."id" = "work_order_costs"."work_order_id") AND "public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "wo"."organization_id"))))))) WITH CHECK (("public"."can_access_work_order_costs"("work_order_id", ( SELECT "auth"."uid"() AS "uid")) AND (("created_by" = ( SELECT "auth"."uid"() AS "uid")) OR (EXISTS ( SELECT 1
+  WHERE (("wo"."id" = "work_order_costs"."work_order_id") AND "rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "wo"."organization_id"))))))) WITH CHECK (("rpc_private"."can_access_work_order_costs"("work_order_id", ( SELECT "auth"."uid"() AS "uid")) AND (("created_by" = ( SELECT "auth"."uid"() AS "uid")) OR (EXISTS ( SELECT 1
    FROM "public"."work_orders" "wo"
-  WHERE (("wo"."id" = "work_order_costs"."work_order_id") AND "public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "wo"."organization_id")))))));
+  WHERE (("wo"."id" = "work_order_costs"."work_order_id") AND "rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "wo"."organization_id")))))));
 
 
 
@@ -37711,7 +39813,7 @@ ALTER TABLE "public"."work_order_images" ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "work_order_images_delete_own" ON "public"."work_order_images" FOR DELETE USING ((("uploaded_by" = ( SELECT "auth"."uid"() AS "uid")) AND (EXISTS ( SELECT 1
    FROM "public"."work_orders" "wo"
-  WHERE (("wo"."id" = "work_order_images"."work_order_id") AND "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "wo"."organization_id"))))));
+  WHERE (("wo"."id" = "work_order_images"."work_order_id") AND "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "wo"."organization_id"))))));
 
 
 
@@ -37730,7 +39832,7 @@ ALTER TABLE "public"."work_order_notes" ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "work_order_notes_delete_own" ON "public"."work_order_notes" FOR DELETE USING ((("author_id" = ( SELECT "auth"."uid"() AS "uid")) AND (EXISTS ( SELECT 1
    FROM "public"."work_orders" "wo"
-  WHERE (("wo"."id" = "work_order_notes"."work_order_id") AND "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "wo"."organization_id"))))));
+  WHERE (("wo"."id" = "work_order_notes"."work_order_id") AND "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "wo"."organization_id"))))));
 
 
 
@@ -37741,12 +39843,12 @@ COMMENT ON POLICY "work_order_notes_delete_own" ON "public"."work_order_notes" I
 CREATE POLICY "work_order_notes_insert_organization_members" ON "public"."work_order_notes" FOR INSERT WITH CHECK ((("author_id" = ( SELECT "auth"."uid"() AS "uid")) AND (EXISTS ( SELECT 1
    FROM ("public"."work_orders" "wo"
      LEFT JOIN "public"."equipment" "e" ON (("e"."id" = "wo"."equipment_id")))
-  WHERE (("wo"."id" = "work_order_notes"."work_order_id") AND "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "wo"."organization_id") AND ("wo"."status" <> 'cancelled'::"public"."work_order_status") AND ("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "wo"."organization_id") OR ("wo"."created_by" = ( SELECT "auth"."uid"() AS "uid")) OR (("e"."team_id" IS NOT NULL) AND (EXISTS ( SELECT 1
+  WHERE (("wo"."id" = "work_order_notes"."work_order_id") AND "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "wo"."organization_id") AND ("wo"."status" <> 'cancelled'::"public"."work_order_status") AND ("rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "wo"."organization_id") OR ("wo"."created_by" = ( SELECT "auth"."uid"() AS "uid")) OR (("e"."team_id" IS NOT NULL) AND (EXISTS ( SELECT 1
            FROM "public"."team_members" "tm"
           WHERE (("tm"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("tm"."team_id" = "e"."team_id") AND ("tm"."role" = ANY (ARRAY['owner'::"public"."team_member_role", 'manager'::"public"."team_member_role", 'technician'::"public"."team_member_role", 'requestor'::"public"."team_member_role"])))))))))) AND ((NOT "is_private") OR (EXISTS ( SELECT 1
    FROM ("public"."work_orders" "wo"
      LEFT JOIN "public"."equipment" "e" ON (("e"."id" = "wo"."equipment_id")))
-  WHERE (("wo"."id" = "work_order_notes"."work_order_id") AND "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "wo"."organization_id") AND ("public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "wo"."organization_id") OR (("e"."team_id" IS NOT NULL) AND (EXISTS ( SELECT 1
+  WHERE (("wo"."id" = "work_order_notes"."work_order_id") AND "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "wo"."organization_id") AND ("rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "wo"."organization_id") OR (("e"."team_id" IS NOT NULL) AND (EXISTS ( SELECT 1
            FROM "public"."team_members" "tm"
           WHERE (("tm"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("tm"."team_id" = "e"."team_id") AND ("tm"."role" = ANY (ARRAY['owner'::"public"."team_member_role", 'manager'::"public"."team_member_role", 'technician'::"public"."team_member_role"])))))))))))));
 
@@ -37754,13 +39856,13 @@ CREATE POLICY "work_order_notes_insert_organization_members" ON "public"."work_o
 
 CREATE POLICY "work_order_notes_select_organization_members" ON "public"."work_order_notes" FOR SELECT USING ((EXISTS ( SELECT 1
    FROM "public"."work_orders" "wo"
-  WHERE (("wo"."id" = "work_order_notes"."work_order_id") AND "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "wo"."organization_id")))));
+  WHERE (("wo"."id" = "work_order_notes"."work_order_id") AND "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "wo"."organization_id")))));
 
 
 
 CREATE POLICY "work_order_notes_update_own" ON "public"."work_order_notes" FOR UPDATE USING ((("author_id" = ( SELECT "auth"."uid"() AS "uid")) AND (EXISTS ( SELECT 1
    FROM "public"."work_orders" "wo"
-  WHERE (("wo"."id" = "work_order_notes"."work_order_id") AND "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "wo"."organization_id"))))));
+  WHERE (("wo"."id" = "work_order_notes"."work_order_id") AND "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "wo"."organization_id"))))));
 
 
 
@@ -37774,7 +39876,7 @@ ALTER TABLE "public"."work_order_status_history" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."work_orders" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "work_orders_insert_consolidated" ON "public"."work_orders" FOR INSERT WITH CHECK (((("is_historical" = true) AND "public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id") AND ("created_by_admin" = ( SELECT "auth"."uid"() AS "uid"))) OR "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
+CREATE POLICY "work_orders_insert_consolidated" ON "public"."work_orders" FOR INSERT WITH CHECK (((("is_historical" = true) AND "rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id") AND ("created_by_admin" = ( SELECT "auth"."uid"() AS "uid"))) OR "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
 
 
 
@@ -37784,7 +39886,7 @@ CREATE POLICY "work_orders_select_consolidated" ON "public"."work_orders" FOR SE
 
 
 
-CREATE POLICY "work_orders_update_consolidated" ON "public"."work_orders" FOR UPDATE USING (((("is_historical" = true) AND "public"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id")) OR "public"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
+CREATE POLICY "work_orders_update_consolidated" ON "public"."work_orders" FOR UPDATE USING (((("is_historical" = true) AND "rpc_private"."is_org_operational_admin"(( SELECT "auth"."uid"() AS "uid"), "organization_id")) OR "rpc_private"."is_org_member"(( SELECT "auth"."uid"() AS "uid"), "organization_id")));
 
 
 
@@ -37827,7 +39929,58 @@ ALTER TABLE "repair_desk"."cores" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "repair_desk"."estimates" ENABLE ROW LEVEL SECURITY;
 
 
+CREATE POLICY "internal_only" ON "repair_desk"."cores" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "repair_desk"."estimates" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "repair_desk"."invoice_amount_checks" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "repair_desk"."office_review_events" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "repair_desk"."paper_events" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "repair_desk"."paper_settings" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "repair_desk"."payment_follow_up_events" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "repair_desk"."pricing" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "repair_desk"."scope_reviews" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "repair_desk"."slips" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "repair_desk"."sync_challenges" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "repair_desk"."sync_checks" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
 ALTER TABLE "repair_desk"."invoice_amount_checks" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "repair_desk"."office_review_events" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "repair_desk"."paper_events" ENABLE ROW LEVEL SECURITY;
@@ -37836,7 +39989,17 @@ ALTER TABLE "repair_desk"."paper_events" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "repair_desk"."paper_settings" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "repair_desk"."payment_follow_up_events" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "repair_desk"."pricing" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "read_dispatch_checks" ON "repair_desk"."work_order_follow_up_checks" FOR SELECT TO "authenticated" USING ((EXISTS ( SELECT 1
+   FROM ("public"."work_orders" "w"
+     CROSS JOIN LATERAL "repair_desk"."planning_labels"("w"."organization_id", "w"."equipment_id", "w"."title") "labels"("title", "equipment_name"))
+  WHERE (("w"."organization_id" = "work_order_follow_up_checks"."organization_id") AND ("w"."id" = "work_order_follow_up_checks"."work_order_id") AND (NOT "w"."is_historical") AND ("w"."status" = ANY (ARRAY['accepted'::"public"."work_order_status", 'assigned'::"public"."work_order_status", 'in_progress'::"public"."work_order_status", 'on_hold'::"public"."work_order_status"]))))));
+
 
 
 ALTER TABLE "repair_desk"."scope_reviews" ENABLE ROW LEVEL SECURITY;
@@ -37851,13 +40014,36 @@ ALTER TABLE "repair_desk"."sync_challenges" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "repair_desk"."sync_checks" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "repair_desk"."work_order_follow_up_checks" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "service_passport"."custody" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "internal_only" ON "service_passport"."custody" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "service_passport"."requests" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "service_passport"."verifications" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
 
 
 ALTER TABLE "service_passport"."requests" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "service_passport"."verifications" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "internal_only" ON "shop_floor"."pm_drafts" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "shop_floor"."pm_settings" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
 
 
 ALTER TABLE "shop_floor"."pm_drafts" ENABLE ROW LEVEL SECURITY;
@@ -37881,6 +40067,50 @@ ALTER TABLE "warehouse"."devices" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "warehouse"."events" ENABLE ROW LEVEL SECURITY;
 
 
+CREATE POLICY "internal_only" ON "warehouse"."alternate_reviews" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "warehouse"."bins" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "warehouse"."charge_allocations" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "warehouse"."devices" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "warehouse"."events" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "warehouse"."jobs" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "warehouse"."lots" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "warehouse"."manifests" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "warehouse"."positions" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "warehouse"."reservations" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "internal_only" ON "warehouse"."units" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
 ALTER TABLE "warehouse"."jobs" ENABLE ROW LEVEL SECURITY;
 
 
@@ -37902,10 +40132,6 @@ ALTER TABLE "warehouse"."units" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER PUBLICATION "supabase_realtime" OWNER TO "postgres";
-
-
-
-
 
 
 ALTER PUBLICATION "supabase_realtime" ADD TABLE ONLY "public"."organization_members";
@@ -37964,6 +40190,12 @@ GRANT USAGE ON SCHEMA "public" TO "service_role";
 GRANT USAGE ON SCHEMA "repair_desk" TO "anon";
 GRANT USAGE ON SCHEMA "repair_desk" TO "authenticated";
 GRANT USAGE ON SCHEMA "repair_desk" TO "service_role";
+
+
+
+GRANT USAGE ON SCHEMA "rpc_private" TO "anon";
+GRANT USAGE ON SCHEMA "rpc_private" TO "authenticated";
+GRANT USAGE ON SCHEMA "rpc_private" TO "service_role";
 
 
 
@@ -38847,20 +41079,20 @@ REVOKE ALL ON FUNCTION "public"."_invoke_quickbooks_token_refresh_internal"() FR
 
 
 REVOKE ALL ON FUNCTION "public"."accept_invitation_atomic"("p_invitation_token" "uuid", "p_user_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."accept_invitation_atomic"("p_invitation_token" "uuid", "p_user_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."accept_invitation_atomic"("p_invitation_token" "uuid", "p_user_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."accept_invitation_atomic"("p_invitation_token" "uuid", "p_user_id" "uuid") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."adjust_inventory_quantity"("p_item_id" "uuid", "p_delta" integer, "p_reason" "text", "p_work_order_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."adjust_inventory_quantity"("p_item_id" "uuid", "p_delta" integer, "p_reason" "text", "p_work_order_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."adjust_inventory_quantity"("p_item_id" "uuid", "p_delta" integer, "p_reason" "text", "p_work_order_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."adjust_inventory_quantity"("p_item_id" "uuid", "p_delta" integer, "p_reason" "text", "p_work_order_id" "uuid") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."adjust_inventory_quantity_once"("p_organization_id" "uuid", "p_request_id" "uuid", "p_item_id" "uuid", "p_delta" integer, "p_reason" "text", "p_work_order_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."adjust_inventory_quantity_once"("p_organization_id" "uuid", "p_request_id" "uuid", "p_item_id" "uuid", "p_delta" integer, "p_reason" "text", "p_work_order_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."adjust_inventory_quantity_once"("p_organization_id" "uuid", "p_request_id" "uuid", "p_item_id" "uuid", "p_delta" integer, "p_reason" "text", "p_work_order_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."adjust_inventory_quantity_once"("p_organization_id" "uuid", "p_request_id" "uuid", "p_item_id" "uuid", "p_delta" integer, "p_reason" "text", "p_work_order_id" "uuid") TO "service_role";
 
 
 
@@ -38890,8 +41122,8 @@ GRANT ALL ON FUNCTION "public"."apply_import_chunk"("p_org" "uuid", "p_actor" "u
 
 
 REVOKE ALL ON FUNCTION "public"."apply_pending_admin_grants_for_user"("p_user_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."apply_pending_admin_grants_for_user"("p_user_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."apply_pending_admin_grants_for_user"("p_user_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."apply_pending_admin_grants_for_user"("p_user_id" "uuid") TO "service_role";
 
 
 
@@ -39026,8 +41258,8 @@ GRANT ALL ON FUNCTION "public"."can_access_inventory"("p_organization_id" "uuid"
 
 
 REVOKE ALL ON FUNCTION "public"."can_access_work_order_costs"("p_work_order_id" "uuid", "p_user_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."can_access_work_order_costs"("p_work_order_id" "uuid", "p_user_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."can_access_work_order_costs"("p_work_order_id" "uuid", "p_user_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."can_access_work_order_costs"("p_work_order_id" "uuid", "p_user_id" "uuid") TO "service_role";
 
 
 
@@ -39048,8 +41280,8 @@ GRANT ALL ON FUNCTION "public"."can_manage_inventory"("p_organization_id" "uuid"
 
 
 REVOKE ALL ON FUNCTION "public"."can_manage_invitation_atomic"("user_uuid" "uuid", "invitation_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."can_manage_invitation_atomic"("user_uuid" "uuid", "invitation_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."can_manage_invitation_atomic"("user_uuid" "uuid", "invitation_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."can_manage_invitation_atomic"("user_uuid" "uuid", "invitation_id" "uuid") TO "service_role";
 
 
 
@@ -39064,20 +41296,20 @@ GRANT ALL ON FUNCTION "public"."can_manage_invitation_safe"("user_uuid" "uuid", 
 
 
 REVOKE ALL ON FUNCTION "public"."can_manage_manual_external_customer_contact"("p_organization_id" "uuid", "p_customer_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."can_manage_manual_external_customer_contact"("p_organization_id" "uuid", "p_customer_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."can_manage_manual_external_customer_contact"("p_organization_id" "uuid", "p_customer_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."can_manage_manual_external_customer_contact"("p_organization_id" "uuid", "p_customer_id" "uuid") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."can_user_manage_quickbooks"("p_user_id" "uuid", "p_organization_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."can_user_manage_quickbooks"("p_user_id" "uuid", "p_organization_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."can_user_manage_quickbooks"("p_user_id" "uuid", "p_organization_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."can_user_manage_quickbooks"("p_user_id" "uuid", "p_organization_id" "uuid") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."cancel_ownership_transfer"("p_transfer_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."cancel_ownership_transfer"("p_transfer_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."cancel_ownership_transfer"("p_transfer_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."cancel_ownership_transfer"("p_transfer_id" "uuid") TO "service_role";
 
 
 
@@ -39087,8 +41319,8 @@ GRANT ALL ON FUNCTION "public"."check_admin_bypass_fixed"("user_uuid" "uuid", "o
 
 
 REVOKE ALL ON FUNCTION "public"."check_admin_permission_safe"("user_uuid" "uuid", "org_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."check_admin_permission_safe"("user_uuid" "uuid", "org_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."check_admin_permission_safe"("user_uuid" "uuid", "org_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."check_admin_permission_safe"("user_uuid" "uuid", "org_id" "uuid") TO "service_role";
 
 
 
@@ -39123,8 +41355,8 @@ GRANT ALL ON FUNCTION "public"."check_org_access_direct"("user_uuid" "uuid", "or
 
 
 REVOKE ALL ON FUNCTION "public"."check_org_access_secure"("user_uuid" "uuid", "org_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."check_org_access_secure"("user_uuid" "uuid", "org_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."check_org_access_secure"("user_uuid" "uuid", "org_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."check_org_access_secure"("user_uuid" "uuid", "org_id" "uuid") TO "service_role";
 
 
 
@@ -39134,8 +41366,8 @@ GRANT ALL ON FUNCTION "public"."check_org_admin_secure"("user_uuid" "uuid", "org
 
 
 REVOKE ALL ON FUNCTION "public"."check_storage_limit"("org_id" "uuid", "file_size_bytes" bigint, "max_storage_gb" numeric) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."check_storage_limit"("org_id" "uuid", "file_size_bytes" bigint, "max_storage_gb" numeric) TO "service_role";
 GRANT ALL ON FUNCTION "public"."check_storage_limit"("org_id" "uuid", "file_size_bytes" bigint, "max_storage_gb" numeric) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."check_storage_limit"("org_id" "uuid", "file_size_bytes" bigint, "max_storage_gb" numeric) TO "service_role";
 
 
 
@@ -39236,8 +41468,8 @@ GRANT ALL ON FUNCTION "public"."clear_rls_context"() TO "service_role";
 
 
 REVOKE ALL ON FUNCTION "public"."complete_product_onboarding"("p_organization_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."complete_product_onboarding"("p_organization_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."complete_product_onboarding"("p_organization_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."complete_product_onboarding"("p_organization_id" "uuid") TO "service_role";
 
 
 
@@ -39257,8 +41489,8 @@ GRANT ALL ON FUNCTION "public"."consume_quickbooks_consent"("p_session_token" "t
 
 
 REVOKE ALL ON FUNCTION "public"."convert_work_order_to_historical"("p_work_order_id" "uuid", "p_organization_id" "uuid", "p_events" "jsonb", "p_skip_audit" boolean) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."convert_work_order_to_historical"("p_work_order_id" "uuid", "p_organization_id" "uuid", "p_events" "jsonb", "p_skip_audit" boolean) TO "service_role";
 GRANT ALL ON FUNCTION "public"."convert_work_order_to_historical"("p_work_order_id" "uuid", "p_organization_id" "uuid", "p_events" "jsonb", "p_skip_audit" boolean) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."convert_work_order_to_historical"("p_work_order_id" "uuid", "p_organization_id" "uuid", "p_events" "jsonb", "p_skip_audit" boolean) TO "service_role";
 
 
 
@@ -39275,20 +41507,20 @@ GRANT ALL ON FUNCTION "public"."count_equipment_matching_rules"("p_organization_
 
 
 REVOKE ALL ON FUNCTION "public"."create_google_workspace_oauth_session"("p_organization_id" "uuid", "p_redirect_url" "text", "p_origin_url" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."create_google_workspace_oauth_session"("p_organization_id" "uuid", "p_redirect_url" "text", "p_origin_url" "text") TO "service_role";
 GRANT ALL ON FUNCTION "public"."create_google_workspace_oauth_session"("p_organization_id" "uuid", "p_redirect_url" "text", "p_origin_url" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."create_google_workspace_oauth_session"("p_organization_id" "uuid", "p_redirect_url" "text", "p_origin_url" "text") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."create_historical_work_order_with_pm"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_title" "text", "p_description" "text", "p_priority" "public"."work_order_priority", "p_status" "public"."work_order_status", "p_historical_start_date" timestamp with time zone, "p_historical_notes" "text", "p_assignee_id" "uuid", "p_due_date" timestamp with time zone, "p_completed_date" timestamp with time zone, "p_has_pm" boolean, "p_pm_status" "text", "p_pm_completion_date" timestamp with time zone, "p_pm_notes" "text", "p_pm_checklist_data" "jsonb") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."create_historical_work_order_with_pm"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_title" "text", "p_description" "text", "p_priority" "public"."work_order_priority", "p_status" "public"."work_order_status", "p_historical_start_date" timestamp with time zone, "p_historical_notes" "text", "p_assignee_id" "uuid", "p_due_date" timestamp with time zone, "p_completed_date" timestamp with time zone, "p_has_pm" boolean, "p_pm_status" "text", "p_pm_completion_date" timestamp with time zone, "p_pm_notes" "text", "p_pm_checklist_data" "jsonb") TO "service_role";
 GRANT ALL ON FUNCTION "public"."create_historical_work_order_with_pm"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_title" "text", "p_description" "text", "p_priority" "public"."work_order_priority", "p_status" "public"."work_order_status", "p_historical_start_date" timestamp with time zone, "p_historical_notes" "text", "p_assignee_id" "uuid", "p_due_date" timestamp with time zone, "p_completed_date" timestamp with time zone, "p_has_pm" boolean, "p_pm_status" "text", "p_pm_completion_date" timestamp with time zone, "p_pm_notes" "text", "p_pm_checklist_data" "jsonb") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."create_historical_work_order_with_pm"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_title" "text", "p_description" "text", "p_priority" "public"."work_order_priority", "p_status" "public"."work_order_status", "p_historical_start_date" timestamp with time zone, "p_historical_notes" "text", "p_assignee_id" "uuid", "p_due_date" timestamp with time zone, "p_completed_date" timestamp with time zone, "p_has_pm" boolean, "p_pm_status" "text", "p_pm_completion_date" timestamp with time zone, "p_pm_notes" "text", "p_pm_checklist_data" "jsonb") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."create_historical_work_order_with_pm"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_title" "text", "p_description" "text", "p_priority" "public"."work_order_priority", "p_status" "public"."work_order_status", "p_historical_start_date" timestamp with time zone, "p_historical_notes" "text", "p_assignee_id" "uuid", "p_due_date" timestamp with time zone, "p_completed_date" timestamp with time zone, "p_has_pm" boolean, "p_pm_status" "text", "p_pm_completion_date" timestamp with time zone, "p_pm_notes" "text", "p_pm_checklist_data" "jsonb", "p_timeline_events" "jsonb") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."create_historical_work_order_with_pm"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_title" "text", "p_description" "text", "p_priority" "public"."work_order_priority", "p_status" "public"."work_order_status", "p_historical_start_date" timestamp with time zone, "p_historical_notes" "text", "p_assignee_id" "uuid", "p_due_date" timestamp with time zone, "p_completed_date" timestamp with time zone, "p_has_pm" boolean, "p_pm_status" "text", "p_pm_completion_date" timestamp with time zone, "p_pm_notes" "text", "p_pm_checklist_data" "jsonb", "p_timeline_events" "jsonb") TO "service_role";
 GRANT ALL ON FUNCTION "public"."create_historical_work_order_with_pm"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_title" "text", "p_description" "text", "p_priority" "public"."work_order_priority", "p_status" "public"."work_order_status", "p_historical_start_date" timestamp with time zone, "p_historical_notes" "text", "p_assignee_id" "uuid", "p_due_date" timestamp with time zone, "p_completed_date" timestamp with time zone, "p_has_pm" boolean, "p_pm_status" "text", "p_pm_completion_date" timestamp with time zone, "p_pm_notes" "text", "p_pm_checklist_data" "jsonb", "p_timeline_events" "jsonb") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."create_historical_work_order_with_pm"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_title" "text", "p_description" "text", "p_priority" "public"."work_order_priority", "p_status" "public"."work_order_status", "p_historical_start_date" timestamp with time zone, "p_historical_notes" "text", "p_assignee_id" "uuid", "p_due_date" timestamp with time zone, "p_completed_date" timestamp with time zone, "p_has_pm" boolean, "p_pm_status" "text", "p_pm_completion_date" timestamp with time zone, "p_pm_notes" "text", "p_pm_checklist_data" "jsonb", "p_timeline_events" "jsonb") TO "service_role";
 
 
 
@@ -39299,14 +41531,14 @@ GRANT ALL ON TABLE "public"."inventory_items" TO "service_role";
 
 
 REVOKE ALL ON FUNCTION "public"."create_inventory_item_once"("p_organization_id" "uuid", "p_item_id" "uuid", "p_item" "jsonb", "p_equipment_ids" "uuid"[], "p_rules" "jsonb") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."create_inventory_item_once"("p_organization_id" "uuid", "p_item_id" "uuid", "p_item" "jsonb", "p_equipment_ids" "uuid"[], "p_rules" "jsonb") TO "service_role";
 GRANT ALL ON FUNCTION "public"."create_inventory_item_once"("p_organization_id" "uuid", "p_item_id" "uuid", "p_item" "jsonb", "p_equipment_ids" "uuid"[], "p_rules" "jsonb") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."create_inventory_item_once"("p_organization_id" "uuid", "p_item_id" "uuid", "p_item" "jsonb", "p_equipment_ids" "uuid"[], "p_rules" "jsonb") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."create_invitation_atomic"("p_organization_id" "uuid", "p_email" "text", "p_role" "text", "p_message" "text", "p_invited_by" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."create_invitation_atomic"("p_organization_id" "uuid", "p_email" "text", "p_role" "text", "p_message" "text", "p_invited_by" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."create_invitation_atomic"("p_organization_id" "uuid", "p_email" "text", "p_role" "text", "p_message" "text", "p_invited_by" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."create_invitation_atomic"("p_organization_id" "uuid", "p_email" "text", "p_role" "text", "p_message" "text", "p_invited_by" "uuid") TO "service_role";
 
 
 
@@ -39332,26 +41564,26 @@ GRANT ALL ON TABLE "public"."external_customer_contacts" TO "service_role";
 
 
 REVOKE ALL ON FUNCTION "public"."create_manual_external_customer_contact"("p_organization_id" "uuid", "p_customer_id" "uuid", "p_name" "text", "p_email" "text", "p_phone" "text", "p_role" "text", "p_notes" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."create_manual_external_customer_contact"("p_organization_id" "uuid", "p_customer_id" "uuid", "p_name" "text", "p_email" "text", "p_phone" "text", "p_role" "text", "p_notes" "text") TO "service_role";
 GRANT ALL ON FUNCTION "public"."create_manual_external_customer_contact"("p_organization_id" "uuid", "p_customer_id" "uuid", "p_name" "text", "p_email" "text", "p_phone" "text", "p_role" "text", "p_notes" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."create_manual_external_customer_contact"("p_organization_id" "uuid", "p_customer_id" "uuid", "p_name" "text", "p_email" "text", "p_phone" "text", "p_role" "text", "p_notes" "text") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."create_operator_checkin_assignment"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_template_id" "uuid", "p_enabled" boolean) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."create_operator_checkin_assignment"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_template_id" "uuid", "p_enabled" boolean) TO "service_role";
 GRANT ALL ON FUNCTION "public"."create_operator_checkin_assignment"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_template_id" "uuid", "p_enabled" boolean) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."create_operator_checkin_assignment"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_template_id" "uuid", "p_enabled" boolean) TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."create_quick_form"("p_organization_id" "uuid", "p_name" "text", "p_description" "text", "p_form_data" "jsonb") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."create_quick_form"("p_organization_id" "uuid", "p_name" "text", "p_description" "text", "p_form_data" "jsonb") TO "service_role";
 GRANT ALL ON FUNCTION "public"."create_quick_form"("p_organization_id" "uuid", "p_name" "text", "p_description" "text", "p_form_data" "jsonb") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."create_quick_form"("p_organization_id" "uuid", "p_name" "text", "p_description" "text", "p_form_data" "jsonb") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."create_quickbooks_oauth_session"("p_organization_id" "uuid", "p_redirect_url" "text", "p_origin_url" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."create_quickbooks_oauth_session"("p_organization_id" "uuid", "p_redirect_url" "text", "p_origin_url" "text") TO "service_role";
 GRANT ALL ON FUNCTION "public"."create_quickbooks_oauth_session"("p_organization_id" "uuid", "p_redirect_url" "text", "p_origin_url" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."create_quickbooks_oauth_session"("p_organization_id" "uuid", "p_redirect_url" "text", "p_origin_url" "text") TO "service_role";
 
 
 
@@ -39385,8 +41617,8 @@ GRANT ALL ON FUNCTION "public"."create_work_order_once"("p_order" "jsonb") TO "a
 
 
 REVOKE ALL ON FUNCTION "public"."create_workspace_organization_for_domain"("p_domain" "text", "p_organization_name" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."create_workspace_organization_for_domain"("p_domain" "text", "p_organization_name" "text") TO "service_role";
 GRANT ALL ON FUNCTION "public"."create_workspace_organization_for_domain"("p_domain" "text", "p_organization_name" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."create_workspace_organization_for_domain"("p_domain" "text", "p_organization_name" "text") TO "service_role";
 
 
 
@@ -39396,62 +41628,62 @@ GRANT ALL ON FUNCTION "public"."default_historical_quickbooks_exclusion"() TO "s
 
 
 REVOKE ALL ON FUNCTION "public"."delete_equipment_atomic"("p_org" "uuid", "p_equipment" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."delete_equipment_atomic"("p_org" "uuid", "p_equipment" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."delete_equipment_atomic"("p_org" "uuid", "p_equipment" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."delete_equipment_atomic"("p_org" "uuid", "p_equipment" "uuid") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."delete_equipment_note"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_note_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."delete_equipment_note"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_note_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."delete_equipment_note"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_note_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."delete_equipment_note"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_note_id" "uuid") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."delete_equipment_note_image_audited"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_image_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."delete_equipment_note_image_audited"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_image_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."delete_equipment_note_image_audited"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_image_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."delete_equipment_note_image_audited"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_image_id" "uuid") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."delete_manual_external_customer_contact"("p_organization_id" "uuid", "p_contact_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."delete_manual_external_customer_contact"("p_organization_id" "uuid", "p_contact_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."delete_manual_external_customer_contact"("p_organization_id" "uuid", "p_contact_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."delete_manual_external_customer_contact"("p_organization_id" "uuid", "p_contact_id" "uuid") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."delete_operator_checklist_template"("p_template_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."delete_operator_checklist_template"("p_template_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."delete_operator_checklist_template"("p_template_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."delete_operator_checklist_template"("p_template_id" "uuid") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."delete_organization"("p_organization_id" "uuid", "p_confirmation_name" "text", "p_force" boolean) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."delete_organization"("p_organization_id" "uuid", "p_confirmation_name" "text", "p_force" boolean) TO "service_role";
 GRANT ALL ON FUNCTION "public"."delete_organization"("p_organization_id" "uuid", "p_confirmation_name" "text", "p_force" boolean) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."delete_organization"("p_organization_id" "uuid", "p_confirmation_name" "text", "p_force" boolean) TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."delete_work_order_cascade"("p_work_order_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."delete_work_order_cascade"("p_work_order_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."delete_work_order_cascade"("p_work_order_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."delete_work_order_cascade"("p_work_order_id" "uuid") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."delete_work_order_note"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."delete_work_order_note"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."delete_work_order_note"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."delete_work_order_note"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."delete_work_order_note_image_audited"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_image_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."delete_work_order_note_image_audited"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_image_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."delete_work_order_note_image_audited"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_image_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."delete_work_order_note_image_audited"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_image_id" "uuid") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."disconnect_google_workspace"("p_organization_id" "uuid", "p_also_unclaim_domain" boolean) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."disconnect_google_workspace"("p_organization_id" "uuid", "p_also_unclaim_domain" boolean) TO "service_role";
 GRANT ALL ON FUNCTION "public"."disconnect_google_workspace"("p_organization_id" "uuid", "p_also_unclaim_domain" boolean) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."disconnect_google_workspace"("p_organization_id" "uuid", "p_also_unclaim_domain" boolean) TO "service_role";
 
 
 
@@ -39461,8 +41693,8 @@ GRANT ALL ON FUNCTION "public"."disconnect_google_workspace_internal"("p_organiz
 
 
 REVOKE ALL ON FUNCTION "public"."disconnect_quickbooks"("p_organization_id" "uuid", "p_realm_id" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."disconnect_quickbooks"("p_organization_id" "uuid", "p_realm_id" "text") TO "service_role";
 GRANT ALL ON FUNCTION "public"."disconnect_quickbooks"("p_organization_id" "uuid", "p_realm_id" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."disconnect_quickbooks"("p_organization_id" "uuid", "p_realm_id" "text") TO "service_role";
 
 
 
@@ -39494,8 +41726,8 @@ GRANT ALL ON FUNCTION "public"."enforce_work_order_primary_image_match"() TO "se
 
 
 REVOKE ALL ON FUNCTION "public"."enqueue_export_job"("p_organization_id" "uuid", "p_report_type" "text", "p_payload" "jsonb") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."enqueue_export_job"("p_organization_id" "uuid", "p_report_type" "text", "p_payload" "jsonb") TO "service_role";
 GRANT ALL ON FUNCTION "public"."enqueue_export_job"("p_organization_id" "uuid", "p_report_type" "text", "p_payload" "jsonb") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."enqueue_export_job"("p_organization_id" "uuid", "p_report_type" "text", "p_payload" "jsonb") TO "service_role";
 
 
 
@@ -39556,8 +41788,8 @@ GRANT ALL ON FUNCTION "public"."expire_old_invitations"() TO "service_role";
 
 
 REVOKE ALL ON FUNCTION "public"."export_equipment_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_location" "text", "p_limit" integer) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."export_equipment_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_location" "text", "p_limit" integer) TO "service_role";
 GRANT ALL ON FUNCTION "public"."export_equipment_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_location" "text", "p_limit" integer) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."export_equipment_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_location" "text", "p_limit" integer) TO "service_role";
 
 
 
@@ -39568,8 +41800,8 @@ GRANT ALL ON FUNCTION "public"."export_shop_page"("p_org" "uuid", "p_section" "t
 
 
 REVOKE ALL ON FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer, "p_export_job_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer, "p_export_job_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer, "p_export_job_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer, "p_export_job_id" "uuid") TO "service_role";
 
 
 
@@ -39617,8 +41849,8 @@ GRANT ALL ON FUNCTION "public"."get_audit_actor_info"() TO "service_role";
 
 
 REVOKE ALL ON FUNCTION "public"."get_audit_log_timeline"("p_organization_id" "uuid", "p_bucket" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_entity_type" "text", "p_action" "text", "p_actor_id" "uuid", "p_search" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_audit_log_timeline"("p_organization_id" "uuid", "p_bucket" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_entity_type" "text", "p_action" "text", "p_actor_id" "uuid", "p_search" "text") TO "service_role";
 GRANT ALL ON FUNCTION "public"."get_audit_log_timeline"("p_organization_id" "uuid", "p_bucket" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_entity_type" "text", "p_action" "text", "p_actor_id" "uuid", "p_search" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_audit_log_timeline"("p_organization_id" "uuid", "p_bucket" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_entity_type" "text", "p_action" "text", "p_actor_id" "uuid", "p_search" "text") TO "service_role";
 
 
 
@@ -39652,8 +41884,8 @@ GRANT ALL ON FUNCTION "public"."get_dashboard_pm_statuses"("p_organization_id" "
 
 
 REVOKE ALL ON FUNCTION "public"."get_dashboard_trends"("p_org_id" "uuid", "p_days" integer, "p_team_id" "uuid", "p_unassigned" boolean) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_dashboard_trends"("p_org_id" "uuid", "p_days" integer, "p_team_id" "uuid", "p_unassigned" boolean) TO "service_role";
 GRANT ALL ON FUNCTION "public"."get_dashboard_trends"("p_org_id" "uuid", "p_days" integer, "p_team_id" "uuid", "p_unassigned" boolean) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_dashboard_trends"("p_org_id" "uuid", "p_days" integer, "p_team_id" "uuid", "p_unassigned" boolean) TO "service_role";
 
 
 
@@ -39670,14 +41902,14 @@ GRANT ALL ON FUNCTION "public"."get_equipment_for_inventory_item_rules"("p_organ
 
 
 REVOKE ALL ON FUNCTION "public"."get_equipment_pm_status"("p_equipment_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_equipment_pm_status"("p_equipment_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."get_equipment_pm_status"("p_equipment_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_equipment_pm_status"("p_equipment_id" "uuid") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."get_export_job_status"("p_job_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_export_job_status"("p_job_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."get_export_job_status"("p_job_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_export_job_status"("p_job_id" "uuid") TO "service_role";
 
 
 
@@ -39694,8 +41926,8 @@ GRANT ALL ON FUNCTION "public"."get_global_pm_template_names"() TO "authenticate
 
 
 REVOKE ALL ON FUNCTION "public"."get_google_workspace_connection_status"("p_organization_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_google_workspace_connection_status"("p_organization_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."get_google_workspace_connection_status"("p_organization_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_google_workspace_connection_status"("p_organization_id" "uuid") TO "service_role";
 
 
 
@@ -39706,15 +41938,15 @@ GRANT ALL ON FUNCTION "public"."get_inventory_list_metadata"("p_organization_id"
 
 
 REVOKE ALL ON FUNCTION "public"."get_invitation_by_token_secure"("p_token" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_invitation_by_token_secure"("p_token" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."get_invitation_by_token_secure"("p_token" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_invitation_by_token_secure"("p_token" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."get_invitation_by_token_secure"("p_token" "uuid") TO "anon";
 
 
 
 REVOKE ALL ON FUNCTION "public"."get_invitations_atomic"("user_uuid" "uuid", "org_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_invitations_atomic"("user_uuid" "uuid", "org_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."get_invitations_atomic"("user_uuid" "uuid", "org_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_invitations_atomic"("user_uuid" "uuid", "org_id" "uuid") TO "service_role";
 
 
 
@@ -39741,14 +41973,14 @@ GRANT ALL ON FUNCTION "public"."get_member_profiles_secure"("org_id" "uuid") TO 
 
 
 REVOKE ALL ON FUNCTION "public"."get_org_equipment_pm_statuses"("p_organization_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_org_equipment_pm_statuses"("p_organization_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."get_org_equipment_pm_statuses"("p_organization_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_org_equipment_pm_statuses"("p_organization_id" "uuid") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."get_organization_deletion_stats"("p_organization_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_organization_deletion_stats"("p_organization_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."get_organization_deletion_stats"("p_organization_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_organization_deletion_stats"("p_organization_id" "uuid") TO "service_role";
 
 
 
@@ -39778,44 +42010,44 @@ GRANT ALL ON FUNCTION "public"."get_organization_slot_availability_with_exemptio
 
 
 REVOKE ALL ON FUNCTION "public"."get_organization_storage_mb"("org_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_organization_storage_mb"("org_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."get_organization_storage_mb"("org_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_organization_storage_mb"("org_id" "uuid") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."get_pending_transfer_requests"() FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_pending_transfer_requests"() TO "service_role";
 GRANT ALL ON FUNCTION "public"."get_pending_transfer_requests"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_pending_transfer_requests"() TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."get_pending_workspace_personal_org_merge_requests"() FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_pending_workspace_personal_org_merge_requests"() TO "service_role";
 GRANT ALL ON FUNCTION "public"."get_pending_workspace_personal_org_merge_requests"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_pending_workspace_personal_org_merge_requests"() TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."get_personal_org_merge_preview"("p_workspace_org_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_personal_org_merge_preview"("p_workspace_org_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."get_personal_org_merge_preview"("p_workspace_org_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_personal_org_merge_preview"("p_workspace_org_id" "uuid") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."get_product_onboarding_status"("p_organization_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_product_onboarding_status"("p_organization_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."get_product_onboarding_status"("p_organization_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_product_onboarding_status"("p_organization_id" "uuid") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."get_quickbooks_connection_status"("p_organization_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_quickbooks_connection_status"("p_organization_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."get_quickbooks_connection_status"("p_organization_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_quickbooks_connection_status"("p_organization_id" "uuid") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."get_support_access_status"("p_organization_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_support_access_status"("p_organization_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."get_support_access_status"("p_organization_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_support_access_status"("p_organization_id" "uuid") TO "service_role";
 
 
 
@@ -39825,8 +42057,8 @@ GRANT ALL ON FUNCTION "public"."get_system_user_id"() TO "service_role";
 
 
 REVOKE ALL ON FUNCTION "public"."get_user_invitations_safe"("user_uuid" "uuid", "org_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_user_invitations_safe"("user_uuid" "uuid", "org_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."get_user_invitations_safe"("user_uuid" "uuid", "org_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_user_invitations_safe"("user_uuid" "uuid", "org_id" "uuid") TO "service_role";
 
 
 
@@ -39836,8 +42068,8 @@ GRANT ALL ON FUNCTION "public"."get_user_managed_teams"("user_uuid" "uuid") TO "
 
 
 REVOKE ALL ON FUNCTION "public"."get_user_org_role_direct"("user_uuid" "uuid", "org_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_user_org_role_direct"("user_uuid" "uuid", "org_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."get_user_org_role_direct"("user_uuid" "uuid", "org_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_user_org_role_direct"("user_uuid" "uuid", "org_id" "uuid") TO "service_role";
 
 
 
@@ -39857,26 +42089,26 @@ GRANT ALL ON FUNCTION "public"."get_user_organizations"("user_uuid" "uuid") TO "
 
 
 REVOKE ALL ON FUNCTION "public"."get_user_quickbooks_permission"("p_organization_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_user_quickbooks_permission"("p_organization_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."get_user_quickbooks_permission"("p_organization_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_user_quickbooks_permission"("p_organization_id" "uuid") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."get_user_team_memberships"("user_uuid" "uuid", "org_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_user_team_memberships"("user_uuid" "uuid", "org_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."get_user_team_memberships"("user_uuid" "uuid", "org_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_user_team_memberships"("user_uuid" "uuid", "org_id" "uuid") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."get_user_teams_for_notifications"("user_uuid" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_user_teams_for_notifications"("user_uuid" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."get_user_teams_for_notifications"("user_uuid" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_user_teams_for_notifications"("user_uuid" "uuid") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."get_workspace_onboarding_state"("p_user_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_workspace_onboarding_state"("p_user_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."get_workspace_onboarding_state"("p_user_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_workspace_onboarding_state"("p_user_id" "uuid") TO "service_role";
 
 
 
@@ -39957,8 +42189,8 @@ GRANT ALL ON FUNCTION "public"."import_shop_rows"("p_org" "uuid", "p_kind" "text
 
 
 REVOKE ALL ON FUNCTION "public"."initiate_ownership_transfer"("p_organization_id" "uuid", "p_to_user_id" "uuid", "p_transfer_reason" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."initiate_ownership_transfer"("p_organization_id" "uuid", "p_to_user_id" "uuid", "p_transfer_reason" "text") TO "service_role";
 GRANT ALL ON FUNCTION "public"."initiate_ownership_transfer"("p_organization_id" "uuid", "p_to_user_id" "uuid", "p_transfer_reason" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."initiate_ownership_transfer"("p_organization_id" "uuid", "p_to_user_id" "uuid", "p_transfer_reason" "text") TO "service_role";
 
 
 
@@ -39997,20 +42229,20 @@ GRANT ALL ON FUNCTION "public"."is_equipment_team_manager"("p_user_id" "uuid", "
 
 
 REVOKE ALL ON FUNCTION "public"."is_org_admin"("user_uuid" "uuid", "org_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."is_org_admin"("user_uuid" "uuid", "org_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."is_org_admin"("user_uuid" "uuid", "org_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."is_org_admin"("user_uuid" "uuid", "org_id" "uuid") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."is_org_member"("user_uuid" "uuid", "org_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."is_org_member"("user_uuid" "uuid", "org_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."is_org_member"("user_uuid" "uuid", "org_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."is_org_member"("user_uuid" "uuid", "org_id" "uuid") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."is_org_operational_admin"("user_uuid" "uuid", "org_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."is_org_operational_admin"("user_uuid" "uuid", "org_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."is_org_operational_admin"("user_uuid" "uuid", "org_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."is_org_operational_admin"("user_uuid" "uuid", "org_id" "uuid") TO "service_role";
 
 
 
@@ -40067,8 +42299,8 @@ GRANT ALL ON FUNCTION "public"."latest_scans_for_equipment_ids"("p_organization_
 
 
 REVOKE ALL ON FUNCTION "public"."leave_organization"("p_organization_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."leave_organization"("p_organization_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."leave_organization"("p_organization_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."leave_organization"("p_organization_id" "uuid") TO "service_role";
 
 
 
@@ -40083,8 +42315,8 @@ GRANT ALL ON FUNCTION "public"."list_active_stripe_subscriptions"() TO "service_
 
 
 REVOKE ALL ON FUNCTION "public"."list_operator_checkin_restorable_template_ids"("p_organization_id" "uuid", "p_template_ids" "uuid"[]) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."list_operator_checkin_restorable_template_ids"("p_organization_id" "uuid", "p_template_ids" "uuid"[]) TO "service_role";
 GRANT ALL ON FUNCTION "public"."list_operator_checkin_restorable_template_ids"("p_organization_id" "uuid", "p_template_ids" "uuid"[]) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."list_operator_checkin_restorable_template_ids"("p_organization_id" "uuid", "p_template_ids" "uuid"[]) TO "service_role";
 
 
 
@@ -40106,8 +42338,8 @@ GRANT ALL ON FUNCTION "public"."log_audit_entry"("p_organization_id" "uuid", "p_
 
 
 REVOKE ALL ON FUNCTION "public"."log_audit_export_notification"("p_organization_id" "uuid", "p_exported_count" integer) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."log_audit_export_notification"("p_organization_id" "uuid", "p_exported_count" integer) TO "service_role";
 GRANT ALL ON FUNCTION "public"."log_audit_export_notification"("p_organization_id" "uuid", "p_exported_count" integer) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."log_audit_export_notification"("p_organization_id" "uuid", "p_exported_count" integer) TO "service_role";
 
 
 
@@ -40122,14 +42354,14 @@ GRANT ALL ON FUNCTION "public"."log_dsr_status_change"() TO "service_role";
 
 
 REVOKE ALL ON FUNCTION "public"."log_equipment_location_change"("p_equipment_id" "uuid", "p_source" "text", "p_latitude" double precision, "p_longitude" double precision, "p_address_street" "text", "p_address_city" "text", "p_address_state" "text", "p_address_country" "text", "p_formatted_address" "text", "p_metadata" "jsonb") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."log_equipment_location_change"("p_equipment_id" "uuid", "p_source" "text", "p_latitude" double precision, "p_longitude" double precision, "p_address_street" "text", "p_address_city" "text", "p_address_state" "text", "p_address_country" "text", "p_formatted_address" "text", "p_metadata" "jsonb") TO "service_role";
 GRANT ALL ON FUNCTION "public"."log_equipment_location_change"("p_equipment_id" "uuid", "p_source" "text", "p_latitude" double precision, "p_longitude" double precision, "p_address_street" "text", "p_address_city" "text", "p_address_state" "text", "p_address_country" "text", "p_formatted_address" "text", "p_metadata" "jsonb") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."log_equipment_location_change"("p_equipment_id" "uuid", "p_source" "text", "p_latitude" double precision, "p_longitude" double precision, "p_address_street" "text", "p_address_city" "text", "p_address_state" "text", "p_address_country" "text", "p_formatted_address" "text", "p_metadata" "jsonb") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."log_invitation_performance"("function_name" "text", "execution_time_ms" numeric, "success" boolean, "error_message" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."log_invitation_performance"("function_name" "text", "execution_time_ms" numeric, "success" boolean, "error_message" "text") TO "service_role";
 GRANT ALL ON FUNCTION "public"."log_invitation_performance"("function_name" "text", "execution_time_ms" numeric, "success" boolean, "error_message" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."log_invitation_performance"("function_name" "text", "execution_time_ms" numeric, "success" boolean, "error_message" "text") TO "service_role";
 
 
 
@@ -40149,8 +42381,8 @@ GRANT ALL ON FUNCTION "public"."log_scan_location_history"() TO "service_role";
 
 
 REVOKE ALL ON FUNCTION "public"."log_work_order_service_hours"("p_work_order_id" "uuid", "p_hours" numeric, "p_notes" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."log_work_order_service_hours"("p_work_order_id" "uuid", "p_hours" numeric, "p_notes" "text") TO "service_role";
 GRANT ALL ON FUNCTION "public"."log_work_order_service_hours"("p_work_order_id" "uuid", "p_hours" numeric, "p_notes" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."log_work_order_service_hours"("p_work_order_id" "uuid", "p_hours" numeric, "p_notes" "text") TO "service_role";
 
 
 
@@ -40420,14 +42652,24 @@ GRANT ALL ON FUNCTION "public"."record_work_order_milestone"("p_organization_id"
 
 
 
+REVOKE ALL ON FUNCTION "public"."record_work_order_office_review"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_review_key" "text", "p_action" "text", "p_note" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."record_work_order_office_review"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_review_key" "text", "p_action" "text", "p_note" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."record_work_order_payment_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_payment_key" "text", "p_action" "text", "p_note" "text", "p_next_check_at" timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."record_work_order_payment_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_payment_key" "text", "p_action" "text", "p_note" "text", "p_next_check_at" timestamp with time zone) TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "public"."reflect_invoice"("p_org" "uuid", "p_realm" "text", "p_invoice" "text", "p_order" "uuid", "p_data" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."reflect_invoice"("p_org" "uuid", "p_realm" "text", "p_invoice" "text", "p_order" "uuid", "p_data" "jsonb") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."refresh_quickbooks_tokens_manual"() FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."refresh_quickbooks_tokens_manual"() TO "service_role";
 GRANT ALL ON FUNCTION "public"."refresh_quickbooks_tokens_manual"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."refresh_quickbooks_tokens_manual"() TO "service_role";
 
 
 
@@ -40461,8 +42703,8 @@ GRANT ALL ON FUNCTION "public"."remove_organization_member_safely"("user_uuid" "
 
 
 REVOKE ALL ON FUNCTION "public"."replace_historical_work_order_timeline"("p_work_order_id" "uuid", "p_organization_id" "uuid", "p_events" "jsonb", "p_skip_audit" boolean) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."replace_historical_work_order_timeline"("p_work_order_id" "uuid", "p_organization_id" "uuid", "p_events" "jsonb", "p_skip_audit" boolean) TO "service_role";
 GRANT ALL ON FUNCTION "public"."replace_historical_work_order_timeline"("p_work_order_id" "uuid", "p_organization_id" "uuid", "p_events" "jsonb", "p_skip_audit" boolean) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."replace_historical_work_order_timeline"("p_work_order_id" "uuid", "p_organization_id" "uuid", "p_events" "jsonb", "p_skip_audit" boolean) TO "service_role";
 
 
 
@@ -40473,8 +42715,8 @@ GRANT ALL ON FUNCTION "public"."request_equipment_access"("p_tag" "uuid", "p_rol
 
 
 REVOKE ALL ON FUNCTION "public"."request_workspace_personal_org_merge"("p_workspace_org_id" "uuid", "p_target_user_id" "uuid", "p_reason" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."request_workspace_personal_org_merge"("p_workspace_org_id" "uuid", "p_target_user_id" "uuid", "p_reason" "text") TO "service_role";
 GRANT ALL ON FUNCTION "public"."request_workspace_personal_org_merge"("p_workspace_org_id" "uuid", "p_target_user_id" "uuid", "p_reason" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."request_workspace_personal_org_merge"("p_workspace_org_id" "uuid", "p_target_user_id" "uuid", "p_reason" "text") TO "service_role";
 
 
 
@@ -40484,8 +42726,8 @@ GRANT ALL ON FUNCTION "public"."reserve_import_chunk"("p_org" "uuid", "p_import"
 
 
 REVOKE ALL ON FUNCTION "public"."reserve_slot_for_invitation"("org_id" "uuid", "invitation_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."reserve_slot_for_invitation"("org_id" "uuid", "invitation_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."reserve_slot_for_invitation"("org_id" "uuid", "invitation_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."reserve_slot_for_invitation"("org_id" "uuid", "invitation_id" "uuid") TO "service_role";
 
 
 
@@ -40495,15 +42737,15 @@ GRANT ALL ON FUNCTION "public"."resolve_effective_pm_interval_policy"("p_equipme
 
 
 REVOKE ALL ON FUNCTION "public"."resolve_operator_checkin_by_token"("p_token_hash" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."resolve_operator_checkin_by_token"("p_token_hash" "text") TO "service_role";
 GRANT ALL ON FUNCTION "public"."resolve_operator_checkin_by_token"("p_token_hash" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."resolve_operator_checkin_by_token"("p_token_hash" "text") TO "service_role";
 GRANT ALL ON FUNCTION "public"."resolve_operator_checkin_by_token"("p_token_hash" "text") TO "anon";
 
 
 
 REVOKE ALL ON FUNCTION "public"."resolve_quick_form_by_token"("p_token_hash" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."resolve_quick_form_by_token"("p_token_hash" "text") TO "service_role";
 GRANT ALL ON FUNCTION "public"."resolve_quick_form_by_token"("p_token_hash" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."resolve_quick_form_by_token"("p_token_hash" "text") TO "service_role";
 GRANT ALL ON FUNCTION "public"."resolve_quick_form_by_token"("p_token_hash" "text") TO "anon";
 
 
@@ -40516,20 +42758,20 @@ GRANT ALL ON FUNCTION "public"."resolve_service_tag"("p_tag" "uuid", "p_suffix" 
 
 
 REVOKE ALL ON FUNCTION "public"."respond_to_ownership_transfer"("p_transfer_id" "uuid", "p_accept" boolean, "p_departing_owner_role" "text", "p_response_reason" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."respond_to_ownership_transfer"("p_transfer_id" "uuid", "p_accept" boolean, "p_departing_owner_role" "text", "p_response_reason" "text") TO "service_role";
 GRANT ALL ON FUNCTION "public"."respond_to_ownership_transfer"("p_transfer_id" "uuid", "p_accept" boolean, "p_departing_owner_role" "text", "p_response_reason" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."respond_to_ownership_transfer"("p_transfer_id" "uuid", "p_accept" boolean, "p_departing_owner_role" "text", "p_response_reason" "text") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."respond_to_workspace_personal_org_merge"("p_request_id" "uuid", "p_accept" boolean, "p_response_reason" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."respond_to_workspace_personal_org_merge"("p_request_id" "uuid", "p_accept" boolean, "p_response_reason" "text") TO "service_role";
 GRANT ALL ON FUNCTION "public"."respond_to_workspace_personal_org_merge"("p_request_id" "uuid", "p_accept" boolean, "p_response_reason" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."respond_to_workspace_personal_org_merge"("p_request_id" "uuid", "p_accept" boolean, "p_response_reason" "text") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."restore_operator_checklist_template"("p_template_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."restore_operator_checklist_template"("p_template_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."restore_operator_checklist_template"("p_template_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."restore_operator_checklist_template"("p_template_id" "uuid") TO "service_role";
 
 
 
@@ -40543,14 +42785,14 @@ REVOKE ALL ON FUNCTION "public"."retire_quickbooks_pair"() FROM PUBLIC;
 
 
 REVOKE ALL ON FUNCTION "public"."revert_pm_completion"("p_pm_id" "uuid", "p_reason" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."revert_pm_completion"("p_pm_id" "uuid", "p_reason" "text") TO "service_role";
 GRANT ALL ON FUNCTION "public"."revert_pm_completion"("p_pm_id" "uuid", "p_reason" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."revert_pm_completion"("p_pm_id" "uuid", "p_reason" "text") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."revert_work_order_status"("p_work_order_id" "uuid", "p_reason" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."revert_work_order_status"("p_work_order_id" "uuid", "p_reason" "text") TO "service_role";
 GRANT ALL ON FUNCTION "public"."revert_work_order_status"("p_work_order_id" "uuid", "p_reason" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."revert_work_order_status"("p_work_order_id" "uuid", "p_reason" "text") TO "service_role";
 
 
 
@@ -40568,26 +42810,26 @@ GRANT ALL ON FUNCTION "public"."review_estimate"("p_token" "text", "p_decision" 
 
 
 REVOKE ALL ON FUNCTION "public"."revoke_provisioned_member"("p_staged_member_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."revoke_provisioned_member"("p_staged_member_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."revoke_provisioned_member"("p_staged_member_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."revoke_provisioned_member"("p_staged_member_id" "uuid") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."revoke_support_access"("p_organization_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."revoke_support_access"("p_organization_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."revoke_support_access"("p_organization_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."revoke_support_access"("p_organization_id" "uuid") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."rotate_operator_checkin_token"("p_settings_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."rotate_operator_checkin_token"("p_settings_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."rotate_operator_checkin_token"("p_settings_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."rotate_operator_checkin_token"("p_settings_id" "uuid") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."rotate_quick_form_token"("p_quick_form_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."rotate_quick_form_token"("p_quick_form_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."rotate_quick_form_token"("p_quick_form_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."rotate_quick_form_token"("p_quick_form_id" "uuid") TO "service_role";
 
 
 
@@ -40609,8 +42851,8 @@ GRANT ALL ON FUNCTION "public"."search_shop"("p_org" "uuid", "p_query" "text") T
 
 
 REVOKE ALL ON FUNCTION "public"."select_google_workspace_members"("p_organization_id" "uuid", "p_emails" "text"[], "p_admin_emails" "text"[]) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."select_google_workspace_members"("p_organization_id" "uuid", "p_emails" "text"[], "p_admin_emails" "text"[]) TO "service_role";
 GRANT ALL ON FUNCTION "public"."select_google_workspace_members"("p_organization_id" "uuid", "p_emails" "text"[], "p_admin_emails" "text"[]) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."select_google_workspace_members"("p_organization_id" "uuid", "p_emails" "text"[], "p_admin_emails" "text"[]) TO "service_role";
 
 
 
@@ -40637,6 +42879,11 @@ GRANT ALL ON FUNCTION "public"."set_geocoded_locations_updated_at"() TO "service
 
 REVOKE ALL ON FUNCTION "public"."set_rls_context"("context_name" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."set_rls_context"("context_name" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."set_work_order_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_follow_up_key" "text", "p_next_check_at" timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."set_work_order_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_follow_up_key" "text", "p_next_check_at" timestamp with time zone) TO "authenticated";
 
 
 
@@ -40681,8 +42928,8 @@ GRANT ALL ON FUNCTION "public"."submit_quick_form_public"("p_token_hash" "text",
 
 
 REVOKE ALL ON FUNCTION "public"."support_grant_is_live"("p_grant_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."support_grant_is_live"("p_grant_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."support_grant_is_live"("p_grant_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."support_grant_is_live"("p_grant_id" "uuid") TO "service_role";
 
 
 
@@ -40732,14 +42979,14 @@ GRANT ALL ON FUNCTION "public"."update_customers_updated_at"() TO "service_role"
 
 
 REVOKE ALL ON FUNCTION "public"."update_equipment_note"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_note_id" "uuid", "p_content" "text", "p_is_private" boolean) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."update_equipment_note"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_note_id" "uuid", "p_content" "text", "p_is_private" boolean) TO "service_role";
 GRANT ALL ON FUNCTION "public"."update_equipment_note"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_note_id" "uuid", "p_content" "text", "p_is_private" boolean) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."update_equipment_note"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_note_id" "uuid", "p_content" "text", "p_is_private" boolean) TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."update_equipment_working_hours"("p_equipment_id" "uuid", "p_new_hours" numeric, "p_update_source" "text", "p_work_order_id" "uuid", "p_notes" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."update_equipment_working_hours"("p_equipment_id" "uuid", "p_new_hours" numeric, "p_update_source" "text", "p_work_order_id" "uuid", "p_notes" "text") TO "service_role";
 GRANT ALL ON FUNCTION "public"."update_equipment_working_hours"("p_equipment_id" "uuid", "p_new_hours" numeric, "p_update_source" "text", "p_work_order_id" "uuid", "p_notes" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."update_equipment_working_hours"("p_equipment_id" "uuid", "p_new_hours" numeric, "p_update_source" "text", "p_work_order_id" "uuid", "p_notes" "text") TO "service_role";
 
 
 
@@ -40749,20 +42996,20 @@ GRANT ALL ON FUNCTION "public"."update_external_customer_contacts_updated_at"() 
 
 
 REVOKE ALL ON FUNCTION "public"."update_historical_work_order_note_timestamp"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid", "p_created_at" timestamp with time zone) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."update_historical_work_order_note_timestamp"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid", "p_created_at" timestamp with time zone) TO "service_role";
 GRANT ALL ON FUNCTION "public"."update_historical_work_order_note_timestamp"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid", "p_created_at" timestamp with time zone) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."update_historical_work_order_note_timestamp"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid", "p_created_at" timestamp with time zone) TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."update_manual_external_customer_contact"("p_organization_id" "uuid", "p_contact_id" "uuid", "p_name" "text", "p_email" "text", "p_phone" "text", "p_role" "text", "p_notes" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."update_manual_external_customer_contact"("p_organization_id" "uuid", "p_contact_id" "uuid", "p_name" "text", "p_email" "text", "p_phone" "text", "p_role" "text", "p_notes" "text") TO "service_role";
 GRANT ALL ON FUNCTION "public"."update_manual_external_customer_contact"("p_organization_id" "uuid", "p_contact_id" "uuid", "p_name" "text", "p_email" "text", "p_phone" "text", "p_role" "text", "p_notes" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."update_manual_external_customer_contact"("p_organization_id" "uuid", "p_contact_id" "uuid", "p_name" "text", "p_email" "text", "p_phone" "text", "p_role" "text", "p_notes" "text") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."update_member_quickbooks_permission"("p_organization_id" "uuid", "p_target_user_id" "uuid", "p_can_manage_quickbooks" boolean) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."update_member_quickbooks_permission"("p_organization_id" "uuid", "p_target_user_id" "uuid", "p_can_manage_quickbooks" boolean) TO "service_role";
 GRANT ALL ON FUNCTION "public"."update_member_quickbooks_permission"("p_organization_id" "uuid", "p_target_user_id" "uuid", "p_can_manage_quickbooks" boolean) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."update_member_quickbooks_permission"("p_organization_id" "uuid", "p_target_user_id" "uuid", "p_can_manage_quickbooks" boolean) TO "service_role";
 
 
 
@@ -40822,8 +43069,8 @@ GRANT ALL ON FUNCTION "public"."update_work_order_costs_updated_at"() TO "servic
 
 
 REVOKE ALL ON FUNCTION "public"."update_work_order_note"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid", "p_content" "text", "p_is_private" boolean) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."update_work_order_note"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid", "p_content" "text", "p_is_private" boolean) TO "service_role";
 GRANT ALL ON FUNCTION "public"."update_work_order_note"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid", "p_content" "text", "p_is_private" boolean) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."update_work_order_note"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid", "p_content" "text", "p_is_private" boolean) TO "service_role";
 
 
 
@@ -40833,14 +43080,14 @@ GRANT ALL ON FUNCTION "public"."user_has_access"("user_uuid" "uuid") TO "service
 
 
 REVOKE ALL ON FUNCTION "public"."user_is_org_admin"("org_id" "uuid", "check_user_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."user_is_org_admin"("org_id" "uuid", "check_user_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."user_is_org_admin"("org_id" "uuid", "check_user_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."user_is_org_admin"("org_id" "uuid", "check_user_id" "uuid") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."user_is_org_member"("org_id" "uuid", "check_user_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."user_is_org_member"("org_id" "uuid", "check_user_id" "uuid") TO "service_role";
 GRANT ALL ON FUNCTION "public"."user_is_org_member"("org_id" "uuid", "check_user_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."user_is_org_member"("org_id" "uuid", "check_user_id" "uuid") TO "service_role";
 
 
 
@@ -40902,6 +43149,10 @@ REVOKE ALL ON FUNCTION "repair_desk"."bind_paper_approvals"("org" "uuid", "confi
 
 
 REVOKE ALL ON FUNCTION "repair_desk"."can_read_paper"("s" "repair_desk"."slips", "actor" "uuid", "rights" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "repair_desk"."capture_manual_delivery_source"() FROM PUBLIC;
 
 
 
@@ -40974,6 +43225,11 @@ GRANT ALL ON FUNCTION "repair_desk"."observe_invoice_amounts"("org" "uuid", "job
 
 
 
+REVOKE ALL ON FUNCTION "repair_desk"."office_review_context"("p_org" "uuid", "p_job" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "repair_desk"."office_review_context"("p_org" "uuid", "p_job" "uuid") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "repair_desk"."paper_access"("org" "uuid", "actor" "uuid", "config" "jsonb") FROM PUBLIC;
 
 
@@ -41010,6 +43266,11 @@ REVOKE ALL ON FUNCTION "repair_desk"."paper_visible_settings"("org" "uuid", "act
 
 
 
+REVOKE ALL ON FUNCTION "repair_desk"."payment_follow_up_context"("p_org" "uuid", "p_job" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "repair_desk"."payment_follow_up_context"("p_org" "uuid", "p_job" "uuid") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "repair_desk"."planning_labels"("p_org" "uuid", "p_equipment" "uuid", "p_title" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "repair_desk"."planning_labels"("p_org" "uuid", "p_equipment" "uuid", "p_title" "text") TO "authenticated";
 
@@ -41025,6 +43286,16 @@ REVOKE ALL ON FUNCTION "repair_desk"."record_paper"("s" "repair_desk"."slips", "
 
 REVOKE ALL ON FUNCTION "repair_desk"."record_work_order_milestone"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_milestone" "text", "p_scheduled_for" timestamp with time zone) FROM PUBLIC;
 GRANT ALL ON FUNCTION "repair_desk"."record_work_order_milestone"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_milestone" "text", "p_scheduled_for" timestamp with time zone) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "repair_desk"."record_work_order_office_review"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_review_key" "text", "p_action" "text", "p_note" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "repair_desk"."record_work_order_office_review"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_review_key" "text", "p_action" "text", "p_note" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "repair_desk"."record_work_order_payment_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_payment_key" "text", "p_action" "text", "p_note" "text", "p_next_check_at" timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION "repair_desk"."record_work_order_payment_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_payment_key" "text", "p_action" "text", "p_note" "text", "p_next_check_at" timestamp with time zone) TO "authenticated";
 
 
 
@@ -41071,11 +43342,589 @@ REVOKE ALL ON FUNCTION "repair_desk"."service_text"("input" "text") FROM PUBLIC;
 
 
 
+REVOKE ALL ON FUNCTION "repair_desk"."set_work_order_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_follow_up_key" "text", "p_next_check_at" timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION "repair_desk"."set_work_order_follow_up"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_follow_up_key" "text", "p_next_check_at" timestamp with time zone) TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "repair_desk"."summary"("e" "repair_desk"."estimates") FROM PUBLIC;
 
 
 
 REVOKE ALL ON FUNCTION "repair_desk"."track_core"("ticket" "public"."work_orders", "params" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."accept_invitation_atomic"("p_invitation_token" "uuid", "p_user_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."accept_invitation_atomic"("p_invitation_token" "uuid", "p_user_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."accept_invitation_atomic"("p_invitation_token" "uuid", "p_user_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."adjust_inventory_quantity"("p_item_id" "uuid", "p_delta" integer, "p_reason" "text", "p_work_order_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."adjust_inventory_quantity"("p_item_id" "uuid", "p_delta" integer, "p_reason" "text", "p_work_order_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."adjust_inventory_quantity"("p_item_id" "uuid", "p_delta" integer, "p_reason" "text", "p_work_order_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."adjust_inventory_quantity_once"("p_organization_id" "uuid", "p_request_id" "uuid", "p_item_id" "uuid", "p_delta" integer, "p_reason" "text", "p_work_order_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."adjust_inventory_quantity_once"("p_organization_id" "uuid", "p_request_id" "uuid", "p_item_id" "uuid", "p_delta" integer, "p_reason" "text", "p_work_order_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."adjust_inventory_quantity_once"("p_organization_id" "uuid", "p_request_id" "uuid", "p_item_id" "uuid", "p_delta" integer, "p_reason" "text", "p_work_order_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."apply_pending_admin_grants_for_user"("p_user_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."apply_pending_admin_grants_for_user"("p_user_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."apply_pending_admin_grants_for_user"("p_user_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."can_access_work_order_costs"("p_work_order_id" "uuid", "p_user_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."can_access_work_order_costs"("p_work_order_id" "uuid", "p_user_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."can_access_work_order_costs"("p_work_order_id" "uuid", "p_user_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."can_manage_invitation_atomic"("user_uuid" "uuid", "invitation_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."can_manage_invitation_atomic"("user_uuid" "uuid", "invitation_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."can_manage_invitation_atomic"("user_uuid" "uuid", "invitation_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."can_manage_manual_external_customer_contact"("p_organization_id" "uuid", "p_customer_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."can_manage_manual_external_customer_contact"("p_organization_id" "uuid", "p_customer_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."can_manage_manual_external_customer_contact"("p_organization_id" "uuid", "p_customer_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."can_user_manage_quickbooks"("p_user_id" "uuid", "p_organization_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."can_user_manage_quickbooks"("p_user_id" "uuid", "p_organization_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."can_user_manage_quickbooks"("p_user_id" "uuid", "p_organization_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."cancel_ownership_transfer"("p_transfer_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."cancel_ownership_transfer"("p_transfer_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."cancel_ownership_transfer"("p_transfer_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."check_admin_permission_safe"("user_uuid" "uuid", "org_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."check_admin_permission_safe"("user_uuid" "uuid", "org_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."check_admin_permission_safe"("user_uuid" "uuid", "org_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."check_org_access_secure"("user_uuid" "uuid", "org_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."check_org_access_secure"("user_uuid" "uuid", "org_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."check_org_access_secure"("user_uuid" "uuid", "org_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."check_storage_limit"("org_id" "uuid", "file_size_bytes" bigint, "max_storage_gb" numeric) FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."check_storage_limit"("org_id" "uuid", "file_size_bytes" bigint, "max_storage_gb" numeric) TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."check_storage_limit"("org_id" "uuid", "file_size_bytes" bigint, "max_storage_gb" numeric) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."complete_product_onboarding"("p_organization_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."complete_product_onboarding"("p_organization_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."complete_product_onboarding"("p_organization_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."convert_work_order_to_historical"("p_work_order_id" "uuid", "p_organization_id" "uuid", "p_events" "jsonb", "p_skip_audit" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."convert_work_order_to_historical"("p_work_order_id" "uuid", "p_organization_id" "uuid", "p_events" "jsonb", "p_skip_audit" boolean) TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."convert_work_order_to_historical"("p_work_order_id" "uuid", "p_organization_id" "uuid", "p_events" "jsonb", "p_skip_audit" boolean) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."create_google_workspace_oauth_session"("p_organization_id" "uuid", "p_redirect_url" "text", "p_origin_url" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."create_google_workspace_oauth_session"("p_organization_id" "uuid", "p_redirect_url" "text", "p_origin_url" "text") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."create_google_workspace_oauth_session"("p_organization_id" "uuid", "p_redirect_url" "text", "p_origin_url" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."create_historical_work_order_with_pm"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_title" "text", "p_description" "text", "p_priority" "public"."work_order_priority", "p_status" "public"."work_order_status", "p_historical_start_date" timestamp with time zone, "p_historical_notes" "text", "p_assignee_id" "uuid", "p_due_date" timestamp with time zone, "p_completed_date" timestamp with time zone, "p_has_pm" boolean, "p_pm_status" "text", "p_pm_completion_date" timestamp with time zone, "p_pm_notes" "text", "p_pm_checklist_data" "jsonb", "p_timeline_events" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."create_historical_work_order_with_pm"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_title" "text", "p_description" "text", "p_priority" "public"."work_order_priority", "p_status" "public"."work_order_status", "p_historical_start_date" timestamp with time zone, "p_historical_notes" "text", "p_assignee_id" "uuid", "p_due_date" timestamp with time zone, "p_completed_date" timestamp with time zone, "p_has_pm" boolean, "p_pm_status" "text", "p_pm_completion_date" timestamp with time zone, "p_pm_notes" "text", "p_pm_checklist_data" "jsonb", "p_timeline_events" "jsonb") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."create_historical_work_order_with_pm"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_title" "text", "p_description" "text", "p_priority" "public"."work_order_priority", "p_status" "public"."work_order_status", "p_historical_start_date" timestamp with time zone, "p_historical_notes" "text", "p_assignee_id" "uuid", "p_due_date" timestamp with time zone, "p_completed_date" timestamp with time zone, "p_has_pm" boolean, "p_pm_status" "text", "p_pm_completion_date" timestamp with time zone, "p_pm_notes" "text", "p_pm_checklist_data" "jsonb", "p_timeline_events" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."create_historical_work_order_with_pm_legacy"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_title" "text", "p_description" "text", "p_priority" "public"."work_order_priority", "p_status" "public"."work_order_status", "p_historical_start_date" timestamp with time zone, "p_historical_notes" "text", "p_assignee_id" "uuid", "p_due_date" timestamp with time zone, "p_completed_date" timestamp with time zone, "p_has_pm" boolean, "p_pm_status" "text", "p_pm_completion_date" timestamp with time zone, "p_pm_notes" "text", "p_pm_checklist_data" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."create_historical_work_order_with_pm_legacy"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_title" "text", "p_description" "text", "p_priority" "public"."work_order_priority", "p_status" "public"."work_order_status", "p_historical_start_date" timestamp with time zone, "p_historical_notes" "text", "p_assignee_id" "uuid", "p_due_date" timestamp with time zone, "p_completed_date" timestamp with time zone, "p_has_pm" boolean, "p_pm_status" "text", "p_pm_completion_date" timestamp with time zone, "p_pm_notes" "text", "p_pm_checklist_data" "jsonb") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."create_historical_work_order_with_pm_legacy"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_title" "text", "p_description" "text", "p_priority" "public"."work_order_priority", "p_status" "public"."work_order_status", "p_historical_start_date" timestamp with time zone, "p_historical_notes" "text", "p_assignee_id" "uuid", "p_due_date" timestamp with time zone, "p_completed_date" timestamp with time zone, "p_has_pm" boolean, "p_pm_status" "text", "p_pm_completion_date" timestamp with time zone, "p_pm_notes" "text", "p_pm_checklist_data" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."create_inventory_item_once"("p_organization_id" "uuid", "p_item_id" "uuid", "p_item" "jsonb", "p_equipment_ids" "uuid"[], "p_rules" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."create_inventory_item_once"("p_organization_id" "uuid", "p_item_id" "uuid", "p_item" "jsonb", "p_equipment_ids" "uuid"[], "p_rules" "jsonb") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."create_inventory_item_once"("p_organization_id" "uuid", "p_item_id" "uuid", "p_item" "jsonb", "p_equipment_ids" "uuid"[], "p_rules" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."create_invitation_atomic"("p_organization_id" "uuid", "p_email" "text", "p_role" "text", "p_message" "text", "p_invited_by" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."create_invitation_atomic"("p_organization_id" "uuid", "p_email" "text", "p_role" "text", "p_message" "text", "p_invited_by" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."create_invitation_atomic"("p_organization_id" "uuid", "p_email" "text", "p_role" "text", "p_message" "text", "p_invited_by" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."create_manual_external_customer_contact"("p_organization_id" "uuid", "p_customer_id" "uuid", "p_name" "text", "p_email" "text", "p_phone" "text", "p_role" "text", "p_notes" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."create_manual_external_customer_contact"("p_organization_id" "uuid", "p_customer_id" "uuid", "p_name" "text", "p_email" "text", "p_phone" "text", "p_role" "text", "p_notes" "text") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."create_manual_external_customer_contact"("p_organization_id" "uuid", "p_customer_id" "uuid", "p_name" "text", "p_email" "text", "p_phone" "text", "p_role" "text", "p_notes" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."create_operator_checkin_assignment"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_template_id" "uuid", "p_enabled" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."create_operator_checkin_assignment"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_template_id" "uuid", "p_enabled" boolean) TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."create_operator_checkin_assignment"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_template_id" "uuid", "p_enabled" boolean) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."create_quick_form"("p_organization_id" "uuid", "p_name" "text", "p_description" "text", "p_form_data" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."create_quick_form"("p_organization_id" "uuid", "p_name" "text", "p_description" "text", "p_form_data" "jsonb") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."create_quick_form"("p_organization_id" "uuid", "p_name" "text", "p_description" "text", "p_form_data" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."create_quickbooks_oauth_session"("p_organization_id" "uuid", "p_redirect_url" "text", "p_origin_url" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."create_quickbooks_oauth_session"("p_organization_id" "uuid", "p_redirect_url" "text", "p_origin_url" "text") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."create_quickbooks_oauth_session"("p_organization_id" "uuid", "p_redirect_url" "text", "p_origin_url" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."create_workspace_organization_for_domain"("p_domain" "text", "p_organization_name" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."create_workspace_organization_for_domain"("p_domain" "text", "p_organization_name" "text") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."create_workspace_organization_for_domain"("p_domain" "text", "p_organization_name" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."delete_equipment_atomic"("p_org" "uuid", "p_equipment" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."delete_equipment_atomic"("p_org" "uuid", "p_equipment" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."delete_equipment_atomic"("p_org" "uuid", "p_equipment" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."delete_equipment_note"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_note_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."delete_equipment_note"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_note_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."delete_equipment_note"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_note_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."delete_equipment_note_image_audited"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_image_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."delete_equipment_note_image_audited"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_image_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."delete_equipment_note_image_audited"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_image_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."delete_manual_external_customer_contact"("p_organization_id" "uuid", "p_contact_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."delete_manual_external_customer_contact"("p_organization_id" "uuid", "p_contact_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."delete_manual_external_customer_contact"("p_organization_id" "uuid", "p_contact_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."delete_operator_checklist_template"("p_template_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."delete_operator_checklist_template"("p_template_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."delete_operator_checklist_template"("p_template_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."delete_organization"("p_organization_id" "uuid", "p_confirmation_name" "text", "p_force" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."delete_organization"("p_organization_id" "uuid", "p_confirmation_name" "text", "p_force" boolean) TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."delete_organization"("p_organization_id" "uuid", "p_confirmation_name" "text", "p_force" boolean) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."delete_work_order_cascade"("p_work_order_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."delete_work_order_cascade"("p_work_order_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."delete_work_order_cascade"("p_work_order_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."delete_work_order_note"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."delete_work_order_note"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."delete_work_order_note"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."delete_work_order_note_image_audited"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_image_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."delete_work_order_note_image_audited"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_image_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."delete_work_order_note_image_audited"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_image_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."disconnect_google_workspace"("p_organization_id" "uuid", "p_also_unclaim_domain" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."disconnect_google_workspace"("p_organization_id" "uuid", "p_also_unclaim_domain" boolean) TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."disconnect_google_workspace"("p_organization_id" "uuid", "p_also_unclaim_domain" boolean) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."disconnect_quickbooks"("p_organization_id" "uuid", "p_realm_id" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."disconnect_quickbooks"("p_organization_id" "uuid", "p_realm_id" "text") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."disconnect_quickbooks"("p_organization_id" "uuid", "p_realm_id" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."enqueue_export_job"("p_organization_id" "uuid", "p_report_type" "text", "p_payload" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."enqueue_export_job"("p_organization_id" "uuid", "p_report_type" "text", "p_payload" "jsonb") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."enqueue_export_job"("p_organization_id" "uuid", "p_report_type" "text", "p_payload" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."export_equipment_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_location" "text", "p_limit" integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."export_equipment_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_location" "text", "p_limit" integer) TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."export_equipment_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_location" "text", "p_limit" integer) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer, "p_export_job_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer, "p_export_job_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."export_work_orders_csv_rows"("p_organization_id" "uuid", "p_columns" "text"[], "p_status" "text", "p_team_id" "uuid", "p_priority" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_accessible_team_ids" "uuid"[], "p_limit" integer, "p_export_job_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."get_audit_log_timeline"("p_organization_id" "uuid", "p_bucket" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_entity_type" "text", "p_action" "text", "p_actor_id" "uuid", "p_search" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."get_audit_log_timeline"("p_organization_id" "uuid", "p_bucket" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_entity_type" "text", "p_action" "text", "p_actor_id" "uuid", "p_search" "text") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."get_audit_log_timeline"("p_organization_id" "uuid", "p_bucket" "text", "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_entity_type" "text", "p_action" "text", "p_actor_id" "uuid", "p_search" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."get_dashboard_trends"("p_org_id" "uuid", "p_days" integer, "p_team_id" "uuid", "p_unassigned" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."get_dashboard_trends"("p_org_id" "uuid", "p_days" integer, "p_team_id" "uuid", "p_unassigned" boolean) TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."get_dashboard_trends"("p_org_id" "uuid", "p_days" integer, "p_team_id" "uuid", "p_unassigned" boolean) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."get_equipment_pm_status"("p_equipment_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."get_equipment_pm_status"("p_equipment_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."get_equipment_pm_status"("p_equipment_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."get_export_job_status"("p_job_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."get_export_job_status"("p_job_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."get_export_job_status"("p_job_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."get_google_workspace_connection_status"("p_organization_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."get_google_workspace_connection_status"("p_organization_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."get_google_workspace_connection_status"("p_organization_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."get_invitation_by_token_secure"("p_token" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."get_invitation_by_token_secure"("p_token" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."get_invitation_by_token_secure"("p_token" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "rpc_private"."get_invitation_by_token_secure"("p_token" "uuid") TO "anon";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."get_invitations_atomic"("user_uuid" "uuid", "org_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."get_invitations_atomic"("user_uuid" "uuid", "org_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."get_invitations_atomic"("user_uuid" "uuid", "org_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."get_org_equipment_pm_statuses"("p_organization_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."get_org_equipment_pm_statuses"("p_organization_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."get_org_equipment_pm_statuses"("p_organization_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."get_organization_deletion_stats"("p_organization_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."get_organization_deletion_stats"("p_organization_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."get_organization_deletion_stats"("p_organization_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."get_organization_storage_mb"("org_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."get_organization_storage_mb"("org_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."get_organization_storage_mb"("org_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."get_pending_transfer_requests"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."get_pending_transfer_requests"() TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."get_pending_transfer_requests"() TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."get_pending_workspace_personal_org_merge_requests"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."get_pending_workspace_personal_org_merge_requests"() TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."get_pending_workspace_personal_org_merge_requests"() TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."get_personal_org_merge_preview"("p_workspace_org_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."get_personal_org_merge_preview"("p_workspace_org_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."get_personal_org_merge_preview"("p_workspace_org_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."get_product_onboarding_status"("p_organization_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."get_product_onboarding_status"("p_organization_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."get_product_onboarding_status"("p_organization_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."get_quickbooks_connection_status"("p_organization_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."get_quickbooks_connection_status"("p_organization_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."get_quickbooks_connection_status"("p_organization_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."get_support_access_status"("p_organization_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."get_support_access_status"("p_organization_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."get_support_access_status"("p_organization_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."get_user_invitations_safe"("user_uuid" "uuid", "org_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."get_user_invitations_safe"("user_uuid" "uuid", "org_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."get_user_invitations_safe"("user_uuid" "uuid", "org_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."get_user_org_role_direct"("user_uuid" "uuid", "org_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."get_user_org_role_direct"("user_uuid" "uuid", "org_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."get_user_org_role_direct"("user_uuid" "uuid", "org_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."get_user_quickbooks_permission"("p_organization_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."get_user_quickbooks_permission"("p_organization_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."get_user_quickbooks_permission"("p_organization_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."get_user_team_memberships"("user_uuid" "uuid", "org_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."get_user_team_memberships"("user_uuid" "uuid", "org_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."get_user_team_memberships"("user_uuid" "uuid", "org_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."get_user_teams_for_notifications"("user_uuid" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."get_user_teams_for_notifications"("user_uuid" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."get_user_teams_for_notifications"("user_uuid" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."get_workspace_onboarding_state"("p_user_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."get_workspace_onboarding_state"("p_user_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."get_workspace_onboarding_state"("p_user_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."initiate_ownership_transfer"("p_organization_id" "uuid", "p_to_user_id" "uuid", "p_transfer_reason" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."initiate_ownership_transfer"("p_organization_id" "uuid", "p_to_user_id" "uuid", "p_transfer_reason" "text") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."initiate_ownership_transfer"("p_organization_id" "uuid", "p_to_user_id" "uuid", "p_transfer_reason" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."is_org_admin"("user_uuid" "uuid", "org_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."is_org_admin"("user_uuid" "uuid", "org_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."is_org_admin"("user_uuid" "uuid", "org_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."is_org_member"("user_uuid" "uuid", "org_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."is_org_member"("user_uuid" "uuid", "org_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."is_org_member"("user_uuid" "uuid", "org_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."is_org_operational_admin"("user_uuid" "uuid", "org_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."is_org_operational_admin"("user_uuid" "uuid", "org_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."is_org_operational_admin"("user_uuid" "uuid", "org_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."leave_organization"("p_organization_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."leave_organization"("p_organization_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."leave_organization"("p_organization_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."list_operator_checkin_restorable_template_ids"("p_organization_id" "uuid", "p_template_ids" "uuid"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."list_operator_checkin_restorable_template_ids"("p_organization_id" "uuid", "p_template_ids" "uuid"[]) TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."list_operator_checkin_restorable_template_ids"("p_organization_id" "uuid", "p_template_ids" "uuid"[]) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."log_audit_export_notification"("p_organization_id" "uuid", "p_exported_count" integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."log_audit_export_notification"("p_organization_id" "uuid", "p_exported_count" integer) TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."log_audit_export_notification"("p_organization_id" "uuid", "p_exported_count" integer) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."log_equipment_location_change"("p_equipment_id" "uuid", "p_source" "text", "p_latitude" double precision, "p_longitude" double precision, "p_address_street" "text", "p_address_city" "text", "p_address_state" "text", "p_address_country" "text", "p_formatted_address" "text", "p_metadata" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."log_equipment_location_change"("p_equipment_id" "uuid", "p_source" "text", "p_latitude" double precision, "p_longitude" double precision, "p_address_street" "text", "p_address_city" "text", "p_address_state" "text", "p_address_country" "text", "p_formatted_address" "text", "p_metadata" "jsonb") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."log_equipment_location_change"("p_equipment_id" "uuid", "p_source" "text", "p_latitude" double precision, "p_longitude" double precision, "p_address_street" "text", "p_address_city" "text", "p_address_state" "text", "p_address_country" "text", "p_formatted_address" "text", "p_metadata" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."log_invitation_performance"("function_name" "text", "execution_time_ms" numeric, "success" boolean, "error_message" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."log_invitation_performance"("function_name" "text", "execution_time_ms" numeric, "success" boolean, "error_message" "text") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."log_invitation_performance"("function_name" "text", "execution_time_ms" numeric, "success" boolean, "error_message" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."log_work_order_service_hours"("p_work_order_id" "uuid", "p_hours" numeric, "p_notes" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."log_work_order_service_hours"("p_work_order_id" "uuid", "p_hours" numeric, "p_notes" "text") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."log_work_order_service_hours"("p_work_order_id" "uuid", "p_hours" numeric, "p_notes" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."refresh_quickbooks_tokens_manual"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."refresh_quickbooks_tokens_manual"() TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."refresh_quickbooks_tokens_manual"() TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."replace_historical_work_order_timeline"("p_work_order_id" "uuid", "p_organization_id" "uuid", "p_events" "jsonb", "p_skip_audit" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."replace_historical_work_order_timeline"("p_work_order_id" "uuid", "p_organization_id" "uuid", "p_events" "jsonb", "p_skip_audit" boolean) TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."replace_historical_work_order_timeline"("p_work_order_id" "uuid", "p_organization_id" "uuid", "p_events" "jsonb", "p_skip_audit" boolean) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."request_workspace_personal_org_merge"("p_workspace_org_id" "uuid", "p_target_user_id" "uuid", "p_reason" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."request_workspace_personal_org_merge"("p_workspace_org_id" "uuid", "p_target_user_id" "uuid", "p_reason" "text") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."request_workspace_personal_org_merge"("p_workspace_org_id" "uuid", "p_target_user_id" "uuid", "p_reason" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."reserve_slot_for_invitation"("org_id" "uuid", "invitation_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."reserve_slot_for_invitation"("org_id" "uuid", "invitation_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."reserve_slot_for_invitation"("org_id" "uuid", "invitation_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."resolve_operator_checkin_by_token"("p_token_hash" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."resolve_operator_checkin_by_token"("p_token_hash" "text") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."resolve_operator_checkin_by_token"("p_token_hash" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "rpc_private"."resolve_operator_checkin_by_token"("p_token_hash" "text") TO "anon";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."resolve_quick_form_by_token"("p_token_hash" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."resolve_quick_form_by_token"("p_token_hash" "text") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."resolve_quick_form_by_token"("p_token_hash" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "rpc_private"."resolve_quick_form_by_token"("p_token_hash" "text") TO "anon";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."respond_to_ownership_transfer"("p_transfer_id" "uuid", "p_accept" boolean, "p_departing_owner_role" "text", "p_response_reason" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."respond_to_ownership_transfer"("p_transfer_id" "uuid", "p_accept" boolean, "p_departing_owner_role" "text", "p_response_reason" "text") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."respond_to_ownership_transfer"("p_transfer_id" "uuid", "p_accept" boolean, "p_departing_owner_role" "text", "p_response_reason" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."respond_to_workspace_personal_org_merge"("p_request_id" "uuid", "p_accept" boolean, "p_response_reason" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."respond_to_workspace_personal_org_merge"("p_request_id" "uuid", "p_accept" boolean, "p_response_reason" "text") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."respond_to_workspace_personal_org_merge"("p_request_id" "uuid", "p_accept" boolean, "p_response_reason" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."restore_operator_checklist_template"("p_template_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."restore_operator_checklist_template"("p_template_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."restore_operator_checklist_template"("p_template_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."revert_pm_completion"("p_pm_id" "uuid", "p_reason" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."revert_pm_completion"("p_pm_id" "uuid", "p_reason" "text") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."revert_pm_completion"("p_pm_id" "uuid", "p_reason" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."revert_work_order_status"("p_work_order_id" "uuid", "p_reason" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."revert_work_order_status"("p_work_order_id" "uuid", "p_reason" "text") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."revert_work_order_status"("p_work_order_id" "uuid", "p_reason" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."revoke_provisioned_member"("p_staged_member_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."revoke_provisioned_member"("p_staged_member_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."revoke_provisioned_member"("p_staged_member_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."revoke_support_access"("p_organization_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."revoke_support_access"("p_organization_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."revoke_support_access"("p_organization_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."rotate_operator_checkin_token"("p_settings_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."rotate_operator_checkin_token"("p_settings_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."rotate_operator_checkin_token"("p_settings_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."rotate_quick_form_token"("p_quick_form_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."rotate_quick_form_token"("p_quick_form_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."rotate_quick_form_token"("p_quick_form_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."select_google_workspace_members"("p_organization_id" "uuid", "p_emails" "text"[], "p_admin_emails" "text"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."select_google_workspace_members"("p_organization_id" "uuid", "p_emails" "text"[], "p_admin_emails" "text"[]) TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."select_google_workspace_members"("p_organization_id" "uuid", "p_emails" "text"[], "p_admin_emails" "text"[]) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."support_grant_is_live"("p_grant_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."support_grant_is_live"("p_grant_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."support_grant_is_live"("p_grant_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."update_equipment_note"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_note_id" "uuid", "p_content" "text", "p_is_private" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."update_equipment_note"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_note_id" "uuid", "p_content" "text", "p_is_private" boolean) TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."update_equipment_note"("p_organization_id" "uuid", "p_equipment_id" "uuid", "p_note_id" "uuid", "p_content" "text", "p_is_private" boolean) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."update_equipment_working_hours"("p_equipment_id" "uuid", "p_new_hours" numeric, "p_update_source" "text", "p_work_order_id" "uuid", "p_notes" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."update_equipment_working_hours"("p_equipment_id" "uuid", "p_new_hours" numeric, "p_update_source" "text", "p_work_order_id" "uuid", "p_notes" "text") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."update_equipment_working_hours"("p_equipment_id" "uuid", "p_new_hours" numeric, "p_update_source" "text", "p_work_order_id" "uuid", "p_notes" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."update_historical_work_order_note_timestamp"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid", "p_created_at" timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."update_historical_work_order_note_timestamp"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid", "p_created_at" timestamp with time zone) TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."update_historical_work_order_note_timestamp"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid", "p_created_at" timestamp with time zone) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."update_manual_external_customer_contact"("p_organization_id" "uuid", "p_contact_id" "uuid", "p_name" "text", "p_email" "text", "p_phone" "text", "p_role" "text", "p_notes" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."update_manual_external_customer_contact"("p_organization_id" "uuid", "p_contact_id" "uuid", "p_name" "text", "p_email" "text", "p_phone" "text", "p_role" "text", "p_notes" "text") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."update_manual_external_customer_contact"("p_organization_id" "uuid", "p_contact_id" "uuid", "p_name" "text", "p_email" "text", "p_phone" "text", "p_role" "text", "p_notes" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."update_member_quickbooks_permission"("p_organization_id" "uuid", "p_target_user_id" "uuid", "p_can_manage_quickbooks" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."update_member_quickbooks_permission"("p_organization_id" "uuid", "p_target_user_id" "uuid", "p_can_manage_quickbooks" boolean) TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."update_member_quickbooks_permission"("p_organization_id" "uuid", "p_target_user_id" "uuid", "p_can_manage_quickbooks" boolean) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."update_work_order_note"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid", "p_content" "text", "p_is_private" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."update_work_order_note"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid", "p_content" "text", "p_is_private" boolean) TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."update_work_order_note"("p_organization_id" "uuid", "p_work_order_id" "uuid", "p_note_id" "uuid", "p_content" "text", "p_is_private" boolean) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."user_is_org_admin"("org_id" "uuid", "check_user_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."user_is_org_admin"("org_id" "uuid", "check_user_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."user_is_org_admin"("org_id" "uuid", "check_user_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "rpc_private"."user_is_org_member"("org_id" "uuid", "check_user_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "rpc_private"."user_is_org_member"("org_id" "uuid", "check_user_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "rpc_private"."user_is_org_member"("org_id" "uuid", "check_user_id" "uuid") TO "authenticated";
 
 
 
@@ -41912,9 +44761,25 @@ GRANT ALL ON TABLE "public"."work_order_notes" TO "service_role";
 
 
 
+GRANT SELECT ON TABLE "public"."work_order_office_reviews" TO "authenticated";
+
+
+
+GRANT SELECT ON TABLE "public"."work_order_payment_follow_ups" TO "authenticated";
+
+
+
 GRANT ALL ON TABLE "public"."work_order_status_history" TO "anon";
 GRANT ALL ON TABLE "public"."work_order_status_history" TO "authenticated";
 GRANT ALL ON TABLE "public"."work_order_status_history" TO "service_role";
+
+
+
+GRANT SELECT ON TABLE "repair_desk"."work_order_follow_up_checks" TO "authenticated";
+
+
+
+GRANT SELECT ON TABLE "public"."work_orders_needing_follow_up" TO "authenticated";
 
 
 

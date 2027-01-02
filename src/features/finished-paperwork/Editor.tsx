@@ -495,7 +495,7 @@ export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props
         <div className="space-y-2 rounded-lg border border-warning bg-warning/10 p-3 text-sm">
           <p>
             Check the current billing customer in step 2, then select Reconfirm payer. If no linked payer is
-            available, ask the shop owner to verify the customer.
+            available, {desk.admin ? 'verify the customer in Shop setup.' : 'ask the shop owner to verify the customer.'}
           </p>
           <Button
             size="sm"
@@ -596,7 +596,7 @@ export function Editor({ org, initial, desk, onSaved, navigate, refresh }: Props
                   {payerConfirmed && <p role="status">Payer saved. Review the invoice to check the company and total.</p>}
                   <Button variant="outline" onClick={reconfirm} disabled={payerConfirmed}>Reconfirm payer</Button>
                 </div>
-              ) : <p>Ask the shop owner to verify the customer match and QuickBooks link in Shop setup.</p>)}
+              ) : <p>{desk.admin ? 'Verify' : 'Ask the shop owner to verify'} the customer match and QuickBooks link in Shop setup.</p>)}
             </div>}
             <fieldset disabled={recorded} className="min-w-0 space-y-4">
             <ShopEvidence desk={desk} paper={paper} />

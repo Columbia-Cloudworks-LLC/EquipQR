@@ -642,19 +642,23 @@ export const performHealthCheck = async () => {
 };
 ```
 
-## Supabase Auth connection allocation
+## Verify Supabase Auth and advisor results
 
-The Auth server's DB connection strategy should use **percentage-based allocation**
-rather than an absolute connection count. This setting allows the connection pool to scale
-automatically when the Supabase instance is resized:
+In the selected Supabase project, set the email verification code length to
+eight digits or more. Authenticator app codes have a separate setting.
+Select percentage allocation for the Auth database connection pool. Choose
+the percentage from the project's connection budget and peak Auth demand.
 
-| Setting | Value | Where |
-|---|---|---|
-| Auth DB Connection Strategy | Percentage-based | Supabase Dashboard > Project Settings > Auth |
+For preview, run **Sync deployment configuration** with **preview** and **check**.
+For production, run **Production Release Readiness** in **dry-run** mode.
+These checks report the current state of each environment. Require zero
+security and performance findings, including informational items.
+Check the reports again after the migrations run. A missing report leaves
+the result unverified.
 
-**Changed April 2026**: switched from absolute `10` connections to percentage-based.
-The Supabase performance advisor flags absolute allocation because resizing the
-instance without updating the number manually leaves Auth underprovisioned. With
-percentage-based allocation the pool scales proportionally.
+Review unused indexes against representative traffic and foreign key
+coverage before removing them. A new index can appear unused until a
+matching query runs.
 
-This deployment guide provides comprehensive instructions for deploying EquipQR to various platforms while maintaining optimal performance, security, and reliability.
+The settings in `supabase/config.toml` configure local development.
+Verify hosted settings separately for each environment.

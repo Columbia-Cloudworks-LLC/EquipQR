@@ -272,7 +272,7 @@ function createUnifiedPermissions(equipmentPermissions: EntityPermissions): Unif
     isTeamMember: isMember,
     isTeamManager: isMember,
     hasPermission,
-    getEquipmentNotesPermissions: buildEquipmentNotesPermissions(null, null, hasRole, isMember, isMember),
+    getEquipmentNotesPermissions: buildEquipmentNotesPermissions(null, hasRole, isMember, isMember),
     clearPermissionCache: vi.fn(),
   };
 }

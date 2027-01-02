@@ -14,15 +14,15 @@ SELECT has_function(
   'public.get_dashboard_trends(uuid, integer, uuid, boolean) exists'
 );
 
--- 2. Function is SECURITY DEFINER (matches advisor-compliant pattern).
+-- 2. The implementation runs under its owner behind the invoker RPC.
 SELECT is(
   (SELECT prosecdef
      FROM pg_proc
      WHERE proname = 'get_dashboard_trends'
-       AND pronamespace = 'public'::regnamespace
+       AND pronamespace = 'rpc_private'::regnamespace
      LIMIT 1),
   true,
-  'get_dashboard_trends is SECURITY DEFINER'
+  'get_dashboard_trends implementation is SECURITY DEFINER'
 );
 
 -- 3. search_path is pinned (advisor requires explicit search_path on SECURITY DEFINER).
@@ -30,7 +30,7 @@ SELECT ok(
   (SELECT proconfig IS NOT NULL AND array_to_string(proconfig, ',') LIKE '%search_path=%'
      FROM pg_proc
      WHERE proname = 'get_dashboard_trends'
-       AND pronamespace = 'public'::regnamespace
+       AND pronamespace = 'rpc_private'::regnamespace
      LIMIT 1),
   'get_dashboard_trends has pinned search_path'
 );
@@ -74,7 +74,7 @@ SELECT matches(
   (SELECT pg_get_functiondef(oid)::text
      FROM pg_proc
      WHERE proname = 'get_dashboard_trends'
-       AND pronamespace = 'public'::regnamespace),
+       AND pronamespace = 'rpc_private'::regnamespace),
   'GREATEST\(LEAST\(COALESCE\(p_days, 7\), 90\), 2\)',
   'p_days is clamped between 2 and 90'
 );
@@ -84,7 +84,7 @@ SELECT matches(
   (SELECT pg_get_functiondef(oid)::text
      FROM pg_proc
      WHERE proname = 'get_dashboard_trends'
-       AND pronamespace = 'public'::regnamespace),
+       AND pronamespace = 'rpc_private'::regnamespace),
   'is_org_(operational_)?admin\(auth\.uid\(\), p_org_id\)',
   'get_dashboard_trends checks org admin scope server-side'
 );
@@ -94,7 +94,7 @@ SELECT matches(
   (SELECT pg_get_functiondef(oid)::text
      FROM pg_proc
      WHERE proname = 'get_dashboard_trends'
-       AND pronamespace = 'public'::regnamespace),
+       AND pronamespace = 'rpc_private'::regnamespace),
   'FROM public\.team_members tm',
   'get_dashboard_trends derives team access from team_members'
 );

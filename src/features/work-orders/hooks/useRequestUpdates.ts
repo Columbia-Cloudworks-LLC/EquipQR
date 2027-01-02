@@ -4,7 +4,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { workOrders } from '@/lib/queryKeys';
 import { useBrowserOnline } from '@/hooks/useBrowserOnline';
 
-export type ShopUpdate = 'scheduled' | 'part_ordered' | 'waiting_for_part';
+export type ShopUpdate = 'scheduled' | 'in_shop' | 'part_ordered' | 'waiting_for_part' | 'parts_received';
 type Update = { milestone: ShopUpdate | 'viewed'; scheduledFor?: string };
 
 export function useRequestUpdates(org: string, order: string, userId: string, recordView: boolean) {
@@ -15,13 +15,23 @@ export function useRequestUpdates(org: string, order: string, userId: string, re
     queryKey: key,
     enabled: online,
     queryFn: async () => {
-      const { data, error } = await supabase.from('work_order_milestones')
-        .select('id, milestone, scheduled_for, created_at')
+      const query = supabase.from('work_order_milestones')
+        .select('id, milestone, scheduled_for, created_at', { count: 'exact' })
         .eq('organization_id', org)
         .eq('work_order_id', order)
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false });
+      const { data, count, error } = await query;
       if (error) throw error;
-      return data;
+      // A busy parts history can push the current appointment past the API cap.
+      const rows = [...data];
+      while (count != null && rows.length < count) {
+        const next = await query.range(rows.length, Math.min(count, rows.length + 500) - 1);
+        if (next.error) throw next.error;
+        if (!next.data.length) throw new Error('The update history changed. Refresh the work order.');
+        rows.push(...next.data);
+      }
+      return rows;
     },
     refetchInterval: online ? 60_000 : false,
     refetchOnWindowFocus: true,
@@ -43,8 +53,11 @@ export function useRequestUpdates(org: string, order: string, userId: string, re
   const share = useMutation({
     mutationFn: write,
     onSuccess: (_, update) => {
-      if (update.milestone === 'scheduled') {
+      if (update.milestone === 'scheduled' || update.milestone === 'in_shop') {
         void client.invalidateQueries({ queryKey: workOrders.planning(org) });
+        void client.invalidateQueries({ queryKey: workOrders.teamBasedList(org) });
+      } else if (update.milestone !== 'viewed') {
+        void client.invalidateQueries({ queryKey: workOrders.followUp(org) });
       }
       return refresh();
     },

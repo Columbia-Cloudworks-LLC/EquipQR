@@ -12,7 +12,7 @@ export function WorkOrderCalendar({
 }: WorkOrderCalendarProps) {
   return (
     <div className="space-y-2" data-testid="work-order-calendar">
-      <p className="text-xs text-muted-foreground">Local dates and times. Unscheduled work appears on its creation date.</p>
+      <p className="text-xs text-muted-foreground">Local times. Visits and deadlines appear separately. Dragging changes only a deadline. Jobs without a visible plan or deadline appear on the date created.</p>
       <FullCalendarGrid
         canCreate={canCreate}
         items={items}

@@ -20,7 +20,7 @@ Use one receipt for a shipment and a separate lot for each container, condition,
 
 **3.** Under **Setup**, register each staging and storage bin. Use a code such as `WH1-A02-R3-S1`.
 
-**4.** Assign counters and share the crew link with those members. A counting assignment applies to this receipt alone.
+**4.** Count the shipment yourself or assign counters and share the crew link with those members. A counting assignment applies to this receipt alone.
 
 **5.** For a packing list, open **Manifest**. Paste rows with column headings or open a CSV file. Map the container to **source** and supply a unique **tag** and registered **bin** for each row.
 

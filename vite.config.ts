@@ -29,6 +29,17 @@ function httpLogger(): PluginOption {
   };
 }
 
+// Mirror the hosted aliases in the local dev and preview servers.
+function brandLogoAliases() {
+  const { rewrites } = JSON.parse(fs.readFileSync(new URL('./vercel.json', import.meta.url), 'utf8')) as {
+    rewrites: Array<{ source: string; destination: string }>;
+  };
+  return rewrites
+    .filter(({ source }) => source.startsWith('/images/brand/eqr-logo/'))
+    .map(({ source, destination }) => localAssetRoute(source, async () =>
+      new Response(null, { status: 301, headers: { Location: destination } })));
+}
+
 function marketingPrerenderPlugin(): PluginOption {
   return {
     name: 'equipqr-marketing-prerender',
@@ -126,6 +137,7 @@ export default defineConfig(({ mode, command }) => ({
         return css.replace(/(format\('woff2'\)),\s*url\([^)]+\.woff\) format\('woff'\)/g, '$1');
       },
     },
+    ...brandLogoAliases(),
     documentOcrAssets(),
     localAssetRoute('/tutorial-media', tutorialMedia),
     mode === 'development' && httpLogger(),

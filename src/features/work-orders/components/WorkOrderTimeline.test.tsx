@@ -132,6 +132,8 @@ describe('WorkOrderTimeline', () => {
     mockUseWorkOrderTimeline.mockReturnValue({
       data: [{
         id: 'paperwork',
+        metadata: { reported_performer: 'Lee' },
+        profiles: { name: 'Alex' },
         old_status: null,
         new_status: 'completed',
         is_historical_creation: true,
@@ -148,6 +150,8 @@ describe('WorkOrderTimeline', () => {
 
     expect(screen.getByText('Service date')).toBeInTheDocument();
     expect(screen.getByText('Recorded by')).toBeInTheDocument();
+    expect(screen.getByText(/Reported performer · Lee/)).toBeVisible();
+    expect(screen.getByText('Alex')).toBeVisible();
     expect(screen.getByText('2026-11-25T12:00:00Z')).toBeInTheDocument();
     expect(screen.queryByText(/created|was submitted/i)).not.toBeInTheDocument();
   });
