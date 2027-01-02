@@ -70,13 +70,15 @@ Inspect `select * from public.monitoring_queue_health()` in the SQL editor with 
 
 The two private email checks in [#1871](https://github.com/Columbia-Cloudworks-LLC/EquipQR/issues/1871) stay pending until their first successful ping. The code skips a missing URL.
 
-At the approved production release, save the private URLs as GitHub **production** environment secrets. Keep them out of preview, browser variables, logs and tickets. Let the production readiness workflow sync the secrets and deploy the functions.
+Before promotion, save the two distinct private URLs as GitHub **production** environment secrets. Keep them out of preview, browser variables, logs and tickets. Let the production readiness workflow sync the secrets and deploy the functions.
 
 **Notifications and exports** use `BETTER_STACK_QUEUE_HEARTBEAT_URL`. The worker must read both queues and process messages without failures. Expect one ping per minute with three minutes of grace.
 
 **QuickBooks token refresh** uses `BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL`. The scan and every due refresh must succeed. Expect one ping every 15 minutes with five minutes of grace.
 
 Check that the first scheduled runs leave Pending. A manual ping can hide a missed run. Match each success against the job logs. Rehearse a missed run and recovery using a separate test monitor.
+
+The environment name check flags missing secrets. A production configuration dry run also rejects missing, malformed or duplicate destinations without contacting Better Stack. An active rollout warns about these problems so a missing heartbeat cannot interrupt a deployment after migrations. Check the names and cadence before promotion and verify two scheduled successes for each job after release.
 
 An idle scan can succeed. A partial job can return HTTP 200 without sending a heartbeat. A failed ping never retries the business operation. To roll back, pause the affected heartbeat before reverting its sender. Remove retired secrets from both GitHub and Supabase.
 
@@ -109,7 +111,7 @@ The public status page uses the following settings:
 To set up the custom domain, complete the following steps:
 
 1. In the Better Stack status page settings, enable the custom domain and note the **CNAME target** provided.
-2. In the **Vercel dashboard** (where `equipqr.app` DNS is managed):
+2. In the **Vercel dashboard** for `equipqr.app` DNS:
    - Navigate to the domain `equipqr.app` > DNS Records.
    - Add a CNAME record:
      - **Name:** `status`
@@ -148,18 +150,18 @@ The healthcheck Edge Function has the following properties:
 Apply the following maintenance rules:
 
 - If the healthcheck endpoint changes its response contract, update the Better Stack keyword monitor to match.
-- If the Supabase project is migrated to a new ref, update the deep health monitor URL.
+- If you move the Supabase project to a new ref, update the deep health monitor URL.
 - If `equipqr.app` DNS moves away from Vercel, recreate the `status` CNAME at the new provider.
 
 ## Better Stack MCP smoke check
 
-Use this after installing or re-authenticating the Better Stack Cursor plugin to confirm MCP connectivity and read access in under five minutes. **Read-only** (no monitor, dashboard, or incident mutations).
+After you install or reconnect the Better Stack Cursor plugin, check MCP connectivity and read access. This check takes under five minutes. Leave monitors, dashboards and incidents unchanged.
 
 ### Preconditions
 
 The smoke check has the following preconditions:
 
-- Better Stack MCP server is configured and authenticated.
+- Configure the Better Stack MCP server and sign in.
 - MCP server id: `plugin-better-stack-betterstack`.
 
 ### Standard 4-step validation
@@ -168,7 +170,7 @@ To validate the integration, complete the following steps:
 
 1. **Uptime monitors** — call `uptime_list_monitors_tool`. Pass: no auth/tool errors; expected monitors include **EquipQR Web** and **EquipQR API Health** (see tables above).
 2. **Uptime incidents** — call `uptime_list_incidents_tool`. Pass: success; history or empty set with valid status fields.
-3. **Telemetry inventory** — call `telemetry_list_sources_tool` or `telemetry_list_applications_tool`. Pass: success; at least one source/application when telemetry is configured.
+3. **Telemetry inventory** — call `telemetry_list_sources_tool` or `telemetry_list_applications_tool`. If you use telemetry, expect at least one source or application.
 4. **Error tracking visibility** — call `telemetry_list_error_states_tool`, or fall back to `telemetry_list_applications_tool` if error states are not enabled. Pass: success; structured rows or empty-but-valid result.
 
 ### Evidence capture template
@@ -197,9 +199,9 @@ Next Action: <none | re-auth | verify team scope | investigate API permissions>
 
 ### Failure triage
 
-Use the following guidance to triage a failure:
+For each error, check the following items:
 
 - **Auth errors:** re-run `mcp_auth` for server `plugin-better-stack-betterstack`.
 - **Empty results with expected data:** check Better Stack team/workspace scope and filters.
-- **Tool not found:** confirm plugin version and that server tool descriptors are loaded.
+- **Tool not found:** confirm the plugin version and check that the server loaded the tool descriptors.
 - **Intermittent failures:** retry once, log the exact error, then stop (avoid blind retry loops).
