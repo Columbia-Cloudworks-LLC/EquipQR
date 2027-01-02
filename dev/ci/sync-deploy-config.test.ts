@@ -58,6 +58,7 @@ describe('collectDesired', () => {
     const secrets = {
       BETTER_STACK_QUEUE_HEARTBEAT_URL: 'queue-test-only',
       BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL: 'refresh-test-only',
+      BETTER_STACK_INVOICE_SYNC_HEARTBEAT_URL: 'invoice-test-only',
     };
     const vars = { SYNC_PREVIEW_EDGE: 'true', BETTER_STACK_QUEUE_HEARTBEAT_URL: 'public' };
     const managed = readSecretEnv(secretEnv(secrets));
@@ -396,16 +397,21 @@ describe('run', () => {
   });
 
   it.each([
-    ['missing', '', '', 1],
-    ['one missing', 'first', '', 1],
-    ['duplicated', 'first', 'first', 1],
-    ['malformed', 'first', 'not/valid', 1],
-    ['distinct', 'first', 'second', 0],
-  ] as const)('checks %s heartbeat destinations without printing or calling them', async (_label, first, second, expected) => {
+    ['missing', '', '', '', 1],
+    ['missing refresh', 'first', '', 'third', 1],
+    ['missing invoice', 'first', 'second', '', 1],
+    ['duplicated', 'first', 'first', 'third', 1],
+    ['shared invoice and refresh', 'first', 'second', 'second', 1],
+    ['shared invoice and queue', 'first', 'second', 'first', 1],
+    ['malformed', 'first', 'not/valid', 'third', 1],
+    ['malformed invoice', 'first', 'second', 'not/valid', 1],
+    ['distinct', 'first', 'second', 'third', 0],
+  ] as const)('checks %s heartbeat destinations without printing or calling them', async (_label, first, second, third, expected) => {
     const url = (id: string) => id ? `https://incidents.betterstack.com/api/v1/heartbeat/test-${id}` : '';
     const keys = {
       BETTER_STACK_QUEUE_HEARTBEAT_URL: url(first),
       BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL: url(second),
+      BETTER_STACK_INVOICE_SYNC_HEARTBEAT_URL: url(third),
     };
     const secrets = { ...edgeSecrets(), ...keys };
     const remote = Object.entries(secrets).filter(([, value]) => value).map(([name, value]) => ({
@@ -675,6 +681,7 @@ describe('run', () => {
       ...edgeSecrets(),
       BETTER_STACK_QUEUE_HEARTBEAT_URL: 'https://incidents.betterstack.com/api/v1/heartbeat/test-queue',
       BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL: 'https://incidents.betterstack.com/api/v1/heartbeat/test-refresh',
+      BETTER_STACK_INVOICE_SYNC_HEARTBEAT_URL: 'https://incidents.betterstack.com/api/v1/heartbeat/test-invoice',
     };
     const remote = Object.entries(secrets).map(([name, value]) => ({ name, value: sha256Hex(value) }));
     const vars = {

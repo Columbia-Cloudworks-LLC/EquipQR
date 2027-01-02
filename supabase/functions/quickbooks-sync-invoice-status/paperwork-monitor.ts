@@ -13,6 +13,9 @@ async function monitor(
 ): Promise<unknown> {
   const result = await client.rpc("paperwork_monitor", { p_action: action, p_data: data });
   if (result.error) throw new Error("Invoice monitoring is unavailable.");
+  if (["attempt", "success", "checked"].includes(action) && result.data !== true) {
+    throw new Error("Invoice monitoring write was not confirmed.");
+  }
   return result.data;
 }
 
@@ -80,7 +83,10 @@ export async function beginPaperworkMonitor(context: PaperworkContext) {
         if (
           !object(task) || !text(task.org) || !states.has(task.org) || !text(task.id) ||
           !text(task.actor)
-        ) continue;
+        ) {
+          unresolved++;
+          continue;
+        }
         const { id, org, actor } = task;
         let result = "error";
         let detail: string | undefined;

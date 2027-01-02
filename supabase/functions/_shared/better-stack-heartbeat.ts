@@ -3,6 +3,7 @@ import { optionalSecret } from "./require-secret.ts";
 const HEARTBEATS = {
   "queue-worker": "BETTER_STACK_QUEUE_HEARTBEAT_URL",
   "quickbooks-refresh-tokens": "BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL",
+  "quickbooks-sync-invoice-status": "BETTER_STACK_INVOICE_SYNC_HEARTBEAT_URL",
 } as const;
 
 type Job = keyof typeof HEARTBEATS;

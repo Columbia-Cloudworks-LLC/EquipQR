@@ -4,7 +4,7 @@
 
 ## Overview
 
-Better Stack checks the website, API and sign-in page. Only the web and API checks appear on the [public status page](https://status.equipqr.app/). The private sign-in check verifies the page every five minutes without signing in.
+Better Stack checks the website, API, sign-in page, queues and scheduled jobs. Only the web and API checks appear on the [public status page](https://status.equipqr.app/). The private sign-in check verifies the page every five minutes without signing in.
 
 ## Monitors
 
@@ -60,27 +60,37 @@ When the database check fails or times out, the endpoint returns HTTP 503 with `
 
 ### Check queue delays separately
 
-Keep the public API monitor on the default endpoint. Queue delays appear in the response body without changing the public HTTP status. To alert on delays, use a separate private check for `GET /functions/v1/healthcheck?check=queues` and require HTTP 200. Test this on an isolated stack first. Leave the persistent preview scheduler and its backlog alone.
+Keep the public API monitor on the default endpoint. Queue delays appear in the response body without changing the public HTTP status. The private **EquipQR Queue Health** monitor checks `https://supabase.equipqr.app/functions/v1/healthcheck?check=queues` every three minutes. Require HTTP 200 without redirects. Allow three minutes each for confirmation and recovery. Send email to the primary responder and keep this check off the status page.
 
 The private check returns HTTP 200 for `healthy` when the database responds and neither queue has visible work older than 15 minutes. Empty queues count as healthy. If a visible message exceeds that age, the check returns HTTP 503 with `delayed`. Missing or incomplete metrics produce HTTP 503 with `unknown`.
 
 Inspect `select * from public.monitoring_queue_health()` in the SQL editor with an authorized operator account. The function reports each queue's oldest visible age in seconds and its archive count for the past 24 hours. An empty queue has a null age. Delayed messages and messages under a delivery lease stay out of this check until visible. Keep these details out of the public response.
 
-### Connect the two job heartbeats
+### Connect the three job heartbeats
 
-The two private email checks in [#1871](https://github.com/Columbia-Cloudworks-LLC/EquipQR/issues/1871) stay pending until their first successful ping. The code skips a missing URL.
+Use three private, email-only checks. Save each distinct URL as a GitHub **production** environment secret before promotion. Keep these URLs out of preview, browser variables, logs and tickets. The production release workflow syncs the secrets and deploys the functions. A missing URL disables that sender. Each timer stays pending until its first successful ping.
 
-Before promotion, save the two distinct private URLs as GitHub **production** environment secrets. Keep them out of preview, browser variables, logs and tickets. Let the production readiness workflow sync the secrets and deploy the functions.
+**EquipQR Notifications and Exports** uses `BETTER_STACK_QUEUE_HEARTBEAT_URL`. Expect one ping every minute with three minutes of grace. The worker must read both queues and finish without failures. A file cleanup alone does not count.
 
-**Notifications and exports** use `BETTER_STACK_QUEUE_HEARTBEAT_URL`. The worker must read both queues and process messages without failures. Expect one ping per minute with three minutes of grace.
+**EquipQR QuickBooks Token Refresh** uses `BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL`. Expect one ping every 15 minutes with five minutes of grace. The scan, grant cleanup and every due refresh must succeed.
 
-**QuickBooks token refresh** uses `BETTER_STACK_QUICKBOOKS_HEARTBEAT_URL`. The scan and every due refresh must succeed. Expect one ping every 15 minutes with five minutes of grace.
+**EquipQR QuickBooks Invoice Status Sync** uses `BETTER_STACK_INVOICE_SYNC_HEARTBEAT_URL`. Expect one ping every hour with five minutes of grace. Check `Sync completed` at the top of each hour. Look for `complete: true`. The worker must record completion for every shop. The counts for `pending_mirrors`, `requests_unconfirmed`, `events_failed` and `invoices_failed` must all be zero.
 
-Check that the first scheduled runs leave Pending. A manual ping can hide a missed run. Match each success against the job logs. Rehearse a missed run and recovery using a separate test monitor.
+An idle scan can succeed. A partial job can return HTTP 200 without sending a heartbeat. A failed ping never retries the business operation. The environment name check flags missing secrets. A production dry run rejects missing, malformed or duplicate destinations without contacting Better Stack. During rollout the same problems produce warnings so a missing heartbeat cannot interrupt deployment after migrations.
 
-The environment name check flags missing secrets. A production configuration dry run also rejects missing, malformed or duplicate destinations without contacting Better Stack. An active rollout warns about these problems so a missing heartbeat cannot interrupt a deployment after migrations. Check the names and cadence before promotion and verify two scheduled successes for each job after release.
+Before promotion, check the names and intervals. After release, match two consecutive scheduled successes per job against Better Stack receipts. Allow two full hours for invoice sync. For a missing receipt, check for `Invalid heartbeat configuration`, `Heartbeat rejected` or `Heartbeat unavailable`. Never send a manual ping to a live timer. Before rollback, pause the affected heartbeat. Remove retired secrets from GitHub and Supabase.
 
-An idle scan can succeed. A partial job can return HTTP 200 without sending a heartbeat. A failed ping never retries the business operation. To roll back, pause the affected heartbeat before reverting its sender. Remove retired secrets from both GitHub and Supabase.
+### Rehearse a missed run
+
+Use a disposable preview project with empty queues and no real recipients or provider connections. Leave the persistent preview scheduler and its backlog alone. A project with only the paperwork scheduler credential can run file cleanup without draining either queue. In that setup Cron can show success without a `drain-finished` log.
+
+**Prepare the test.** Use a separate test heartbeat with a one-minute interval, three minutes of grace and an approved test recipient. Set the disposable worker's queue secret to the test destination only.
+
+Check that the project can run a full drain. Match two `drain-finished` logs with receipts for the test heartbeat. Stop if the timer stays pending.
+
+**Test the alert.** Pause only `drain-notifications-queue` on the disposable project. Record the last receipt and the incident email time. Expect an alert within ten minutes.
+
+**Verify recovery.** Resume the schedule even if no email arrives. Match the next successful drain with the recovery email. Check the timeline, pause the test monitor and remove its secret before discarding the project.
 
 ### Investigate missed work
 
@@ -89,6 +99,21 @@ Compare the last heartbeat with Cron history, Postgres scheduling warnings and H
 Check worker logs for `queue-read-error`, `message-expired`, `message-invalid-age` and `message-expiry-deferred`. The worker archives notifications older than one hour and exports older than 24 hours before dispatch. A message exactly at its limit remains eligible.
 
 Confirm that an expired pending export shows “Export expired. Run it again.” A processing job keeps its message. Investigate repeated deferrals against the current job lease. If expiry behaves incorrectly, pause the affected consumer before rollback. Preserve archives and never replay them automatically.
+
+### Count repeated errors
+
+Run this optional query in Supabase Logs with a time range of at least ten minutes. The query returns counts only. For a separate log alert, evaluate every minute and notify the primary responder if any error count reaches three in ten minutes. Keep the heartbeats active. A stopped scheduler can produce no errors at all.
+
+```sql
+SELECT
+  countIf(JSONExtractString(event_message, 'function') = 'queue-worker'
+    AND JSONExtractString(event_message, 'step') = 'auth-rejected') AS auth_errors,
+  countIf(JSONExtractString(event_message, 'function') = 'queue-worker'
+    AND JSONExtractString(event_message, 'step') = 'queue-read-error') AS read_errors,
+  countIf(startsWith(event_message, '[QUICKBOOKS-REFRESH-TOKENS] ERROR')) AS refresh_errors
+FROM logs
+WHERE source = 'function_logs' AND timestamp >= now() - INTERVAL 10 MINUTE
+```
 
 ## Public status page
 
