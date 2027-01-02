@@ -76,7 +76,7 @@ describe('offline replay of teams and inventory', () => {
     localStorage.clear();
     inserts.length = 0;
     loseGroupReply = false;
-    mockCharge.mockReset().mockResolvedValue({ error: null });
+    mockCharge.mockReset().mockResolvedValue({ data: { saved: true }, error: null });
     for (const table of Object.keys(lookupRows)) delete lookupRows[table];
     mockCreateItem.mockReset().mockResolvedValue({ id: ITEM_ID });
     mockUpdateItem.mockReset().mockResolvedValue({ id: ITEM_ID });
@@ -538,11 +538,37 @@ describe('offline replay of teams and inventory', () => {
       expect(queue.getAll()[0].payload).toMatchObject({ submitted: true });
       expect((await setup().processor.processAll()).succeeded).toBe(1);
       expect(mockCharge.mock.calls[1]).toEqual(mockCharge.mock.calls[0]);
-      expect(mockCharge).toHaveBeenCalledWith('record_work_order_charge', expect.objectContaining({
-        p_cost_id: part.costId, p_item_id: ITEM_ID, p_quantity: 2,
+      expect(mockCharge).toHaveBeenCalledWith('record_part_use_once', expect.objectContaining({
+        p_params: expect.objectContaining({ request: part.costId, item: ITEM_ID, qty: 2 }),
       }));
       expect(mockAdjust).not.toHaveBeenCalled();
       expect(queue.getCount()).toBe(0);
+    });
+
+    it.each([true, false])('advances only matching part edits across an interrupted charge (sources %s)', async tracked => {
+      const { queue, processor } = setup();
+      const selection = tracked ? { sources: [{ lot: 'lot', bin: 'B2', qty: 2 }] } : {};
+      queue.enqueue({ type: 'work_order_part_use', organizationId: ORG, userId: USER, payload: { ...part, ...selection } });
+      editItem(queue, 'Dependent');
+      editItem(queue, 'Independent', 'other');
+      mockCharge.mockResolvedValueOnce({ error: { message: 'Failed to fetch' } })
+        .mockResolvedValueOnce({ data: { saved: true, previousRevision: 'v1', savedRevision: 'used' } });
+      expect((await processor.processAll()).interrupted).toBe(true);
+      await new OfflineQueueProcessor(queue, new QueryClient(), () => mockCharge.mock.calls.length < 2).processAll();
+      expect(mockCharge.mock.calls[1]).toEqual(mockCharge.mock.calls[0]);
+      expect(mockCharge.mock.calls[1][1].p_params).toMatchObject({ request: part.costId, ...selection });
+      expect((await setup().processor.processAll()).succeeded).toBe(2);
+      expect(mockUpdateItem.mock.calls.map(call => call[3])).toEqual(['used', 'other']);
+    });
+
+    it('holds the dependent inventory edit while the preceding charge is retrying', async () => {
+      const { queue, processor } = setup();
+      queuePart(queue);
+      editItem(queue, 'Waiting');
+      mockCharge.mockResolvedValueOnce({ error: new Error('Insufficient stock') });
+      await processor.processAll();
+      expect(mockUpdateItem).not.toHaveBeenCalled();
+      expect(queue.getAll().map(item => item.retryCount)).toEqual([1, 0]);
     });
 
     it('replays fractional labor after restart without touching inventory', async () => {

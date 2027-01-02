@@ -77,6 +77,8 @@ select set_config('request.jwt.claim.sub',:'m',true);
 reset role;
 select is(pg_temp.balances(),array[7,4,2,1],'failed attempts leave all three positions unchanged');
 set local role authenticated;
+select public.record_part_use_once(:'org',:'pick') as picked \gset
+select is(public.record_part_use_once(:'org',:'pick'),:'picked'::jsonb,'Source pick retries return one receipt');
 select pg_temp.receive('work_pick',:'pick');
 select pg_temp.receive('work_pick',:'pick');
 select ok(pg_temp.rejected('work_pick',jsonb_set(:'pick','{sources,0,lot}',to_jsonb(:'lot'::text))),'replay cannot change lot');

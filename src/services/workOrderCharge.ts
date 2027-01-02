@@ -3,10 +3,9 @@ import type { OfflineCharge } from './offlineQueueService';
 
 /** Use the device's cost id on every attempt, including the first online write. */
 export async function recordCharge(organizationId: string, charge: OfflineCharge['payload']) {
-  if ('itemId' in charge && charge.sources) {
-    const { error } = await supabase.rpc('receive_inventory', {
+  if ('itemId' in charge) {
+    const { data, error } = await supabase.rpc('record_part_use_once', {
       p_org: organizationId,
-      p_action: 'work_pick',
       p_params: {
         work: charge.workOrderId,
         request: charge.costId,
@@ -14,11 +13,15 @@ export async function recordCharge(organizationId: string, charge: OfflineCharge
         qty: charge.quantity,
         description: charge.description,
         price: charge.unitPriceCents,
-        sources: charge.sources,
+        ...(charge.sources ? { sources: charge.sources } : {}),
       },
     });
     if (error) throw error;
-    return;
+    if (!data || typeof data !== 'object' || Array.isArray(data) || data.saved !== true) {
+      throw new Error('Missing part usage receipt');
+    }
+    return typeof data.previousRevision === 'string' && typeof data.savedRevision === 'string'
+      ? { previousRevision: data.previousRevision, savedRevision: data.savedRevision } : undefined;
   }
   const { error } = await supabase.rpc('record_work_order_charge', {
     p_organization_id: organizationId,
@@ -27,7 +30,7 @@ export async function recordCharge(organizationId: string, charge: OfflineCharge
     p_description: charge.description,
     p_quantity: charge.quantity,
     p_unit_price_cents: charge.unitPriceCents,
-    p_item_id: 'itemId' in charge ? charge.itemId : undefined,
+    p_item_id: undefined,
   });
   if (error) throw error;
 }

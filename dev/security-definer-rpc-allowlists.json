@@ -252,6 +252,7 @@
     "previous",
     "record_historical_once",
     "record_meter_once",
+    "record_part_use_once",
     "record_work_order_milestone",
     "record_work_order_office_review",
     "record_work_order_payment_follow_up",

@@ -935,7 +935,7 @@ export class OfflineQueueService {
   acknowledgeRevision(
     item: OfflineQueuePMUpdateItem | OfflineQueueStatusItem | OfflineQueueUpdateItem |
       OfflineQueueInventoryCreateItem | OfflineQueueInventoryUpdateItem | OfflineQueueInventoryAdjustItem |
-      OfflineQueueEquipmentUpdateItem,
+      OfflineQueueEquipmentUpdateItem | OfflineQueuePartUseItem,
     revision: string,
     receipt?: { previousRevision?: string; pmId?: string; pmRevision?: string },
   ): void {
@@ -946,7 +946,8 @@ export class OfflineQueueService {
         entry.payload.serverUpdatedAt = revision;
         return true;
       }
-      if (item.type === 'inventory_create' || item.type === 'inventory_update' || item.type === 'inventory_adjust') {
+      if (item.type === 'inventory_create' || item.type === 'inventory_update' ||
+          item.type === 'inventory_adjust' || item.type === 'work_order_part_use') {
         const baseline = item.type === 'inventory_create' ? new Date(item.timestamp).toISOString()
           : item.type === 'inventory_update' ? item.payload.version : receipt?.previousRevision;
         if (entry.type !== 'inventory_update' || !baseline ||
@@ -1189,6 +1190,14 @@ export class OfflineQueueService {
     if (createdRevision) {
       for (const [index, entry] of rewritten.entries()) {
         const original = queue[index];
+        // An order edit can reference both an offline job and its checklist.
+        // Resolve each version only when its own placeholder becomes real.
+        if (entry.type === 'work_order_update' && original.type === 'work_order_update' &&
+            entry.payload.inspection?.id && original.payload.inspection?.id &&
+            entry.payload.inspection.id !== original.payload.inspection.id) {
+          entry.payload.inspection.version = createdRevision;
+          entry.payloadSizeBytes = payloadSizeBytes(entry);
+        }
         if ((entry.type === 'pm_update' && original.type === 'pm_update' && original.payload.pmId !== entry.payload.pmId) ||
             (entry.type === 'equipment_update' && original.type === 'equipment_update' &&
               original.payload.equipmentId !== entry.payload.equipmentId) ||

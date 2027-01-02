@@ -36,7 +36,7 @@ export const usePMByWorkOrderId = (workOrderId: string) => {
     ? queuedItems.find(item => item.id === queuedWorkOrderId && item.type === 'work_order_create')
     : undefined;
   const queuedPm = useOfflineQueuedPm(
-    queuedCreate?.type === 'work_order_create' && queuedCreate.payload.hasPM ? workOrderId : undefined,
+    queuedCreate?.type === 'work_order_create' ? workOrderId : undefined,
     queuedCreate?.type === 'work_order_create' ? queuedCreate.payload.equipmentId : undefined,
   );
 
@@ -48,7 +48,8 @@ export const usePMByWorkOrderId = (workOrderId: string) => {
     staleTime: 5 * 60 * 1000,  // 5 min — active work data
     gcTime: 30 * 60 * 1000,    // 30 min — survive offline
   });
-  const projected = useQueuedPmUpdates(query.data ?? queuedPm, workOrderId);
+  const serverPm = useQueuedPmUpdates(query.data, workOrderId);
+  const projected = queuedWorkOrderId ? queuedPm : serverPm;
   if (projected === query.data || (!projected && query.data === undefined)) return query;
   return { ...query, data: projected, isPending: false, isLoading: false, isError: false, error: null };
 };
