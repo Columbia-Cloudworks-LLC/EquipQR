@@ -72,6 +72,20 @@ describe('offline write contracts', () => {
     }
   });
 
+  it('keeps the saved equipment revision distinct from the current equipment row', async () => {
+    const current = { id: 'eq', location: 'Yard', updated_at: 'v3' };
+    const save = () => EquipmentService.update('shop', 'eq', { location: 'Garage' }, 'v1', 'key');
+    stub.rpc.mockResolvedValueOnce({ error: { message: 'TypeError: Failed to fetch' } })
+      .mockResolvedValueOnce({ data: [{ equipment_row: current, saved_revision: 'v2' }] })
+      .mockResolvedValueOnce({ data: [] });
+    expect((await save()).error).toContain('Failed to fetch');
+    expect(await save()).toMatchObject({ success: true, data: current, savedRevision: 'v2' });
+    expect(stub.rpc).toHaveBeenLastCalledWith('edit_equipment_once', {
+      p_org: 'shop', p_key: 'key', p_body: { equipmentId: 'eq', version: 'v1', patch: { location: 'Garage' } },
+    });
+    expect((await save()).error).toContain('Equipment changed');
+  });
+
   it('W1 rejects a concurrent machine edit on the final update', async () => {
     const query = chain();
     query.maybeSingle.mockResolvedValue({ data: null, error: null });

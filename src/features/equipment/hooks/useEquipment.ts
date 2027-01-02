@@ -346,10 +346,10 @@ export const useUpdateEquipment = (organizationId: string | undefined, version?:
       // in the queue: equipment or a team created offline, or an earlier edit.
       if (user?.id) {
         const service = new OfflineAwareWorkOrderService(organizationId, user.id);
-        if (service.shouldQueue(id)) {
-          await service.updateEquipment(id, data, version);
-          offlineCtx?.refresh();
-          return null;
+        if (version || service.shouldQueue(id)) {
+          const result = await service.updateEquipment(id, data, version);
+          if (result.queuedOffline) offlineCtx?.refresh();
+          return result.data;
         }
       }
       const result = await EquipmentService.update(organizationId, id, data, version);

@@ -935,7 +935,28 @@ describe('OfflineQueueProcessor', () => {
     const result = await processor.processAll();
 
     expect(result.succeeded).toBe(1);
-    expect(mockEquipmentUpdate).toHaveBeenCalledWith(ORG_ID, 'eq-1', { name: 'Updated Loader' }, 'v1');
+    expect(mockEquipmentUpdate).toHaveBeenCalledWith(ORG_ID, 'eq-1', { name: 'Updated Loader' }, 'v1', item.id);
+  });
+
+  it('replays the same equipment request and chains its saved revision across restarts', async () => {
+    const scope = { userId: USER_ID, organizationId: ORG_ID };
+    const keys = [crypto.randomUUID(), crypto.randomUUID()];
+    for (const [index, requestId] of keys.entries()) {
+      queueService.enqueue({ ...scope, type: 'equipment_update', payload: {
+        equipmentId: 'eq-1', data: { name: 'Loader ' + index }, serverUpdatedAt: 'v1', requestId,
+      } });
+    }
+    mockEquipmentUpdate.mockResolvedValueOnce({ success: false, error: 'TypeError: Failed to fetch' })
+      .mockResolvedValueOnce({ success: true, data: { updated_at: 'another writer' }, savedRevision: 'v2' })
+      .mockResolvedValueOnce({ success: false, error: 'Equipment changed or unavailable' });
+    expect((await processor.processAll()).interrupted).toBe(true);
+    const reopen = () => new OfflineQueueService(USER_ID, ORG_ID);
+    await new OfflineQueueProcessor(reopen(), queryClient, () => mockEquipmentUpdate.mock.calls.length < 2).processAll();
+    expect(reopen().getAll()).toMatchObject([{ payload: { serverUpdatedAt: 'v2', requestId: keys[1] } }]);
+    expect((await new OfflineQueueProcessor(reopen(), queryClient).processAll()).failed).toBe(1);
+    expect(mockEquipmentUpdate.mock.calls.map(call => call.slice(3))).toEqual([
+      ['v1', keys[0]], ['v1', keys[0]], ['v2', keys[1]],
+    ]);
   });
 
   it('processes equipment_hours via updateEquipmentWorkingHours()', async () => {

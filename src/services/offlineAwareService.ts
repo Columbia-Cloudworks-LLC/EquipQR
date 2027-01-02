@@ -33,6 +33,7 @@ import {
 import type { WorkOrder, WorkOrderStatus } from '@/features/work-orders/types/workOrder';
 import type { EquipmentNote } from '@/features/equipment/types/equipmentNotes';
 import type {
+  Equipment,
   QuickEquipmentCreateData,
   EquipmentCreateData,
   EquipmentUpdateData,
@@ -440,18 +441,16 @@ export class OfflineAwareWorkOrderService {
     equipmentId: string,
     data: EquipmentUpdateData,
     serverUpdatedAt?: string,
-  ): Promise<OfflineAwareResult<Record<string, unknown>>> {
-    if (this.shouldQueue(equipmentId)) {
-      return this.queueEquipmentUpdate(equipmentId, data, serverUpdatedAt);
-    }
-    try {
-      const result = await EquipmentService.update(this.orgId, equipmentId, data, serverUpdatedAt);
-      if (!result.success || !result.data) throw new Error(result.error || 'Failed to update equipment');
-      return { data: result.data, queuedOffline: false };
-    } catch (error) {
-      if (isNetworkError(error)) return this.queueEquipmentUpdate(equipmentId, data, serverUpdatedAt);
-      throw error;
-    }
+  ): Promise<OfflineAwareResult<Equipment>> {
+    const submission = beginSubmission(['equipment-edit', this.orgId, this.userId, equipmentId, serverUpdatedAt, data]);
+    const queue = () => this.queueEquipmentUpdate(equipmentId, data, serverUpdatedAt, submission.requestId);
+    const result = this.shouldQueue(equipmentId) ? queue() : await this.runOrQueue(async () => {
+      const saved = await EquipmentService.update(this.orgId, equipmentId, data, serverUpdatedAt, submission.requestId);
+      if (!saved.success || !saved.data) throw new Error(saved.error || 'Failed to update equipment');
+      return saved.data;
+    }, queue);
+    submission.acknowledge();
+    return result;
   }
 
   // ── Teams ────────────────────────────────────────────────────────────────
@@ -709,13 +708,15 @@ export class OfflineAwareWorkOrderService {
   private queueEquipmentUpdate(
     equipmentId: string,
     data: EquipmentUpdateData,
-    serverUpdatedAt?: string,
-  ): OfflineAwareResult<Record<string, unknown>> {
+    serverUpdatedAt: string | undefined,
+    requestId: string,
+  ): OfflineAwareResult<Equipment> {
     return this.enqueueOffline(
       {
         type: 'equipment_update',
         payload: {
           equipmentId,
+          requestId,
           data,
           changedFields: definedFieldNames(data),
           serverUpdatedAt,

@@ -200,6 +200,7 @@
     "add_service_line"
   ],
   "invokerClientRpc": [
+    "adjust_stock_with_receipt",
     "assert_inventory_read_access",
     "authorized_export_path",
     "bulk_set_compatibility_rules",
@@ -212,6 +213,7 @@
     "count_equipment_matching_rules",
     "create_team_with_manager",
     "create_work_order_once",
+    "edit_equipment_once",
     "edit_inventory_item",
     "edit_order_pm",
     "edit_work_order_once",

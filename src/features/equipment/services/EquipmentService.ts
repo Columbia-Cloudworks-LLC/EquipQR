@@ -875,8 +875,20 @@ export class EquipmentService {
     id: string,
     data: EquipmentUpdateData,
     version?: string,
-  ): Promise<ApiResponse<Equipment>> {
+    requestId?: string,
+  ): Promise<ApiResponse<Equipment> & { savedRevision?: string }> {
     try {
+      if (version && requestId) {
+        const { data: rows, error } = await supabase.rpc('edit_equipment_once', {
+          p_org: organizationId, p_key: requestId, p_body: { equipmentId: id, version, patch: { ...data } },
+        });
+        if (error) throw new Error(error.message);
+        const saved = rows?.[0];
+        if (!saved?.equipment_row || !saved.saved_revision) {
+          return createServiceErrorResponse(new Error('Equipment changed or unavailable. Review before saving.'), 'EquipmentService error');
+        }
+        return { ...createServiceSuccessResponse(saved.equipment_row), savedRevision: saved.saved_revision };
+      }
       const write = supabase.from('equipment').update(data)
         .eq('id', id).eq('organization_id', organizationId);
       if (version) write.eq('updated_at', version);

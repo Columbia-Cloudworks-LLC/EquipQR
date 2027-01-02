@@ -48,7 +48,7 @@ import type {
 } from './offlineQueueService';
 import { recordCharge } from './workOrderCharge';
 import {
-  adjustInventoryQuantity,
+  adjustInventoryWithReceipt,
   createInventoryItem,
   deleteInventoryItem,
   updateInventoryItem,
@@ -288,6 +288,7 @@ type QueueItemHandler<T extends OfflineQueueItem = OfflineQueueItem> = (
   followUpItems?: OfflineQueueEnqueueInput[];
   revision?: string;
   meter?: MeterReceipt;
+  stock?: Pick<MeterReceipt, 'previousRevision' | 'savedRevision'>;
 }>;
 
 const syncEquipmentCreate: QueueItemHandler<OfflineQueueEquipmentCreateItem | OfflineQueueEquipmentCreateFullItem> =
@@ -545,13 +546,13 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
     const { equipmentId, data, serverUpdatedAt } = item.payload;
     if (!serverUpdatedAt) throw new SyncConflictError('Missing equipment revision. Review this edit.');
     const result = await EquipmentService.update(
-      item.organizationId, replay.resolveEquipmentId(equipmentId), data, serverUpdatedAt,
+      item.organizationId, replay.resolveEquipmentId(equipmentId), data, serverUpdatedAt, item.payload.requestId ?? item.id,
     );
     if (!result.success || !result.data) {
       if (result.error?.includes('Equipment changed or unavailable')) throw new SyncConflictError(result.error);
       throw new Error(result.error || 'Sync failed: equipment update');
     }
-    return { success: true };
+    return { success: true, revision: result.savedRevision };
   }) as QueueItemHandler<never>,
 
   equipment_hours: (async (item: OfflineQueueEquipmentHoursItem, replay) => {
@@ -774,10 +775,10 @@ function createHandlerMap(): Record<OfflineQueueItem['type'], QueueItemHandler<n
   inventory_adjust: (async (item: OfflineQueueInventoryAdjustItem, replay) => {
     const { requestId, lastMovementBeforeReplay, workOrderId, ...adjustment } = item.payload;
     if (lastMovementBeforeReplay !== undefined) throw new Error(REVIEW_LEGACY_STOCK);
-    await adjustInventoryQuantity(item.organizationId, workOrderId
+    const { revision } = await adjustInventoryWithReceipt(item.organizationId, workOrderId
       ? { ...adjustment, workOrderId: replay.resolveWorkOrderId(workOrderId) }
       : adjustment, requestId ?? item.id);
-    return { success: true };
+    return { success: true, stock: revision };
   }) as QueueItemHandler<never>,
 
   work_order_part_use: replayCharge,
@@ -902,7 +903,8 @@ export class OfflineQueueProcessor {
     if (item.type === 'equipment_update' || item.type === 'equipment_hours') {
       for (const earlier of this.queueService.getAll()) {
         if (earlier.id === item.id) break;
-        if (earlier.type === 'equipment_hours' && earlier.payload.equipmentId === item.payload.equipmentId) {
+        if ((earlier.type === 'equipment_hours' || earlier.type === 'equipment_update') &&
+            earlier.payload.equipmentId === item.payload.equipmentId) {
           return earlier;
         }
       }
@@ -911,6 +913,7 @@ export class OfflineQueueProcessor {
       // Do not submit a dependent edit while its predecessor is retrying.
       for (const earlier of this.queueService.getAll()) {
         if (earlier.id === item.id) break;
+        if (earlier.type === 'inventory_adjust' && earlier.payload.itemId === item.payload.itemId) return earlier;
         if (earlier.type === 'inventory_update' && earlier.payload.itemId === item.payload.itemId &&
             earlier.payload.version === item.payload.version) return earlier;
       }
@@ -989,11 +992,13 @@ export class OfflineQueueProcessor {
         this.queueService.updateStatus(item.id, 'failed', result.conflict.details);
         return { outcome: 'failed', conflict: result.conflict };
       }
-      if (result.meter && item.type === 'equipment_hours') {
+      if (result.stock && item.type === 'inventory_adjust') {
+        this.queueService.acknowledgeRevision(item, result.stock.savedRevision, result.stock.previousRevision);
+      } else if (result.meter && item.type === 'equipment_hours') {
         this.queueService.acknowledgeMeter(item, result.meter);
       } else if (result.revision &&
           (item.type === 'pm_update' || item.type === 'work_order_status' ||
-           item.type === 'work_order_update' || item.type === 'inventory_update')) {
+           item.type === 'work_order_update' || item.type === 'inventory_update' || item.type === 'equipment_update')) {
         this.queueService.acknowledgeRevision(item, result.revision);
       } else if (result.followUpItems?.length) {
         // Never acknowledge or evict the only durable copy when storage is full.

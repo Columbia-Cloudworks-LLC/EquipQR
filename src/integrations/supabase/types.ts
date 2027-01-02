@@ -5955,6 +5955,10 @@ export type Database = {
         }
         Returns: number
       }
+      adjust_stock_with_receipt: {
+        Args: { p_body: Json; p_key: string; p_org: string }
+        Returns: Json
+      }
       adjust_inventory_quantity_once: {
         Args: {
           p_delta: number
@@ -6606,6 +6610,13 @@ export type Database = {
         Returns: {
           message: string
           success: boolean
+        }[]
+      }
+      edit_equipment_once: {
+        Args: { p_body: Json; p_key: string; p_org: string }
+        Returns: {
+          equipment_row: Database["public"]["Tables"]["equipment"]["Row"]
+          saved_revision: string
         }[]
       }
       edit_inventory_item: {

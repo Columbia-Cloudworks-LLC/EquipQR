@@ -133,6 +133,26 @@ select throws_ok(format('select public.edit_inventory_item(%L,%L,%L)',:'org',:'p
   'P0001','Inventory changed. Reload this part.','I1 replay never acknowledges a later revision');
 reset role;
 
+set local role authenticated;
+select jsonb_build_object('itemId',:'part','delta',2,'reason','Received') as stock \gset
+select public.adjust_stock_with_receipt(:'org',:'part',:'stock') as adjustment \gset
+select is(public.adjust_stock_with_receipt(:'org',:'part',:'stock'),:'adjustment'::jsonb,
+  'Stock retry recovers the same receipt');
+select is((select count(*) from public.inventory_transactions where inventory_item_id=:'part'
+  and change_amount=2),1::bigint,'Stock is received exactly once');
+select jsonb_build_object('equipmentId',id,'version',updated_at,'patch',jsonb_build_object('location','Garage'))
+  as equipment_edit from public.equipment where id=:'other' \gset
+select (equipment_row).location as changed, saved_revision as original_revision
+  from public.edit_equipment_once(:'org',:'other',:'equipment_edit') \gset
+select is(:'changed'::text,'Garage','Equipment detail was saved');
+update public.equipment set location='Yard' where id=:'other';
+select ok((select (equipment_row).location='Yard' and saved_revision=:'original_revision'::timestamptz
+  from public.edit_equipment_once(:'org',:'other',:'equipment_edit')),
+  'Equipment retry returns the original revision without repeating the update');
+select is((select count(*) from public.edit_equipment_once(:'org',:'eq',
+  jsonb_set(:'equipment_edit','{version}','"2000-01-01"'))),0::bigint,'A stale equipment edit cannot overwrite another change');
+reset role;
+
 insert into public.pm_checklist_templates(id,organization_id,name,created_by) values(:'part',:'org','Oil check',:'u');
 insert into public.work_orders(id,organization_id,equipment_id,title,description,created_by,has_pm)
 values (:'log',:'org',:'other','Check','Test',:'u',false);
