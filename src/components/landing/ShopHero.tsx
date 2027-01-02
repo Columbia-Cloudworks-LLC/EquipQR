@@ -1,4 +1,4 @@
-import { ArrowDown, Download, Mail, MonitorSmartphone, ScanLine, WifiOff } from 'lucide-react';
+import { CirclePlay, Download, Mail, MonitorSmartphone, ScanLine, WifiOff } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { landingImage, sampleTag, scanPhoto } from '@/lib/landingImage';
@@ -54,12 +54,12 @@ export default function ShopHero() {
               Ditch the paper <span>work orders.</span>
             </h1>
             <p className="shop-lead">
-              Scan a QR tag for service history. Log repairs, parts and inspections on your phone.
+              Service your own fleet, customer equipment, or both. Scan an EquipQR tag to see service history and log repairs on your phone.
             </p>
             <div className="shop-actions">
               <StartFree />
-              <Link className="shop-button shop-outline" to="#how-it-works">
-                <ArrowDown size={20} aria-hidden /> See how it works
+              <Link className="shop-button shop-outline" to="#sample-ticket">
+                <CirclePlay size={20} aria-hidden /> Try a sample repair
               </Link>
             </div>
             <p className="shop-terms">$0 per month. No credit card required.</p>

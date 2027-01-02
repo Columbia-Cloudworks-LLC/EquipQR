@@ -106,7 +106,7 @@ export interface EquipmentServiceFilters extends FilterParams {
  * filtering work that used to happen in the browser.
  */
 export interface EquipmentListFilters {
-  /** Free-text search across name, manufacturer, model, serial, location. */
+  /** Free-text search across name, manufacturer, model, serial, unit number and location. */
   search?: string;
   /**
    * One of `'active'`, `'maintenance'`, `'inactive'`, the sentinel
@@ -219,6 +219,7 @@ function buildEquipmentSearchFilter(pattern: string): string {
     `manufacturer.ilike.${pattern}`,
     `model.ilike.${pattern}`,
     `serial_number.ilike.${pattern}`,
+    `custom_attributes->>unit_number.ilike.${pattern}`,
     `location.ilike.${pattern}`,
   ].join(',');
 }

@@ -13,6 +13,8 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Added
 
+- **First visit** — Try a sample repair on one phone and see which paperwork can go digital. Choose setup tips for your fleet, customer repairs or both.
+- **Equipment search** — Enter the unit number on an existing asset tag to find a machine from the scanner, even offline with saved records.
 - **Service requests** — Request preventive maintenance from a QR scan. Follow shop views, acceptance, scheduled visits and parts updates on the work order. New requests and assignments appear in the notification bell by default.
 - **Parts receiving** — Import shipments, count offline, verify lot labels and put parts away by bin. Review shop needs and prepare approved sale drafts and owner reports.
 - **Equipment manuals** — Attach a PDF from Google Drive to multiple machines, review changed files and save copies offline. New matches appear in the open library for review unless you opt in to automatic assignment. Published revisions refresh open manuals, the Drive review count and saved copies. Browser tabs share the download for each revision. Admins can see when a synced Drive source goes missing. Approved copies stay available.

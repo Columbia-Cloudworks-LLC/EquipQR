@@ -318,8 +318,11 @@ describe('run', () => {
     const secret = edgeSecrets().TURNSTILE_SECRET_KEY;
     for (const mode of ['check', 'apply']) {
       for (const [value, override] of [
-        [sitekey, {}], ['', {}], ['1x0000000000000000000000000000000AA', {}],
-        [secret, { TURNSTILE_SECRET_KEY: secret }], [secret, { PUBLIC_SITE_URL: 'http://localhost' }],
+        [sitekey, {}], [sitekey.toUpperCase(), {}], [' ' + secret, {}], [secret + ' ', {}],
+        ['', {}], ['1x0000000000000000000000000000000AA', {}],
+        [secret, { TURNSTILE_SECRET_KEY: secret }],
+        [secret, { TURNSTILE_SECRET_KEY: '0x' + 'C'.repeat(33) }],
+        [secret, { PUBLIC_SITE_URL: 'http://localhost' }],
       ] as const) {
         const { calls, fetchImpl } = fakeApi(existingCaptcha);
         await expect(run({
@@ -329,7 +332,9 @@ describe('run', () => {
             ...secretEnv({ ...edgeSecrets(), TURNSTILE_SECRET_KEY: value }),
           },
           fetchImpl,
-        })).rejects.toThrow(/TURNSTILE_SECRET_KEY|PUBLIC_SITE_URL/);
+        })).rejects.toThrow(new Error('PUBLIC_SITE_URL' in override
+          ? `Verify PUBLIC_SITE_URL for ${target}.`
+          : `Set TURNSTILE_SECRET_KEY to the private Turnstile secret in ${target} environment secrets.`));
         expect(calls).toHaveLength(0);
         expect(stdout).not.toHaveBeenCalled();
         expect(stderr).not.toHaveBeenCalled();
