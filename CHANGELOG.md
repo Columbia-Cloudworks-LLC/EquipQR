@@ -11,10 +11,6 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ## [Unreleased]
 
-### Fixed
-
-- **Stock and equipment sync** — Edit a part after adjusting its stock offline, and retry interrupted equipment saves without repeating changes.
-
 ## [3.43.0] - 2027-01-02
 
 ### Added
@@ -78,6 +74,7 @@ Entries through 3.28.0 are more verbose than the current policy. Newer notes are
 
 ### Fixed
 
+- **Stock and equipment sync** — Edit a part after adjusting its stock offline, and retry interrupted equipment saves without repeating changes.
 - **Work order sync** — When the connection drops after saving an edit, retrying confirms the original save and lets the next status change sync.
 - **Offline work orders** — Start a work order and then edit its details offline. Both changes sync in order, even if you close the app after the first change saves.
 - **Offline photos and meters** — Start a new work order with a photo, record consecutive meter readings or edit equipment after recording hours. Changes sync in order when you reconnect.
